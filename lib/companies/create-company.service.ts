@@ -126,7 +126,7 @@ async function createCompanyRows(input: CreateCompanyData, creator?: CompanyCrea
           slug,
           siren: input.siren,
           legalType: input.legalType ?? null,
-          rna: input.rna,
+          rna: input.rna ?? null,
           activityCode: input.activityCode ?? null,
           email: input.email || null,
           phone: input.phone ?? null,

@@ -145,12 +145,16 @@ export const CreateCompanySchema = z
       .transform((v) => v.replace(/\s+/g, ''))
       .pipe(z.string().regex(/^\d{9}$/, 'Le SIREN compte exactement 9 chiffres.')),
     legalType: z.enum(LEGAL_TYPES).optional().nullable(),
-    /** RNA number of an association: optional, "W" + 9 digits, normalized; empty means none (null). */
+    /**
+     * RNA number of an association: optional, "W" + 9 digits, normalized; empty
+     * means none (undefined, so the request body of a form without RNA is
+     * unchanged, and createCompany stores null).
+     */
     rna: z
       .string()
       .nullable()
       .optional()
-      .transform((v) => normalizeRna(v ?? '') || null),
+      .transform((v) => normalizeRna(v ?? '') || undefined),
     activityCode: optionalText(10),
     foundationDate: isoDate('Date de création invalide.').optional().nullable(),
     email: z.union([z.literal(''), z.email('Email invalide.')]).optional(),
@@ -188,7 +192,7 @@ export const CreateCompanySchema = z
   })
   .superRefine((value, ctx) => {
     const isAssociation = value.legalType === 'ASSOCIATION'
-    if (value.rna !== null) {
+    if (value.rna !== undefined) {
       if (!isAssociation) ctx.addIssue({ code: 'custom', path: ['rna'], message: RNA_ONLY_ASSOCIATION_MESSAGE })
       else if (!RNA_PATTERN.test(value.rna)) ctx.addIssue({ code: 'custom', path: ['rna'], message: RNA_FORMAT_MESSAGE })
     }

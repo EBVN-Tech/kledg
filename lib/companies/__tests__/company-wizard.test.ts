@@ -185,12 +185,13 @@ describe('CreateCompanySchema for an association', () => {
   }
   const RNA_FORMAT = 'Le numéro RNA commence par W suivi de 9 chiffres.'
 
-  it('accepts an association without RNA, VAT regime or IS regime, and stores no RNA', () => {
+  it('accepts an association without RNA, VAT regime or IS regime', () => {
     const parsed = CreateCompanySchema.parse(association)
-    expect(parsed.rna).toBeNull()
+    // No RNA is undefined in the parsed body (createCompany stores null)
+    expect(parsed.rna).toBeUndefined()
     expect(parsed.vatRegime).toBeNull()
-    expect(CreateCompanySchema.parse({ ...association, rna: '' }).rna).toBeNull()
-    expect(CreateCompanySchema.parse({ ...association, rna: null }).rna).toBeNull()
+    expect(CreateCompanySchema.parse({ ...association, rna: '' }).rna).toBeUndefined()
+    expect(CreateCompanySchema.parse({ ...association, rna: null }).rna).toBeUndefined()
   })
 
   it('normalizes a valid RNA', () => {

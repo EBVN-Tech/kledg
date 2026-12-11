@@ -11,6 +11,7 @@ import {
   companyInitials,
   displayCompanyName,
   legalFormName,
+  isLegalType,
   legalFormTag,
   legalTypeFromNatureJuridique,
 } from '../legal-forms'
@@ -40,7 +41,7 @@ describe('legal forms', () => {
       ['5785', 'SELAS'], // Société d'exercice libéral par action simplifiée
       ['6540', 'SCI'], // Société civile immobilière
       ['6599', null], // Autre société civile
-      ['9220', null], // Association déclarée
+      ['9220', 'ASSOCIATION'], // Association déclarée
       ['abc', null],
     ]
     for (const [code, expected] of cases) expect(legalTypeFromNatureJuridique(code), code).toBe(expected)
@@ -65,5 +66,30 @@ describe('legal forms', () => {
     expect(companyInitials('Atelier Lumen', 'SASU')).toBe('AL')
     expect(companyInitials('Maison & Fils', null)).toBe('MF')
     expect(companyInitials(null)).toBe('')
+  })
+})
+
+describe('association legal form', () => {
+  it('maps every INSEE category 92 code to ASSOCIATION', () => {
+    for (const code of ['9210', '9220', '9221', '9222', '9223', '9224', '9230', '9240', '9260']) {
+      expect(legalTypeFromNatureJuridique(code), code).toBe('ASSOCIATION')
+    }
+    // Neighbouring categories and malformed codes stay unmapped
+    expect(legalTypeFromNatureJuridique('9300')).toBeNull()
+    expect(legalTypeFromNatureJuridique('9')).toBeNull()
+    expect(legalTypeFromNatureJuridique('92200')).toBeNull()
+  })
+
+  it('lists Association last and recognizes it as a legal type', () => {
+    expect(LEGAL_FORMS[LEGAL_FORMS.length - 1]).toEqual({ value: 'ASSOCIATION', tag: 'Association', name: 'Association' })
+    expect(isLegalType('ASSOCIATION')).toBe(true)
+  })
+
+  it('removes the word Association from the displayed name, whatever its case', () => {
+    expect(displayCompanyName('Association EBVN', 'ASSOCIATION')).toBe('EBVN')
+    expect(displayCompanyName('ASSOCIATION EBVN', 'ASSOCIATION')).toBe('EBVN')
+    expect(displayCompanyName('EBVN association', 'ASSOCIATION')).toBe('EBVN')
+    expect(displayCompanyName('Association', 'ASSOCIATION')).toBe('Association')
+    expect(displayCompanyName('Association EBVN', 'SAS')).toBe('Association EBVN')
   })
 })

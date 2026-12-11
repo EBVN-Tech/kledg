@@ -22,6 +22,7 @@ enum CompanyLegalType {
   SELARL // Société d'exercice libéral à responsabilité limitée
   SELAS // Société d'exercice libéral par actions simplifiée
   EI // Entrepreneur individuel
+  ASSOCIATION // Association loi 1901
 }
 
 /// A postal address owned by one company (companyId): only that company
@@ -73,6 +74,7 @@ model Company {
   corporateTaxRegime         String? // Régime d'IS (normal, simplified, micro, income_tax: impôt sur le revenu, lib/companies/profit-taxation.ts)
   legalType                  CompanyLegalType? // Type juridique de la société (SARL, SAS, SA, etc.)
   legalForm                  String? // Forme juridique détaillée (pour les déclarations fiscales)
+  rna                        String? // Numéro RNA (W + 9 chiffres), associations only
   color                      String? // Couleur pour les graphiques (format hex: #RRGGBB)
   sector                     String? // Secteur d'activité (ex: "tech", "retail", "services", "manufacturing", "real-estate", "finance", "healthcare", "other")
   isHolding                  Boolean           @default(false) // Indique si l'entreprise est une holding pure (sans activité opérationnelle)

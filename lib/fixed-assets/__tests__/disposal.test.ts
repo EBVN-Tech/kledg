@@ -84,6 +84,20 @@ describe('disposalEntryLines', () => {
     expect(debit).toBe(lines.reduce((t, l) => t + l.creditCents, 0))
   })
 
+  it('posts the net book value to 652 for an association and to 657 for a company (ANC 2018-06, 2026 consolidation)', () => {
+    const input = { ...accounts, grossCents: 1_200_000, depreciationCents: 900_000, priceCents: 0, withPrice: false }
+    const association = disposalEntryLines({ ...input, legalType: 'ASSOCIATION' })
+    expect(association.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([
+      ['28182', 900_000, 0],
+      ['652', 300_000, 0],
+      ['2182', 0, 1_200_000],
+    ])
+    expect(association[1].label).toBe('Valeurs comptables des immobilisations incorporelles et corporelles cédées')
+    for (const legalType of ['SAS', null, undefined]) {
+      expect(disposalEntryLines({ ...input, legalType }).map((l) => l.code)).toEqual(['28182', '657', '2182'])
+    }
+  })
+
   it('leaves the price out when a sale invoice books it, and skips empty lines', () => {
     const lines = disposalEntryLines({ ...accounts, grossCents: 1_200_000, depreciationCents: 1_200_000, priceCents: 500_000, withPrice: false })
     expect(lines.map((l) => [l.code, l.debitCents, l.creditCents])).toEqual([

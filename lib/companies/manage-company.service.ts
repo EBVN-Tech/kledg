@@ -19,6 +19,7 @@ import { isoDateToUtc } from '@/lib/utils/date'
 import { COMPANY_NOT_FOUND_MESSAGE, isGlobalAdmin } from '@/lib/rbac/authorize'
 import { optionalCalendarDay, optionalText } from '@/lib/api/zod-fields'
 import { LEGAL_TYPES } from './legal-forms'
+import { RNA_FORMAT_MESSAGE, RNA_ONLY_ASSOCIATION_MESSAGE, RNA_PATTERN, normalizeRna } from './rna'
 import { parseLogoInput } from './logo'
 import { companySlugFromChoice } from './slug'
 import { legalIdentifierTaken } from './identifiers'
@@ -61,6 +62,12 @@ export const UpdateCompanySchema = z.object({
   legalType: z
     .union([z.literal(''), z.null(), z.enum(LEGAL_TYPES)], { error: 'Forme juridique inconnue.' })
     .transform((value) => (value === '' ? null : value))
+    .optional(),
+  /** RNA number of an association ("W" + 9 digits); '' and null clear it. Checked against the legal type in updateCompany. */
+  rna: z
+    .union([z.string(), z.null()])
+    .transform((value) => normalizeRna(value ?? '') || null)
+    .refine((value) => value === null || RNA_PATTERN.test(value), RNA_FORMAT_MESSAGE)
     .optional(),
   totalShares: numberInput,
   shareNominalValue: numberInput,
@@ -163,7 +170,7 @@ function companyVatNumber(value: string, siren: string): string {
  * are given.
  */
 export async function updateCompany(id: string, input: UpdateCompanyInput) {
-  const current = await prisma.company.findUnique({ where: { id }, select: { slug: true, logo: true, siren: true } })
+  const current = await prisma.company.findUnique({ where: { id }, select: { slug: true, logo: true, siren: true, legalType: true } })
   if (!current) throw new NotFoundError(COMPANY_NOT_FOUND_MESSAGE)
 
   const data: Prisma.CompanyUpdateInput = {}
@@ -192,6 +199,11 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
   if (input.corporateTaxRegime === 'micro') await assertMicroRegimeAllowed(prisma, id, input.legalType)
   if (input.corporateTaxRegime !== undefined) data.corporateTaxRegime = input.corporateTaxRegime
   if (input.legalType !== undefined) data.legalType = input.legalType
+  if (input.rna !== undefined) {
+    const legalType = input.legalType !== undefined ? input.legalType : current.legalType
+    if (input.rna !== null && legalType !== 'ASSOCIATION') throw new ValidationError(RNA_ONLY_ASSOCIATION_MESSAGE)
+    data.rna = input.rna
+  }
   if (input.totalShares !== undefined) data.totalShares = input.totalShares ? sharesCount(input.totalShares) : null
   if (input.shareNominalValue !== undefined) {
     data.shareNominalValue = input.shareNominalValue ? centsToDecimal(nominalValueCents(input.shareNominalValue)) : null

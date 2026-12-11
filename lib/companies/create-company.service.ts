@@ -90,6 +90,9 @@ async function discardCreatedCompany(companyId: string): Promise<void> {
   })
 }
 
+/** Reason stored with isVatExempt for an association created as not liable to VAT. */
+export const ASSOCIATION_VAT_EXEMPT_REASON = 'Association non assujettie à la TVA'
+
 /** 409 of a SIREN already used (the creation wizard and the MCP tool). */
 export function sirenTakenMessage(siren: string): string {
   return `Une société avec le SIREN ${siren} existe déjà.`
@@ -110,6 +113,7 @@ async function createCompanyRows(input: CreateCompanyData, creator?: CompanyCrea
   const capitalCents = shareCapitalCents(input.totalShares, input.shareNominalValueCents)
   const office = input.headOffice
   const hasAddress = Boolean(office?.street && office.postalCode && office.city)
+  const notLiableToVat = input.legalType === 'ASSOCIATION' && input.vatRegime === null
 
   let company: { id: string; slug: string; name: string }
   try {
@@ -122,6 +126,7 @@ async function createCompanyRows(input: CreateCompanyData, creator?: CompanyCrea
           slug,
           siren: input.siren,
           legalType: input.legalType ?? null,
+          rna: input.rna,
           activityCode: input.activityCode ?? null,
           email: input.email || null,
           phone: input.phone ?? null,
@@ -134,7 +139,9 @@ async function createCompanyRows(input: CreateCompanyData, creator?: CompanyCrea
           closingDay,
           closingMonth,
           vatRegime: input.vatRegime,
-          isVatExempt: false,
+          // An association with no VAT regime is not liable to VAT (BOI-TVA-CHAMP-30-10-30-10).
+          isVatExempt: notLiableToVat,
+          vatExemptReason: notLiableToVat ? ASSOCIATION_VAT_EXEMPT_REASON : null,
           corporateTaxRegime: input.corporateTaxRegime,
           totalShares: input.totalShares ?? null,
           shareNominalValue: input.shareNominalValueCents ? centsToDecimal(input.shareNominalValueCents) : null,

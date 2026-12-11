@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { PCG_ACCOUNTS, isOptionalPcgAccount } from '@/lib/accounting/pcg-data'
+import { chartAccountsFor, isOptionalChartAccount } from '@/lib/accounting/anc-2018-06-overrides'
 
 /**
  * Seed le PCG pour une entreprise et un exercice fiscal
@@ -10,10 +10,15 @@ import { PCG_ACCOUNTS, isOptionalPcgAccount } from '@/lib/accounting/pcg-data'
 export async function seedPCG(companyId: string, fiscalYearId: string, includeOptionalAccounts: boolean = false) {
   console.log(`Seeding PCG for company ${companyId}, fiscal year ${fiscalYearId} (optional accounts: ${includeOptionalAccounts})...`)
 
+  // Plan de la forme juridique (PCG, plus les comptes de l'art. 320-2 du règlement ANC 2018-06 pour une association)
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+  const legalType = company?.legalType
+  const chart = chartAccountsFor(legalType)
+
   // Filtrer les comptes selon le paramètre
   const accountsToSeed = includeOptionalAccounts
-    ? PCG_ACCOUNTS
-    : PCG_ACCOUNTS.filter(account => !isOptionalPcgAccount(account.code))
+    ? chart
+    : chart.filter(account => !isOptionalChartAccount(account.code, legalType))
 
   // Créer un mapping des codes de compte vers les IDs créés
   const accountMap = new Map<string, string>()

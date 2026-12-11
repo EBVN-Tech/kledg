@@ -12,7 +12,10 @@
  * Exit entry (OD journal, dated the day of exit):
  *   debit 28x  accumulated depreciation of the asset
  *   debit 657  "Valeurs comptables des immobilisations incorporelles et
- *              corporelles cédées", the net book value
+ *              corporelles cédées", the net book value (652 for an
+ *              association: in the 2026 consolidation of règlement ANC
+ *              n° 2018-06, art. 320-2, 657 is "Aides financières" and the
+ *              book value of the assets sold is 652)
  *   credit 2x  gross value
  * and, for a sale whose price is not booked yet (no sale invoice):
  *   debit 462  "Créances sur cessions d'immobilisations"
@@ -57,6 +60,8 @@ export function isDisposalKind(value: unknown): value is DisposalKind {
 /** Accounts of the exit entry (PCG chart, règlement ANC n° 2022-06). */
 export const DISPOSAL_ACCOUNTS = {
   bookValue: { code: '657', label: 'Valeurs comptables des immobilisations incorporelles et corporelles cédées' },
+  /** Same label, number of an association (règlement ANC n° 2018-06, art. 320-2, consolidated 1 January 2026). */
+  associationBookValue: { code: '652', label: 'Valeurs comptables des immobilisations incorporelles et corporelles cédées' },
   proceeds: { code: '757', label: "Produits des cessions d'immobilisations incorporelles et corporelles" },
   receivable: { code: '462', label: "Créances sur cessions d'immobilisations" },
 } as const
@@ -151,6 +156,8 @@ export interface DisposalLine {
 /**
  * Lines of the exit entry. `withPrice`: the price is not booked yet (no
  * sale invoice crediting 757), the entry records the receivable.
+ * `legalType`: the book value goes to 652 for an association, to 657 for any
+ * other form.
  */
 export function disposalEntryLines(input: {
   asset: { code: string; label: string }
@@ -159,13 +166,15 @@ export function disposalEntryLines(input: {
   depreciationCents: number
   priceCents: number
   withPrice: boolean
+  legalType?: string | null
 }): DisposalLine[] {
   const lines: DisposalLine[] = []
+  const bookValueAccount = input.legalType === 'ASSOCIATION' ? DISPOSAL_ACCOUNTS.associationBookValue : DISPOSAL_ACCOUNTS.bookValue
   const bookValue = input.grossCents - input.depreciationCents
   if (input.depreciationCents > 0 && input.depreciation) {
     lines.push({ ...input.depreciation, debitCents: input.depreciationCents, creditCents: 0 })
   }
-  if (bookValue > 0) lines.push({ ...DISPOSAL_ACCOUNTS.bookValue, debitCents: bookValue, creditCents: 0 })
+  if (bookValue > 0) lines.push({ ...bookValueAccount, debitCents: bookValue, creditCents: 0 })
   lines.push({ ...input.asset, debitCents: 0, creditCents: input.grossCents })
   if (input.withPrice && input.priceCents > 0) {
     lines.push({ ...DISPOSAL_ACCOUNTS.receivable, debitCents: input.priceCents, creditCents: 0 })

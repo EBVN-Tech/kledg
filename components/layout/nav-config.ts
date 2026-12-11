@@ -77,7 +77,9 @@ export interface NavItem {
   /**
    * Shown only to companies that have this feature (lib/companies/nav-features.ts):
    * training (an establishment is an organisme de formation), vatCoefficient
-   * (VAT deducted by a coefficient). The page stays reachable by URL.
+   * (VAT deducted by a coefficient), shareholders, corporateTax and liasse
+   * (the company is not an association), vat (not an association exempt from
+   * VAT), payrollTax (Taxe sur les salaires). The page stays reachable by URL.
    */
   feature?: NavFeature
   /** A count shown next to the entry (simple mode, NavCounts of nav-main.tsx). */
@@ -170,18 +172,18 @@ export const navGroups: NavGroup[] = [
       { title: "Balance âgée", url: "/reports/aged-balance", icon: Hourglass },
       { title: "Journal", url: "/reports/journal", icon: BookText },
       { title: "Amortissements", url: "/reports/depreciation", icon: TrendingDown },
-      { title: "Composition du capital", url: "/reports/capital-composition", icon: PieChart },
+      { title: "Composition du capital", url: "/reports/capital-composition", icon: PieChart, feature: "shareholders" },
       { title: "Immobilisations (2054, 2055)", url: "/reports/fixed-asset-movements", icon: Boxes },
       { title: "Annexe", url: "/reports/annexe", icon: FileSpreadsheet },
       { title: "FEC", url: "/reports/fec", icon: FileCode },
       { title: "Échéances", url: "/echeances", icon: CalendarClock },
-      { title: "Déclarations de TVA", url: "/declarations-tva", icon: Percent },
+      { title: "Déclarations de TVA", url: "/declarations-tva", icon: Percent, feature: "vat" },
       { title: "Coefficient de déduction de TVA", url: "/coefficient-tva", icon: Divide, feature: "vatCoefficient" },
-      { title: "Impôt sur les sociétés", url: "/impot-societes", icon: Calculator },
-      { title: "Liasse fiscale", url: "/reports/liasse-fiscale", icon: Files },
-      { title: "Rémunération et dividendes", url: "/remuneration", icon: PiggyBank },
+      { title: "Impôt sur les sociétés", url: "/impot-societes", icon: Calculator, feature: "corporateTax" },
+      { title: "Liasse fiscale", url: "/reports/liasse-fiscale", icon: Files, feature: "liasse" },
+      { title: "Rémunération et dividendes", url: "/remuneration", icon: PiggyBank, feature: "shareholders" },
       { title: "Impôts locaux (CFE, CVAE)", url: "/impots-locaux", icon: MapPinned },
-      { title: "Taxe sur les salaires", url: "/taxe-sur-les-salaires", icon: Banknote, feature: "vatCoefficient" },
+      { title: "Taxe sur les salaires", url: "/taxe-sur-les-salaires", icon: Banknote, feature: "payrollTax" },
       { title: "Bilan pédagogique et financier", url: "/bilan-pedagogique-financier", icon: GraduationCap, feature: "training" },
     ],
   },

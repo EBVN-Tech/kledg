@@ -5,9 +5,16 @@
  *   (Establishment.isTrainingOrganization): Bilan pédagogique et financier;
  * - vatCoefficient: the company deducts its VAT by a coefficient (exempt,
  *   partly exempt) or is a training organisation, whose training is exempt
- *   (CGI art. 261, 4, 4° a): Coefficient de déduction de TVA and Taxe sur
- *   les salaires (due by employers not subject to VAT on 90 % of their
- *   turnover, CGI art. 231).
+ *   (CGI art. 261, 4, 4° a), unless it is an association not liable to VAT:
+ *   Coefficient de déduction de TVA;
+ * - shareholders, corporateTax, liasse: the company is not an association
+ *   (legalType other than ASSOCIATION, a null one included): capital,
+ *   remuneration and dividends, corporate tax (an association is not liable
+ *   to it, BOI-IS-CHAMP-10-50-10-10) and liasse fiscale;
+ * - vat: every company except an association not liable to VAT
+ *   (BOI-TVA-CHAMP-30-10-30-10): Déclarations de TVA;
+ * - payrollTax: the former vatCoefficient rule, kept for an association not
+ *   liable to VAT, which owes Taxe sur les salaires (CGI art. 231).
  * The pages stay reachable by URL; the navigation only lists them where
  * they apply. Reads run in the user's own row level security context,
  * narrowed to the companies the caller listed.
@@ -17,29 +24,37 @@ import { prisma } from '@/lib/prisma'
 import { withUserContext } from '@/lib/rls/context'
 import type { CurrentUser } from '@/lib/session'
 
-export type NavFeature = 'training' | 'vatCoefficient'
+export type NavFeature = 'training' | 'vatCoefficient' | 'shareholders' | 'corporateTax' | 'liasse' | 'vat' | 'payrollTax'
 export type NavFeatureRefs = Record<NavFeature, string[]>
 
 /** Companies listed at most (the company switcher lists the user's companies). */
 const MAX_COMPANIES = 500
 
 export async function listNavFeatureRefs(user: Pick<CurrentUser, 'id' | 'role'>, companyIds: readonly string[]): Promise<NavFeatureRefs> {
-  if (companyIds.length === 0) return { training: [], vatCoefficient: [] }
+  if (companyIds.length === 0) return { training: [], vatCoefficient: [], shareholders: [], corporateTax: [], liasse: [], vat: [], payrollTax: [] }
   const rows = await withUserContext(
     user.id,
     () =>
       prisma.company.findMany({
         where: { id: { in: [...companyIds] } },
-        select: { id: true, slug: true, isVatExempt: true, partialVatDeduction: true, establishments: { where: { isTrainingOrganization: true }, select: { id: true }, take: 1 } },
+        select: { id: true, slug: true, legalType: true, isVatExempt: true, partialVatDeduction: true, establishments: { where: { isTrainingOrganization: true }, select: { id: true }, take: 1 } },
         take: MAX_COMPANIES,
       }),
     { companyIds },
   )
   const refs = (keep: (row: (typeof rows)[number]) => boolean) => rows.filter(keep).flatMap((c) => [c.id, c.slug])
   const training = (row: (typeof rows)[number]) => row.establishments.length > 0
+  const notAssociation = (row: (typeof rows)[number]) => row.legalType !== 'ASSOCIATION'
+  const vatExemptAssociation = (row: (typeof rows)[number]) => !notAssociation(row) && row.isVatExempt
+  const deductsByCoefficient = (row: (typeof rows)[number]) => training(row) || row.isVatExempt || row.partialVatDeduction
   return {
     training: refs(training),
-    vatCoefficient: refs((row) => training(row) || row.isVatExempt || row.partialVatDeduction),
+    vatCoefficient: refs((row) => deductsByCoefficient(row) && !vatExemptAssociation(row)),
+    shareholders: refs(notAssociation),
+    corporateTax: refs(notAssociation),
+    liasse: refs(notAssociation),
+    vat: refs((row) => !vatExemptAssociation(row)),
+    payrollTax: refs(deductsByCoefficient),
   }
 }
 

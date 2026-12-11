@@ -21,6 +21,7 @@
 
 import { z } from 'zod'
 import { LEGAL_TYPES } from './legal-forms'
+import { RNA_FORMAT_MESSAGE, RNA_ONLY_ASSOCIATION_MESSAGE, RNA_PATTERN, normalizeRna } from './rna'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 
 export { periodEnd }
@@ -144,6 +145,16 @@ export const CreateCompanySchema = z
       .transform((v) => v.replace(/\s+/g, ''))
       .pipe(z.string().regex(/^\d{9}$/, 'Le SIREN compte exactement 9 chiffres.')),
     legalType: z.enum(LEGAL_TYPES).optional().nullable(),
+    /**
+     * RNA number of an association: optional, "W" + 9 digits, normalized; empty
+     * means none (undefined, so the request body of a form without RNA is
+     * unchanged, and createCompany stores null).
+     */
+    rna: z
+      .string()
+      .nullable()
+      .optional()
+      .transform((v) => normalizeRna(v ?? '') || undefined),
     activityCode: optionalText(10),
     foundationDate: isoDate('Date de création invalide.').optional().nullable(),
     email: z.union([z.literal(''), z.email('Email invalide.')]).optional(),
@@ -169,7 +180,8 @@ export const CreateCompanySchema = z
       /** The company's very first exercice (new company), 1 to 24 months. */
       isFirst: z.boolean(),
     }),
-    vatRegime: z.enum(VAT_REGIMES, { error: 'Choisissez le régime de TVA.' }),
+    // null: not liable to VAT, only for an association (BOI-TVA-CHAMP-30-10-30-10); createCompany stores it as isVatExempt.
+    vatRegime: z.enum(VAT_REGIMES, { error: 'Choisissez le régime de TVA.' }).nullable(),
     corporateTaxRegime: z.enum(CORPORATE_TAX_REGIMES, { error: "Choisissez le régime d'impôt sur les sociétés." }).nullable(),
     includeOptionalAccounts: z.boolean().default(false),
     // Step 3: capital and shareholders
@@ -179,6 +191,26 @@ export const CreateCompanySchema = z
     shareholders: z.array(ShareholderInputSchema).max(MAX_SHAREHOLDERS).default([]),
   })
   .superRefine((value, ctx) => {
+    const isAssociation = value.legalType === 'ASSOCIATION'
+    if (value.rna !== undefined) {
+      if (!isAssociation) ctx.addIssue({ code: 'custom', path: ['rna'], message: RNA_ONLY_ASSOCIATION_MESSAGE })
+      else if (!RNA_PATTERN.test(value.rna)) ctx.addIssue({ code: 'custom', path: ['rna'], message: RNA_FORMAT_MESSAGE })
+    }
+    // Not liable to VAT: only an association (the other forms choose a regime).
+    if (value.vatRegime === null && !isAssociation) {
+      ctx.addIssue({ code: 'custom', path: ['vatRegime'], message: 'Choisissez le régime de TVA.' })
+    }
+    if (isAssociation) {
+      if (value.corporateTaxRegime !== null) {
+        ctx.addIssue({ code: 'custom', path: ['corporateTaxRegime'], message: "Une association n'est pas soumise à l'impôt sur les sociétés." })
+      }
+      if (value.totalShares != null || value.shareNominalValueCents != null) {
+        ctx.addIssue({ code: 'custom', path: ['totalShares'], message: "Une association n'a pas de capital en parts." })
+      }
+      if (value.shareholders.length > 0) {
+        ctx.addIssue({ code: 'custom', path: ['shareholders'], message: "Une association n'a pas d'associés." })
+      }
+    }
     const check = checkFirstFiscalYear({
       startDate: value.firstFiscalYear.startDate,
       endDate: value.firstFiscalYear.endDate,

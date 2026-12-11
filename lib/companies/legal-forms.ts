@@ -21,6 +21,7 @@ export const LEGAL_TYPES = [
   'SCS',
   'SCA',
   'EI',
+  'ASSOCIATION',
 ] as const
 
 export type LegalType = (typeof LEGAL_TYPES)[number]
@@ -47,6 +48,7 @@ export const LEGAL_FORMS: readonly LegalForm[] = [
   { value: 'SCS', tag: 'SCS', name: 'Société en commandite simple' },
   { value: 'SCA', tag: 'SCA', name: 'Société en commandite par actions' },
   { value: 'EI', tag: 'EI', name: 'Entrepreneur individuel' },
+  { value: 'ASSOCIATION', tag: 'Association', name: 'Association' },
 ]
 
 const BY_VALUE = new Map<string, LegalForm>(LEGAL_FORMS.map((form) => [form.value, form]))
@@ -79,11 +81,16 @@ const NAME_TOKENS: Record<LegalType, string[]> = {
   SCS: ['SCS'],
   SCA: ['SCA'],
   EI: ['EI'],
+  ASSOCIATION: ['ASSOCIATION'],
 }
+
+/** Tokens that are a whole word, not an abbreviation: matched in any case ("Association EBVN"). */
+const WORD_TOKENS: ReadonlySet<string> = new Set(['ASSOCIATION'])
 
 /**
  * The name to display next to the legal form tag: "SCI Les Tilleuls" with
- * the SCI form reads "Les Tilleuls" + tag SCI, "S.A.S. Martin" reads "Martin". Only the company's own form
+ * the SCI form reads "Les Tilleuls" + tag SCI, "S.A.S. Martin" reads "Martin",
+ * "Association EBVN" with the Association form reads "EBVN". Only the company's own form
  * is removed, at the start or the end of the name (optionally in
  * parentheses), so a name that merely contains the letters is untouched. The
  * stored legal name never changes.
@@ -92,10 +99,13 @@ export function displayCompanyName(name: string, legalType: string | null | unde
   if (!isLegalType(legalType)) return name
   let display = name.trim()
   for (const token of NAME_TOKENS[legalType]) {
-    // "SAS", "S.A.S" or "S.A.S.", upper case only ("Sa Maison" keeps its name).
-    const pattern = `${token.split('').join('\\.?')}\\.?`
-    const leading = new RegExp(`^\\(?${pattern}\\)?[\\s,-]+`)
-    const trailing = new RegExp(`[\\s,-]+\\(?${pattern}\\)?$`)
+    // "SAS", "S.A.S" or "S.A.S.", upper case only ("Sa Maison" keeps its name);
+    // a whole word such as "Association" matches in any case, without dots.
+    const isWord = WORD_TOKENS.has(token)
+    const pattern = isWord ? token : `${token.split('').join('\\.?')}\\.?`
+    const flags = isWord ? 'i' : ''
+    const leading = new RegExp(`^\\(?${pattern}\\)?[\\s,-]+`, flags)
+    const trailing = new RegExp(`[\\s,-]+\\(?${pattern}\\)?$`, flags)
     const stripped = display.replace(leading, '').replace(trailing, '').trim()
     if (stripped && stripped !== display) {
       display = stripped
@@ -114,6 +124,9 @@ export function displayCompanyName(name: string, legalType: string | null | unde
  * SARL from an EURL (5499; 5498 "SARL unipersonnelle" was retired on
  * 1 July 2020 and is kept for older records): the wizard asks the user to
  * choose the unipersonal form when there is a single shareholder.
+ *
+ * The whole category 92 "Association loi 1901 ou assimilé" (9210, 9220,
+ * 9221, 9222, 9223, 9224, 9230, 9240, 9260...) is an ASSOCIATION.
  */
 export function legalTypeFromNatureJuridique(code: string | null | undefined): LegalType | null {
   if (!code || !/^\d{4}$/.test(code)) return null
@@ -147,6 +160,7 @@ export function legalTypeFromNatureJuridique(code: string | null | undefined): L
   }
   if (code.startsWith('54')) return 'SARL'
   if (code.startsWith('55') || code.startsWith('56')) return 'SA'
+  if (code.startsWith('92')) return 'ASSOCIATION'
   return null
 }
 

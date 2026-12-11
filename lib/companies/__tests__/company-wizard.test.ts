@@ -173,3 +173,65 @@ describe('suggestFirstFiscalYear', () => {
     })
   })
 })
+
+describe('CreateCompanySchema for an association', () => {
+  const association: CreateCompanyInput = {
+    name: 'EBVN',
+    siren: '912 345 675',
+    legalType: 'ASSOCIATION',
+    firstFiscalYear: { startDate: '2026-03-14', endDate: '2026-12-31', isFirst: true },
+    vatRegime: null,
+    corporateTaxRegime: null,
+  }
+  const RNA_FORMAT = 'Le numéro RNA commence par W suivi de 9 chiffres.'
+
+  it('accepts an association without RNA, VAT regime or IS regime', () => {
+    const parsed = CreateCompanySchema.parse(association)
+    // No RNA is undefined in the parsed body (createCompany stores null)
+    expect(parsed.rna).toBeUndefined()
+    expect(parsed.vatRegime).toBeNull()
+    expect(CreateCompanySchema.parse({ ...association, rna: '' }).rna).toBeUndefined()
+    expect(CreateCompanySchema.parse({ ...association, rna: null }).rna).toBeUndefined()
+  })
+
+  it('normalizes a valid RNA', () => {
+    expect(CreateCompanySchema.parse({ ...association, rna: 'W123456789' }).rna).toBe('W123456789')
+    expect(CreateCompanySchema.parse({ ...association, rna: 'w123 456 789' }).rna).toBe('W123456789')
+  })
+
+  it('refuses an RNA that is not W followed by 9 digits', () => {
+    for (const rna of ['W12345678', '123456789', 'X123456789']) {
+      expect(issues({ ...association, rna }), rna).toContain(RNA_FORMAT)
+    }
+  })
+
+  it('refuses a non-empty RNA for any other legal form, or none', () => {
+    const message = 'Le numéro RNA ne concerne que les associations.'
+    expect(issues({ ...valid, rna: 'W123456789' })).toContain(message)
+    expect(issues({ ...valid, legalType: null, rna: 'W123456789' })).toContain(message)
+    expect(issues({ ...valid, rna: '' })).toEqual([])
+    expect(issues({ ...valid, rna: null })).toEqual([])
+  })
+
+  it('accepts a null VAT regime only for an association', () => {
+    expect(issues({ ...association, vatRegime: 'normal' })).toEqual([])
+    expect(issues({ ...valid, vatRegime: null })).toContain('Choisissez le régime de TVA.')
+    expect(issues({ ...valid, legalType: null, vatRegime: null })).toContain('Choisissez le régime de TVA.')
+  })
+
+  it('refuses an IS regime, shareholders and capital for an association', () => {
+    expect(issues({ ...association, corporateTaxRegime: 'simplified' })).toContain(
+      "Une association n'est pas soumise à l'impôt sur les sociétés.",
+    )
+    expect(issues({ ...association, totalShares: 100 })).toContain("Une association n'a pas de capital en parts.")
+    expect(issues({ ...association, shareNominalValueCents: 100 })).toContain("Une association n'a pas de capital en parts.")
+    expect(
+      issues({ ...association, shareholders: [{ type: 'PHYSICAL', firstName: 'Claire', name: 'Martin', numberOfShares: 1 }] }),
+    ).toContain("Une association n'a pas d'associés.")
+  })
+
+  it('keeps the SIREN required for an association', () => {
+    expect(issues({ ...association, siren: '' })).toContain('Le SIREN compte exactement 9 chiffres.')
+    expect(issues({ ...association, siren: '12345' })).toContain('Le SIREN compte exactement 9 chiffres.')
+  })
+})

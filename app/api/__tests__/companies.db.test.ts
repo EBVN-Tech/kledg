@@ -204,6 +204,31 @@ describe.skipIf(!available)('company settings routes', () => {
       expect((await patch({ slug: 'Pas Valide' })).status).toBe(400)
     })
 
+    it('stores the RNA of an association in its canonical form and clears it', async () => {
+      const set = await patch({ legalType: 'ASSOCIATION', rna: 'w123 456 789' })
+      expect(set.status).toBe(200)
+      expect((await prisma.company.findUniqueOrThrow({ where: { id: A() } })).rna).toBe('W123456789')
+      // A form sends the whole company back: the RNA alone is accepted while the form stays Association
+      expect((await patch({ name: 'EBVN', rna: 'W123456789' })).status).toBe(200)
+      expect((await patch({ rna: '' })).status).toBe(200)
+      expect((await prisma.company.findUniqueOrThrow({ where: { id: A() } })).rna).toBeNull()
+    })
+
+    it('refuses a malformed RNA, and an RNA on a company that is not an association, with a French 400', async () => {
+      const malformed = await patch({ legalType: 'ASSOCIATION', rna: 'W12345678' })
+      expect(malformed.status).toBe(400)
+      expect(await errorOf(malformed)).toMatch(/Le numéro RNA commence par W suivi de 9 chiffres\./)
+
+      await prisma.company.update({ where: { id: A() }, data: { legalType: 'SAS' } })
+      const notAssociation = await patch({ rna: 'W123456789' })
+      expect(notAssociation.status).toBe(400)
+      expect(await errorOf(notAssociation)).toBe('Le numéro RNA ne concerne que les associations.')
+      // Changing the form away from Association in the same request
+      const leaving = await patch({ legalType: 'SARL', rna: 'W123456789' })
+      expect(leaving.status).toBe(400)
+      expect((await prisma.company.findUniqueOrThrow({ where: { id: A() } })).rna).toBeNull()
+    })
+
     it('is refused to a viewer (403) and to a member of another company (404)', async () => {
       expect((await patch({ name: 'x' }, 'viewer')).status).toBe(403)
       expect((await patch({ name: 'x' }, 'memberB')).status).toBe(404)
@@ -315,6 +340,65 @@ describe.skipIf(!available)('company settings routes', () => {
       })
       expect(company.headquartersAddress).toEqual({ street: '12 rue des Papetiers', city: 'Paris' })
       expect(company.establishments).toEqual([{ isMain: true, addressId: company.headquartersAddressId }])
+    })
+
+    it('creates an association not liable to VAT: exempt with its reason, no regime, the RNA kept', async () => {
+      const { createCompany } = await import('@/lib/companies/create-company.service')
+      const { CreateCompanySchema } = await import('@/lib/companies/company-wizard')
+      const created = await createCompany(
+        CreateCompanySchema.parse({
+          name: 'EBVN',
+          siren: '732829320',
+          legalType: 'ASSOCIATION',
+          rna: 'w123 456 789',
+          firstFiscalYear: { startDate: '2026-01-01', endDate: '2026-12-31', isFirst: false },
+          vatRegime: null,
+          corporateTaxRegime: null,
+        }),
+      )
+      const company = await prisma.company.findUniqueOrThrow({ where: { id: created.id } })
+      expect(company).toMatchObject({
+        legalType: 'ASSOCIATION',
+        rna: 'W123456789',
+        vatRegime: null,
+        isVatExempt: true,
+        // Non-assujettissement à la TVA: BOI-TVA-CHAMP-30-10-30-10
+        vatExemptReason: 'Association non assujettie à la TVA',
+        corporateTaxRegime: null,
+        totalShares: null,
+      })
+    })
+
+    it('creates an association liable to VAT with its regime and no exemption', async () => {
+      const { createCompany } = await import('@/lib/companies/create-company.service')
+      const { CreateCompanySchema } = await import('@/lib/companies/company-wizard')
+      const created = await createCompany(
+        CreateCompanySchema.parse({
+          name: 'Association lucrative',
+          siren: '732829320',
+          legalType: 'ASSOCIATION',
+          firstFiscalYear: { startDate: '2026-01-01', endDate: '2026-12-31', isFirst: false },
+          vatRegime: 'normal',
+          corporateTaxRegime: null,
+        }),
+      )
+      const company = await prisma.company.findUniqueOrThrow({ where: { id: created.id } })
+      expect(company).toMatchObject({ vatRegime: 'normal', isVatExempt: false, vatExemptReason: null, rna: null })
+    })
+
+    it('keeps the SIREN unique for an association, with the message of a company', async () => {
+      const { createCompany, sirenTakenMessage } = await import('@/lib/companies/create-company.service')
+      const { CreateCompanySchema } = await import('@/lib/companies/company-wizard')
+      const input = CreateCompanySchema.parse({
+        name: 'EBVN',
+        siren: '732829320',
+        legalType: 'ASSOCIATION',
+        firstFiscalYear: { startDate: '2026-01-01', endDate: '2026-12-31', isFirst: false },
+        vatRegime: null,
+        corporateTaxRegime: null,
+      })
+      await createCompany(input)
+      await expect(createCompany({ ...input, name: 'EBVN bis' })).rejects.toThrow(sirenTakenMessage('732829320'))
     })
   })
 

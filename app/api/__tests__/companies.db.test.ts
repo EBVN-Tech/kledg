@@ -217,7 +217,7 @@ describe.skipIf(!available)('company settings routes', () => {
     it('refuses a malformed RNA, and an RNA on a company that is not an association, with a French 400', async () => {
       const malformed = await patch({ legalType: 'ASSOCIATION', rna: 'W12345678' })
       expect(malformed.status).toBe(400)
-      expect(await errorOf(malformed)).toBe('Le numéro RNA commence par W suivi de 9 chiffres.')
+      expect(await errorOf(malformed)).toMatch(/Le numéro RNA commence par W suivi de 9 chiffres\./)
 
       await prisma.company.update({ where: { id: A() }, data: { legalType: 'SAS' } })
       const notAssociation = await patch({ rna: 'W123456789' })

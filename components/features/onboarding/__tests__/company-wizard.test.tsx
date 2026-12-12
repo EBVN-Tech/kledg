@@ -631,9 +631,10 @@ describe('CompanyWizard, association (loi 1901)', () => {
     await user.click(document.getElementById('fy-first') as HTMLElement)
     await setDate(user, /Début de l'exercice/, '14/03/2026')
     await setDate(user, /Date de clôture/, '13/09/2026')
+    // The colon follows a no-break space: \s matches it.
     expect(
       await screen.findByText(
-        "Premier exercice court (6 mois)\u00a0: c'est possible, il n'existe pas de durée minimale. L'association établira ses premiers comptes annuels plus tôt.",
+        /^Premier exercice court \(6 mois\)\s: c'est possible, il n'existe pas de durée minimale\. L'association établira ses premiers comptes annuels plus tôt\.$/,
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(/La société établira/)).toBeNull()

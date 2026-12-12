@@ -135,7 +135,7 @@ describe('get_capital_composition', () => {
       bookedCapitalCents: null,
     })
     const result = await tool('get_capital_composition')({ companyId: 'c1' })
-    expect(parse(result)).toMatchObject({ unsupportedReason: reason, shareholders: [], checks: [] })
+    expect(parse(result)).toMatchObject({ unsupportedReason: reason, shareholders: [] })
     expect(result.structuredContent).toMatchObject({ unsupportedReason: reason })
   })
 

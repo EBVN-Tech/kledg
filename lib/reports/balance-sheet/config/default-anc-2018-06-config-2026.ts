@@ -17,8 +17,9 @@
  * - Donations temporaires d'usufruit 204 (2804); Biens reçus par legs ou
  *   donations destinés à être cédés 24 (294); Créances reçues par legs ou
  *   donations 461; Dettes des legs ou donations 466.
- * - Fonds propres sans droit de reprise: statutaires 1021 to 1023,
- *   complémentaires 10 (the rest of the 10, 1024 and the capital accounts
+ * - Fonds propres sans droit de reprise: statutaires 1021, 1022, 1023 (but
+ *   10232 « Dotations non consomptibles complémentaires », art. 320-2),
+ *   complémentaires 10232 and 10 (the rest of the 10, 1024 and the capital accounts
  *   101, 104, 109 that an association does not use); avec droit de reprise:
  *   statutaires 1032, complémentaires 103. Réserves: 1063, 1068, autres 106.
  * - Fonds propres consomptibles 108; Fonds reportés liés aux legs ou
@@ -164,8 +165,8 @@ function buildAncBalanceSheetConfig(variant: Variant): DefaultBalanceSheetConfig
       total('Situation nette', undefined, 'sum', () => [
         total('Fonds propres sans droit de reprise', undefined, 'group', () => [
           liability('Fonds propres statutaires', ['1021', '1022', '1023']),
-          // 10 takes what no other row of the 10 takes: 1024, 102, the capital accounts 101, 104, 109
-          liability('Fonds propres complémentaires', ['1024', '102', '10', '101', '104', '109']),
+          // 10232 is more specific than 1023; 10 takes what no other row of the 10 takes: 1024, 102, the capital accounts 101, 104, 109
+          liability('Fonds propres complémentaires', ['10232', '1024', '102', '10', '101', '104', '109']),
         ]),
         total('Fonds propres avec droit de reprise', undefined, 'group', () => [
           liability('Fonds propres statutaires', ['1032']),

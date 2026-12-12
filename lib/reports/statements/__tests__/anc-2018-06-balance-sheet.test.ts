@@ -296,6 +296,13 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
     expect(classifyLayout('balance-sheet', variant, rules)).toBe('default')
   })
 
+  it('upgrades a stored ANC layout from before 10232 moved to the complementary funds', () => {
+    const before = rules.map((r) =>
+      r.accountCodes.includes('10232') ? { ...r, accountCodes: r.accountCodes.filter((c) => c !== '10232') } : r
+    )
+    expect(classifyLayout('balance-sheet', variant, before)).toBe('previous-default')
+  })
+
   it('is customized once a line changed', () => {
     const changed = rules.map((r) => (r.lineLabel === 'Fonds dédiés' ? { ...r, accountCodes: ['194'] } : r))
     expect(classifyLayout('balance-sheet', variant, changed)).toBe('customized')

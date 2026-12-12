@@ -69,6 +69,15 @@ describe('documents of the pack per legal form', () => {
   })
 })
 
+describe('association', () => {
+  it('carries the approval refusal, no regime and no document', () => {
+    const pack = buildApprovalPack(contextFor('ASSOCIATION'), complete())
+    expect(pack.regime).toBeNull()
+    expect(pack.unsupported).toBe("L'approbation des comptes n'est pas encore gérée pour les associations dans Kledg.")
+    expect(pack.documents).toEqual([])
+  })
+})
+
 describe('officer titles and decision type in the documents', () => {
   it('SARL minutes: assembly of the associés, gérance, majority of L223-29, signed by the chair', () => {
     const md = markdownOf('SARL', 'decision')

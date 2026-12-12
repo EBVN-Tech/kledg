@@ -65,6 +65,11 @@ export function legalReserveApplies(legalType: string | null | undefined): boole
   return ['SARL', 'EURL', 'SELARL', 'SA', 'SAS', 'SASU', 'SELAS', 'SCA'].includes(legalType ?? '')
 }
 
+/** Why a legal type cannot allocate its result in Kledg yet, in French (null: it can). */
+export function allocationUnsupportedReason(legalType: string | null | undefined): string | null {
+  return legalType === 'ASSOCIATION' ? "L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg." : null
+}
+
 /** Legal reserve to set aside: 5 % of the profit less prior losses, up to 10 % of the capital. */
 export function legalReserveFor(balances: AllocationBalances): number {
   const base = Math.max(0, balances.resultCents - balances.priorLossesCents)

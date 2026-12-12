@@ -71,10 +71,11 @@ function installFetch(opts: { plan?: (d: number, o: number) => Plan; post?: Resp
   vi.stubGlobal('fetch', fetchMock)
 }
 
-function renderDialog() {
+function renderDialog(overrides: { legalType?: string | null } = {}) {
+  const legalType = 'legalType' in overrides ? overrides.legalType : 'SARL'
   const onOpenChange = vi.fn()
   const onDone = vi.fn()
-  render(<ResultAllocationDialog companyId={COMPANY} fiscalYear={FY} open onOpenChange={onOpenChange} onDone={onDone} />)
+  render(<ResultAllocationDialog companyId={COMPANY} legalType={legalType} fiscalYear={FY} open onOpenChange={onOpenChange} onDone={onDone} />)
   return { onOpenChange, onDone, user: userEvent.setup() }
 }
 
@@ -205,5 +206,77 @@ describe('ResultAllocationDialog', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Le résultat 2024 est déjà affecté.'))
     expect(onDone).not.toHaveBeenCalled()
     expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  describe('for an association', () => {
+    const REFUSAL = "L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg."
+
+    it('shows only the refusal and a Fermer button, with no form and no request', async () => {
+      installFetch()
+      renderDialog({ legalType: 'ASSOCIATION' })
+
+      expect(screen.getByRole('heading', { name: 'Affecter le résultat 2024' })).toBeInTheDocument()
+      expect(screen.getByText('Cette action enregistre l\'affectation du résultat de l\'exercice précédent.')).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(REFUSAL)
+      expect(screen.queryByLabelText("Date de l'assemblée")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Dividendes')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Autres réserves')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Affecter le résultat' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
+      // the dialog's own close icon is also named Fermer: the footer button is the visible text one
+      expect(screen.getAllByRole('button', { name: 'Fermer' }).length).toBeGreaterThan(0)
+      await Promise.resolve()
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('focuses Fermer on open and closes on Escape and on click', async () => {
+      installFetch()
+      const { onOpenChange, user } = renderDialog({ legalType: 'ASSOCIATION' })
+      const close = screen.getAllByRole('button', { name: 'Fermer' }).find((b) => b.textContent?.trim() === 'Fermer')!
+      await waitFor(() => expect(close).toHaveFocus())
+
+      await user.keyboard('{Escape}')
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+
+      onOpenChange.mockClear()
+      await user.click(close)
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+    })
+
+    it('keeps the form when the legal type is not filled in', async () => {
+      installFetch()
+      renderDialog({ legalType: null })
+      expect(await screen.findByText('Bénéfice à affecter (120)')).toBeInTheDocument()
+    })
+
+    it('keeps the form of a société untouched', async () => {
+      installFetch()
+      renderDialog({ legalType: 'SAS' })
+
+      expect(await screen.findByText('Bénéfice à affecter (120)')).toBeInTheDocument()
+      expect(screen.getByLabelText("Date de l'assemblée")).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Affecter le résultat' })).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('shows a skeleton while the legal type is unknown, with no form, no alert and no request', async () => {
+      installFetch()
+      renderDialog({ legalType: undefined })
+
+      expect(screen.getByRole('dialog').querySelector('[aria-busy="true"]')).not.toBeNull()
+      expect(screen.queryByLabelText('Dividendes')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      await Promise.resolve()
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('keeps the refusal inside a 320 px viewport: static text in a wrapping alert', () => {
+      installFetch()
+      renderDialog({ legalType: 'ASSOCIATION' })
+      const alert = screen.getByRole('alert')
+      expect(alert.className).not.toMatch(/whitespace-nowrap/)
+      expect(screen.getByRole('dialog').className).toMatch(/max-w-/)
+    })
   })
 })

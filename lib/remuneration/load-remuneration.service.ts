@@ -151,6 +151,8 @@ async function figureOf(companyId: string, fy: FiscalYearOption, basis: Basis, t
   }
 }
 
+const ASSOCIATION_REASON = 'La rémunération et les dividendes ne sont pas gérés pour les associations dans Kledg.'
+
 /** Status of the director from the legal form and the share held. */
 export function directorStatusOf(legalType: string | null, shareBp: number): { status: DirectorStatus | null; reason: string } {
   if (legalType && ASSIMILE_FORMS.has(legalType)) {
@@ -213,6 +215,10 @@ export async function loadRemuneration(companyId: string, query: RemunerationQue
     prisma.fiscalYear.findMany({ where: { companyId }, orderBy: { startDate: 'asc' }, take: 100, select: { id: true, year: true, startDate: true, endDate: true, isClosed: true } }),
   ])
   if (!company) throw new NotFoundError('Société introuvable')
+  // Scope refusal, decided before any figure or the impôt sur les sociétés status
+  if (company.legalType === 'ASSOCIATION') {
+    return emptyView(today, 'unsupported-form', { legalType: company.legalType, statusReason: ASSOCIATION_REASON })
+  }
   const fiscalYears = years.map(option)
   if (fiscalYears.length === 0) return emptyView(today, 'no-fiscal-year')
 

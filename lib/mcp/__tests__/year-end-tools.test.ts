@@ -109,6 +109,7 @@ describe('get_capital_composition', () => {
     vi.mocked(getCapitalComposition).mockResolvedValue({
       ...composition,
       company: { name: 'Atelier', siren: '123456789', legalType: 'SARL' },
+      unsupportedReason: null,
       fiscalYear: { id: 'fy26', year: 2026, endDate: '2026-12-31' },
       bookedCapitalCents: 500_000,
     })

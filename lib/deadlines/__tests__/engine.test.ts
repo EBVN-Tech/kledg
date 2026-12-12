@@ -468,6 +468,25 @@ describe('DAS2 and CVAE (on demand)', () => {
   })
 })
 
+describe('association', () => {
+  // No approval, filing at the greffe, IS or liasse deadline: Kledg does not handle them for an association (epic 1.1).
+  const ASSOCIATION_RULES = ['approbation', 'depot-comptes', 'is-acompte', 'is-solde', 'liasse']
+  const association = (patch: Partial<DeadlineCompany>): DeadlineCompany => ({ ...SAS, legalType: 'ASSOCIATION', corporateTaxRegime: null, ...patch })
+
+  it.each([
+    ['liable to VAT', association({ vatRegime: 'normal', isVatExempt: false })],
+    ['not liable to VAT', association({ vatRegime: null, isVatExempt: true })],
+  ])('creates no approval, filing, IS or liasse deadline when %s', (_label, company) => {
+    const deadlines = run({ company, from: '2025-01-01', to: '2027-12-31' })
+    expect(deadlines.length).toBeGreaterThan(0)
+    for (const ruleId of ASSOCIATION_RULES) expect(ofRule(deadlines, ruleId)).toEqual([])
+  })
+
+  it('still lists the CFE of an association, so the test above is not vacuous', () => {
+    expect(byId(run({ company: association({}) }), 'cfe:2026')).toBeDefined()
+  })
+})
+
 describe('CFE (CGI art. 1679 quinquies, art. 1478)', () => {
   it('pays the CFE on 15 December, postponed past weekends', () => {
     expect(byId(run(), 'cfe:2026')).toMatchObject({ date: '2026-12-15', label: 'Paiement de la CFE 2026', category: 'cfe' })

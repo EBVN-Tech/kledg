@@ -148,6 +148,15 @@ describe('RemunerationPage', () => {
     renderAs('viewer')
     expect(await screen.findByText('Société à l’impôt sur le revenu')).toBeInTheDocument()
   })
+
+  it('shows the refusal of an association with the link to the company information', async () => {
+    const reason = 'La rémunération et les dividendes ne sont pas gérés pour les associations dans Kledg.'
+    view = { ...VIEW, status: 'unsupported-form', legalType: 'ASSOCIATION', statusReason: reason, simulation: null, inputs: null }
+    renderAs('viewer')
+    expect(await screen.findByText('Forme juridique non couverte')).toBeInTheDocument()
+    expect(screen.getByText(reason)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Voir les informations de la société' })).toHaveAttribute('href', '/c1/informations#regimes-fiscaux')
+  })
 })
 
 describe('RemunerationSimpleCard', () => {

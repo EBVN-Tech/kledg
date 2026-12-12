@@ -77,7 +77,7 @@ export interface PreparedRuleEntry {
   reference: string | null;
   bankAccountId: string;
   lines: GeneratedLine[];
-  /** Set when the rule is a donation rule: the entry keeps it (applyRule). */
+  /** Set when the rule is a donation rule: the entry keeps it (applyRule, and the reconciliation dialog through reconcileWithNewEntry). */
   donation: RuleDonation | null;
   /** When the rule read was last changed (an approved MCP run checks it did not change before the write). */
   ruleUpdatedAt: Date;
@@ -102,14 +102,14 @@ const DONATION_ISSUER_MAX_LENGTH = 255;
  * for a transfer the bank counterparty as issuer (null when the bank gives
  * none). A HelloAsso payout has no issuer: it groups several donors.
  */
-function donationOf(source: string | null, counterpartyName: string | null): RuleDonation | null {
+export function donationOf(source: string | null, counterpartyName: string | null): RuleDonation | null {
   if (!isDonationSource(source)) return null;
   const issuer = source === 'transfer' ? counterpartyName?.trim().slice(0, DONATION_ISSUER_MAX_LENGTH) || null : null;
   return { source, issuer };
 }
 
 /** Line description of a donation whose rule line has none (the bank line keeps the transaction label). A no-break space precedes the colon, like every French text. */
-function donationLineDescription({ source, issuer }: RuleDonation): string {
+export function donationLineDescription({ source, issuer }: RuleDonation): string {
   if (source === 'helloasso') return 'Don HelloAsso';
   return issuer ? `Don par virement\u00a0: ${issuer}` : 'Don par virement';
 }

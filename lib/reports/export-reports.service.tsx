@@ -21,7 +21,7 @@ import { generateIncomeStatement } from './income-statement/generate-income-stat
 import { generateIncomeStatementExcel } from './income-statement/generate-excel-export.service'
 import { getJournalReport } from './journal/get-journal-report.service'
 import { generateJournalExcel } from './journal/generate-excel-export.service'
-import { assertFiscalYearsOwned, type ReportVariant } from './report-query'
+import { assertFiscalYearsOwned, assertPreviousFiscalYear, type ReportVariant } from './report-query'
 
 /** The company name as a file name part (letters and digits, the rest as _). */
 export function fileNamePart(name: string | null | undefined): string {
@@ -94,6 +94,7 @@ export async function exportBalanceSheetPdf(
   now = new Date(),
 ): Promise<GeneratedFile> {
   await assertFiscalYearsOwned(companyId, query.fiscalYearId, query.previousFiscalYearId)
+  await assertPreviousFiscalYear(query.fiscalYearId, query.previousFiscalYearId)
   const data = await generateBalanceSheetPDFData(companyId, query.fiscalYearId, query.variant, query.previousFiscalYearId)
   return {
     content: await renderPdf(<BalanceSheetPDF {...data} />),
@@ -109,6 +110,7 @@ export async function exportIncomeStatementPdf(
   now = new Date(),
 ): Promise<GeneratedFile> {
   await assertFiscalYearsOwned(companyId, query.fiscalYearId, query.previousFiscalYearId)
+  await assertPreviousFiscalYear(query.fiscalYearId, query.previousFiscalYearId)
   const data = await generateIncomeStatementPDFData(companyId, query.fiscalYearId, query.variant, query.previousFiscalYearId)
   return {
     content: await renderPdf(<IncomeStatementPDF {...data} />),

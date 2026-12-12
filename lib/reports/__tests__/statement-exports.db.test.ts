@@ -358,6 +358,21 @@ describe.skipIf(!available)('statements built from seeded entries', () => {
       ).rejects.toThrow('Exercice fiscal introuvable')
     })
 
+    it('answers 400 when the previous fiscal year of a PDF does not end before the current one starts (art. 421-1)', async () => {
+      const refused = { statusCode: 400, message: expect.stringContaining('précédent') }
+      for (const [current, previous] of [
+        [ids.assoFy2025, ids.assoFy2025],
+        [ids.assoFy2024, ids.assoFy2025],
+      ]) {
+        await expect(
+          exportBalanceSheetPdf(ids.association, { fiscalYearId: current, previousFiscalYearId: previous, variant: 'complete' }),
+        ).rejects.toMatchObject(refused)
+        await expect(
+          exportIncomeStatementPdf(ids.association, { fiscalYearId: current, previousFiscalYearId: previous, variant: 'complete' }),
+        ).rejects.toMatchObject(refused)
+      }
+    })
+
     it('answers 404 for a missing company, a missing fiscal year or one of another company', async () => {
       await expect(generateBalanceSheetPDFData('missing', ids.fy2025)).rejects.toThrow('Société introuvable')
       await expect(generateBalanceSheetPDFData(ids.company, 'missing')).rejects.toThrow('Exercice fiscal introuvable')

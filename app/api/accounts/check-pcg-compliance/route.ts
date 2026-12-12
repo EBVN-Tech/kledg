@@ -11,8 +11,10 @@ const CheckPcgComplianceBody = z.object({
 /**
  * POST { companyId, fiscalYearId?, includeOptionalAccounts? }: completes the
  * chart of the fiscal year (the active one by default) with the missing PCG
- * accounts and corrects the parent links of its PCG accounts. Answers
- * { success, missingCount, addedCount, fixedRelationsCount, message }.
+ * accounts and corrects the parent links of its PCG accounts; for an
+ * association, gives 120, 129 and 1068 their ANC 2018-06 label while they
+ * still carry the PCG one. Answers
+ * { success, missingCount, addedCount, fixedRelationsCount, relabeledCount, message }.
  *
  * Permission: ledger manage (it creates and re-parents accounts).
  */

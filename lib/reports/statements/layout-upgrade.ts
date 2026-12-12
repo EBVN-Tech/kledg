@@ -40,6 +40,8 @@ export const PREVIOUS_DEFAULT_FINGERPRINTS: Record<`${LayoutKind}:${Variant}`, s
     'ac77570680f263e506a77e56d5980d43e43145b4797b642e6754c3d1cf54820c',
     // First version of that review (1062 with the réserves statutaires)
     '29e3c7f28e4d3a3bcc3e25e3c096672b138fd449835139501e76ab15fce18183',
+    // ANC 2018-06 layout of an association before 10232 moved to the fonds propres complémentaires
+    'a12d5e848c89ce3dff3df4f0600404d6ae2a9aa4486c4e74c33ad62857d158f3',
   ],
   'balance-sheet:simplified': [
     'ece058d7363fcc40536afc4271a1d276ffcd6825d8c789c74f3062b6446719e6',
@@ -47,6 +49,8 @@ export const PREVIOUS_DEFAULT_FINGERPRINTS: Record<`${LayoutKind}:${Variant}`, s
     '81fefe5b174e449ffd27f2407507231a74c7aa0dafc2db538d1608618be675e4',
     // First version of that review (1062 in autres réserves, 426 in dettes fiscales et sociales)
     '27cc540e40e6e5792453d5e1cfed9e0832813bb4121dbafb8f700dfca235bfe1',
+    // ANC 2018-06 layout of an association before 10232 moved to the fonds propres complémentaires
+    'a12d5e848c89ce3dff3df4f0600404d6ae2a9aa4486c4e74c33ad62857d158f3',
   ],
   'income-statement:complete': [
     'b6e892a28f50f9a7e91f64381ae481cde5cd13c1fdbdbc2cd45ac476a999baf6',

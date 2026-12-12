@@ -205,12 +205,13 @@ describe('year-end pages', () => {
   })
 
   it('tells an association it has no capital, with no print button, no selector and no action', async () => {
-    const reason = "Une association n'a pas de capital social : la composition du capital ne la concerne pas."
+    const reason = "Une association n'a pas de capital social\u00a0: la composition du capital ne la concerne pas."
     capitalReport = { rows: [], checks: [], unsupportedReason: reason }
     render(<CapitalCompositionPage companyId="acme" />)
 
     expect(await screen.findByText('Composition du capital non applicable')).toBeInTheDocument()
-    expect(screen.getByText(reason)).toBeInTheDocument()
+    // Testing Library collapses the no-break space of the text it matches
+    expect(screen.getByText(reason.replace(/\u00a0/g, ' '))).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Imprimer' })).not.toBeInTheDocument()
     expect(screen.queryByText('Aucun associé enregistré')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Informations de la société' })).not.toBeInTheDocument()

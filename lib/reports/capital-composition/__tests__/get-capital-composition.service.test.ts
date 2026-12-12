@@ -11,7 +11,7 @@ import { asPrismaMock } from '@/lib/__tests__/helpers/prisma-mock'
 import { getCapitalComposition } from '../get-capital-composition.service'
 
 const db = asPrismaMock(prisma)
-const REASON = "Une association n'a pas de capital social : la composition du capital ne la concerne pas."
+const REASON = "Une association n'a pas de capital social\u00a0: la composition du capital ne la concerne pas."
 const FY = { id: 'fy-1', year: 2026, endDate: new Date('2026-12-31T00:00:00Z') }
 
 describe('getCapitalComposition', () => {

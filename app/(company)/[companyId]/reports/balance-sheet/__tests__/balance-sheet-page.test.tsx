@@ -54,6 +54,7 @@ beforeEach(() => {
   sheet = BALANCE_SHEET
   fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost')
+    if (url.pathname === '/api/companies/c1') return respond(200, { id: 'c1', legalType: 'SAS' })
     if (url.pathname === '/api/companies/c1/fiscal-years') {
       return respond(200, [
         { id: 'fy-2024', year: 2024, startDate: '2024-01-01', endDate: '2024-12-31' },

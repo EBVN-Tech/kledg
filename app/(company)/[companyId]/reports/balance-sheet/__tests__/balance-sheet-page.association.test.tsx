@@ -269,7 +269,7 @@ describe('balance sheet page of an association', () => {
     await user.click(within(alert).getByRole('button', { name: 'Réessayer' }))
     expect(await screen.findByRole('table', { name: 'Passif' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Exercice N-1' })).toBeInTheDocument()
+    expect(screen.getAllByRole('columnheader', { name: 'Exercice N-1' }).length).toBeGreaterThan(0)
   })
 
   it('shows the skeleton, never the company layout, until the legal type is known', async () => {

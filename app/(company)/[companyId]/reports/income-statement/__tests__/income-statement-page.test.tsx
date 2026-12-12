@@ -38,6 +38,7 @@ const respond = (status: number, body: unknown) =>
 beforeEach(() => {
   fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost')
+    if (url.pathname === '/api/companies/c1') return respond(200, { id: 'c1', legalType: 'SAS' })
     if (url.pathname === '/api/companies/c1/fiscal-years') {
       return respond(200, [
         { id: 'fy-2025', year: 2025, startDate: '2025-01-01', endDate: '2025-12-31' },

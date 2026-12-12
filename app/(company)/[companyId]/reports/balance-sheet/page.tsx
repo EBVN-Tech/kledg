@@ -26,6 +26,7 @@ import { LayoutNotice } from '@/components/features/reports/layout-notice'
 import { HideZeroLinesToggle } from '@/components/features/reports/hide-zero-lines-toggle'
 import { StatementTable, formatStatementAmount, type StatementColumn } from '@/components/features/reports/statement-table'
 import { flattenStatementLines, isZeroAmount, type StatementValue } from '@/components/features/reports/statement-rows'
+import { LegalTypeAlert } from '@/components/features/reports/legal-type-alert'
 import { PreviousYearAlert } from '@/components/features/reports/previous-year-alert'
 import {
   indexLines,
@@ -77,7 +78,7 @@ export default function BalanceSheetPage() {
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([])
   const [variant, setVariant] = useState<'complete' | 'simplified'>('complete')
   const [hideZeroLines, setHideZeroLines] = useHideZeroLines()
-  const { settled: legalTypeSettled, legalType } = useCompanyLegalType(companyId)
+  const { settled: legalTypeSettled, failed: legalTypeFailed, legalType, retry: retryLegalType } = useCompanyLegalType(companyId)
   const isAssociation = statementModelOf(legalType) === 'anc-2018-06'
 
   useEffect(() => {
@@ -556,7 +557,9 @@ export default function BalanceSheetPage() {
       {previous.status === 'error' && <PreviousYearAlert retrying={previous.retrying} onRetry={previous.retry} />}
 
       {/* Balance Sheet */}
-      {loading ? (
+      {legalTypeFailed ? (
+        <LegalTypeAlert onRetry={retryLegalType} />
+      ) : loading ? (
         <Card aria-busy="true" aria-label="Chargement du bilan">
           <CardContent className="pt-6">
             <Skeleton className="h-96" />

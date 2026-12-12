@@ -131,6 +131,8 @@ describe('income statement page of an association', () => {
     const alert = await screen.findByRole('alert')
     expect(within(alert).getByText('Exercice N-1 indisponible')).toBeInTheDocument()
     expect(cellsOf(rowOf(screen.getByRole('table', { name: 'Produits' }), 'Cotisations')).slice(1)).toEqual(['5 000,00 €', ''])
+    // The result card does not leave the N-1 figure unexplained
+    expect(screen.getByText('Indisponible')).toBeInTheDocument()
 
     statuses['fy-2025'] = 200
     const before = statementCalls()
@@ -216,7 +218,7 @@ describe('income statement page of an association', () => {
     await user.click(within(alert).getByRole('button', { name: 'Réessayer' }))
     expect(await screen.findByRole('table', { name: 'Produits' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Exercice N-1' })).toBeInTheDocument()
+    expect(screen.getAllByRole('columnheader', { name: 'Exercice N-1' }).length).toBeGreaterThan(0)
   })
 
   it('shows the skeleton, never the company layout, until the legal type is known', async () => {

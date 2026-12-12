@@ -489,6 +489,10 @@ model AccountingEntry {
   // Transaction bancaire dont le rapprochement a créé cette écriture (une seule écriture par transaction).
   // Annuler le rapprochement supprime l'écriture tant qu'elle est en brouillon.
   sourceBankTransactionId String?   @unique
+  /// Donation entry (association): 'transfer' or 'helloasso', copied from the rule that created it; null for every other entry. Never changes once validated.
+  donationSource          String?
+  /// Who gave, for a donation by transfer: the counterparty of the bank transaction. Null when the bank gives none, and for HelloAsso. Never changes once validated.
+  donationIssuer          String?   @db.VarChar(255)
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
@@ -777,6 +781,8 @@ model TransactionRule {
   autoCreate            Boolean   @default(false) // Applied by the refresh without a click; otherwise a suggestion (lib/transactions/rule-matcher.ts)
   // Unused since rule entries are always drafts validated by a person; kept for released databases (additive migrations only)
   requireApproval       Boolean   @default(true)
+  /// 'transfer' or 'helloasso': the entries the rule creates are donations of that source (association only, credits only; lib/transactions/types.ts). Null: not a donation rule.
+  donationSource        String?
   // Métadonnées
   usageCount            Int       @default(0) // Nombre de fois que la règle a été utilisée
   lastUsedAt            DateTime?

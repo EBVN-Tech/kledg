@@ -14,11 +14,13 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { compileRulePattern } from './rule-regex'
-import type { TransactionRuleConditionInput, TransactionRuleEntryLineInput } from './types'
+import { DONATION_SOURCES, isDonationSource, type DonationSource, type TransactionRuleConditionInput, type TransactionRuleEntryLineInput } from './types'
 import { checkApprovedState } from '@/lib/approved-state/guard'
 import { RULE_ANALYTICS_INCLUDE, RuleAnalyticSchema, replaceRuleAnalyticsInTx, type RuleAnalyticInput } from '@/lib/analytics/rule-analytics'
 
 export const RULE_NOT_FOUND_MESSAGE = 'Règle introuvable'
+export const DONATION_SOURCE_INVALID_MESSAGE = 'La source du don doit être « transfer » (virement) ou « helloasso » (versement HelloAsso).'
+export const DONATION_SOURCE_ASSOCIATION_MESSAGE = 'La source du don ne se pose que sur une règle d’une association.'
 
 export const RULE_INCLUDE = {
   conditions: true,
@@ -76,6 +78,11 @@ export const RuleInputSchema = z.object({
   defaultVatAccountCode: code,
   /** "Créer automatiquement l'écriture": applied by the refresh without a click (lib/transactions/rule-matcher.ts). */
   autoCreate: z.boolean().optional(),
+  /**
+   * The entries the rule creates are donations of this source (association
+   * only, credits only). Omitted: kept as it is; null: not a donation rule.
+   */
+  donationSource: z.enum(DONATION_SOURCES, { error: DONATION_SOURCE_INVALID_MESSAGE }).nullable().optional(),
   conditions: z.array(RuleConditionSchema).max(50).optional(),
   entryLines: z.array(RuleEntryLineSchema).max(50).optional(),
   /**
@@ -94,6 +101,7 @@ export interface RuleInput {
   journalCode?: string
   defaultVatAccountCode?: string | null
   autoCreate?: boolean
+  donationSource?: DonationSource | null
   conditions?: TransactionRuleConditionInput[]
   entryLines?: TransactionRuleEntryLineInput[]
   analytics?: RuleAnalyticInput[]
@@ -110,6 +118,18 @@ function assertRulePatternsValid(conditions: TransactionRuleConditionInput[]): v
     const compiled = compileRulePattern(condition.value)
     if (!compiled.ok) throw new ValidationError(`Condition ${index + 1} : ${compiled.message}`)
   }
+}
+
+/**
+ * Refuses a donation source that is not one of DONATION_SOURCES, or one on a
+ * rule of a company that is not an association (the schema check of the API
+ * is not enough: the MCP server and services call this module directly).
+ */
+async function assertDonationSource(db: Prisma.TransactionClient, companyId: string, source: DonationSource | null | undefined): Promise<void> {
+  if (source === undefined || source === null) return
+  if (!isDonationSource(source)) throw new ValidationError(DONATION_SOURCE_INVALID_MESSAGE)
+  const company = await db.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+  if (company?.legalType !== 'ASSOCIATION') throw new ValidationError(DONATION_SOURCE_ASSOCIATION_MESSAGE)
 }
 
 export interface RulePatternIssue {
@@ -190,6 +210,7 @@ export async function createRule(companyId: string, input: RuleInput, db: Prisma
 async function createRuleInTx(db: Prisma.TransactionClient, companyId: string, name: string, input: RuleInput): Promise<RuleWithDetails> {
   const conditions = input.conditions ?? []
   const entryLines = input.entryLines ?? []
+  await assertDonationSource(db, companyId, input.donationSource)
   const created = await db.transactionRule.create({
     data: {
       companyId,
@@ -200,6 +221,7 @@ async function createRuleInTx(db: Prisma.TransactionClient, companyId: string, n
       journalCode: input.journalCode ?? 'BQ',
       defaultVatAccountCode: input.defaultVatAccountCode || null,
       autoCreate: input.autoCreate ?? false,
+      donationSource: input.donationSource ?? null,
       conditions: { create: conditionRows(conditions) },
       entryLines: { create: lineRows(entryLines) },
     },
@@ -226,6 +248,7 @@ export async function updateRuleInTx(tx: Prisma.TransactionClient, companyId: st
   await checkApprovedState(tx, { kind: 'rule', companyId, id: ruleId })
   const rule = await tx.transactionRule.findFirst({ where: { id: ruleId, companyId }, select: { id: true } })
   if (!rule) throw new NotFoundError(RULE_NOT_FOUND_MESSAGE)
+  await assertDonationSource(tx, companyId, input.donationSource)
   await tx.transactionRuleCondition.deleteMany({ where: { ruleId: rule.id } })
   await tx.transactionRuleEntryLine.deleteMany({ where: { ruleId: rule.id } })
   if (input.analytics !== undefined) await replaceRuleAnalyticsInTx(tx, companyId, rule.id, input.analytics)
@@ -239,6 +262,8 @@ export async function updateRuleInTx(tx: Prisma.TransactionClient, companyId: st
       journalCode: input.journalCode,
       defaultVatAccountCode: input.defaultVatAccountCode || null,
       autoCreate: input.autoCreate,
+      // Undefined keeps the current value (a form that does not know the field must not erase it)
+      donationSource: input.donationSource,
       conditions: { create: conditionRows(input.conditions ?? []) },
       entryLines: { create: lineRows(input.entryLines ?? []) },
     },
@@ -274,6 +299,7 @@ export async function duplicateRule(companyId: string, ruleId: string): Promise<
       journalCode: original.journalCode,
       defaultVatAccountCode: original.defaultVatAccountCode,
       autoCreate: original.autoCreate,
+      donationSource: original.donationSource,
       conditions: {
         create: original.conditions.map((c) => ({ conditionType: c.conditionType, operator: c.operator, value: c.value, value2: c.value2 })),
       },

@@ -15,7 +15,7 @@ import { isPostableTransaction, notPostableMessage } from '@/lib/banking/postabl
 import { prisma } from '@/lib/prisma';
 import { journalByCode } from '@/lib/accounting/journal-by-code';
 import type { TransactionRule } from '@prisma/client';
-import type { EntryLine } from './types';
+import { isDonationSource, type DonationSource, type EntryLine } from './types';
 import {
   calculateLineAmount,
   calculateAmountsWithVAT,
@@ -77,13 +77,42 @@ export interface PreparedRuleEntry {
   reference: string | null;
   bankAccountId: string;
   lines: GeneratedLine[];
+  /** Set when the rule is a donation rule: the entry keeps it (applyRule). */
+  donation: RuleDonation | null;
   /** When the rule read was last changed (an approved MCP run checks it did not change before the write). */
   ruleUpdatedAt: Date;
+}
+
+/** The donation an entry records (AccountingEntry.donationSource and donationIssuer). */
+export interface RuleDonation {
+  source: DonationSource;
+  /** Who gave: the bank counterparty of a transfer; null for HelloAsso or when the bank gives none. */
+  issuer: string | null;
 }
 
 export type RuleFailure = { ok: false; error: string; status: number };
 
 const fail = (error: string, status = 400): RuleFailure => ({ ok: false, error, status });
+
+/** AccountingEntry.donationIssuer is a varchar(255). */
+const DONATION_ISSUER_MAX_LENGTH = 255;
+
+/**
+ * The donation a rule records for a transaction: the source of the rule, and
+ * for a transfer the bank counterparty as issuer (null when the bank gives
+ * none). A HelloAsso payout has no issuer: it groups several donors.
+ */
+function donationOf(source: string | null, counterpartyName: string | null): RuleDonation | null {
+  if (!isDonationSource(source)) return null;
+  const issuer = source === 'transfer' ? counterpartyName?.trim().slice(0, DONATION_ISSUER_MAX_LENGTH) || null : null;
+  return { source, issuer };
+}
+
+/** Line description of a donation whose rule line has none (the bank line keeps the transaction label). A no-break space precedes the colon, like every French text. */
+function donationLineDescription({ source, issuer }: RuleDonation): string {
+  if (source === 'helloasso') return 'Don HelloAsso';
+  return issuer ? `Don par virement\u00a0: ${issuer}` : 'Don par virement';
+}
 
 /**
  * Converts the calculator's float lines to whole cents: negative amounts move
@@ -169,6 +198,13 @@ export async function prepareRuleEntry(
     return fail(notPostableMessage(transaction.status), 409);
   }
 
+  // A donation is money received (ANC 2018-06, art. 320-2): a donation rule never posts a debit
+  // (the matcher skips it already; this protects a rule applied by hand)
+  const donation = donationOf(rule.donationSource, transaction.counterpartyName);
+  if (donation && normalizeSide(transaction.side) === 'debit') {
+    return fail(`La règle « ${rule.name} » est une règle de don\u00a0: elle ne s'applique qu'à un crédit.`);
+  }
+
   // Entries go in the fiscal year of the transaction date, which must be open
   const entryDate = toIsoDateUtc(transaction.date);
   const dateCheck = checkEntryDate(await fiscalYearPeriods(companyId), entryDate);
@@ -234,7 +270,7 @@ export async function prepareRuleEntry(
       lineType: line.lineType,
       amountType: line.amountType,
       amountValue: line.amountValue ? Number(line.amountValue) : null,
-      description: line.description,
+      description: line.description || (donation && line.lineType !== 'debit' ? donationLineDescription(donation) : null),
       order: line.order,
       vatType: line.vatType,
       vatRateSource: line.vatRateSource ?? 'fixed',
@@ -313,6 +349,7 @@ export async function prepareRuleEntry(
     reference: transaction.reference,
     bankAccountId: bankAccount.id,
     lines,
+    donation,
     ruleUpdatedAt: rule.updatedAt,
   };
 }
@@ -356,6 +393,13 @@ export async function applyRule(
         }
         // The rule's analytic tags or keys, on the class 6 and 7 lines of its draft (#197)
         await applyRuleAnalyticsInTx(db, companyId, ruleId, entryId);
+        // The donation source and issuer, on the draft: locked once the entry is validated
+        if (prepared.donation) {
+          await db.accountingEntry.update({
+            where: { id: entryId },
+            data: { donationSource: prepared.donation.source, donationIssuer: prepared.donation.issuer },
+          });
+        }
       },
     });
 

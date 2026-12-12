@@ -2,7 +2,11 @@
  * Allocation of the result. Sources: Code de commerce art. L. 232-10 (legal
  * reserve: 5 % of the profit less prior losses, until it reaches 10 % of the
  * capital, for SARL and sociétés par actions) and art. L. 232-11
- * (distributable profit).
+ * (distributable profit). For an association: règlement ANC 2018-06 art.
+ * 331-3 (1068 receives the allocations to free reserves) and art. 131-3
+ * (excédent, déficit), loi du 1er juillet 1901 art. 1 (no sharing of
+ * profits), PCG art. 941-12 (110, 119, 120, 129); owner decision of
+ * 2026-12-11: a déficit goes to 119 only.
  */
 
 import { describe, expect, it } from 'vitest'
@@ -111,5 +115,103 @@ describe('planAllocation', () => {
   it('has nothing to allocate once 120 and 129 are cleared', () => {
     const plan = planAllocation({ ...base, resultCents: 0 }, { dividendsCents: 0, otherReservesCents: 0 }, { legalReserveRequired: true })
     expect(plan.errors.join(' ')).toMatch(/déjà été affecté/)
+  })
+})
+
+describe('planAllocation for an association', () => {
+  const association = { legalReserveRequired: false, association: true }
+  const none = { dividendsCents: 0, otherReservesCents: 0 }
+  const NO_DIVIDENDS = 'Une association ne distribue pas de résultat\u00a0: pas de dividendes (loi du 1er juillet 1901, art. 1).'
+
+  it('puts the reserves for the entity project to 1068, clears the prior deficit (119), the rest to 110', () => {
+    const plan = planAllocation(
+      { ...base, resultCents: 1_200_000, priorLossesCents: 120_000, capitalCents: 0 },
+      { dividendsCents: 0, otherReservesCents: 500_000 },
+      association
+    )
+    expect(plan.errors).toEqual([])
+    expect(plan.legalReserveCents).toBe(0)
+    expect(plan.lines).toEqual([
+      { code: '120', debitCents: 1_200_000, creditCents: 0 },
+      { code: '1068', debitCents: 0, creditCents: 500_000 },
+      { code: '119', debitCents: 0, creditCents: 120_000 },
+      { code: '110', debitCents: 0, creditCents: 580_000 },
+    ])
+    expect(plan.retainedEarningsCents).toBe(580_000)
+    expect(balanced(plan.lines)).toBe(0)
+    // 120 is left at zero: debited by exactly the excédent
+    expect(plan.lines.find((l) => l.code === '120')?.debitCents).toBe(1_200_000)
+  })
+
+  it('takes no legal reserve even for an association with a capital-like balance', () => {
+    const plan = planAllocation(base, none, association)
+    expect(plan.legalReserveRequired).toBe(false)
+    expect(plan.legalReserveCents).toBe(0)
+    expect(plan.lines.map((l) => l.code)).toEqual(['120', '110'])
+  })
+
+  it('puts all the excédent to 110 when the assembly votes no reserves, and 0 to 110 when reserves equal it', () => {
+    expect(planAllocation(base, none, association).retainedEarningsCents).toBe(2_000_000)
+    const all = planAllocation(base, { dividendsCents: 0, otherReservesCents: 2_000_000 }, association)
+    expect(all.errors).toEqual([])
+    expect(all.retainedEarningsCents).toBe(0)
+    expect(all.lines).toEqual([
+      { code: '120', debitCents: 2_000_000, creditCents: 0 },
+      { code: '1068', debitCents: 0, creditCents: 2_000_000 },
+    ])
+  })
+
+  it('clears at most the excédent when the prior deficit is larger', () => {
+    const plan = planAllocation({ ...base, priorLossesCents: 3_000_000 }, none, association)
+    expect(plan.priorLossesClearedCents).toBe(2_000_000)
+    expect(plan.retainedEarningsCents).toBe(0)
+    expect(balanced(plan.lines)).toBe(0)
+  })
+
+  it('refuses any dividend with the association message and writes no line', () => {
+    const plan = planAllocation(base, { dividendsCents: 1, otherReservesCents: 0 }, association)
+    expect(plan.errors).toEqual([NO_DIVIDENDS])
+    expect(plan.lines).toEqual([])
+  })
+
+  it('refuses reserves above the excédent', () => {
+    const plan = planAllocation(base, { dividendsCents: 0, otherReservesCents: 2_000_001 }, association)
+    expect(plan.errors.map((e) => e.replace(/[\u202f\u00a0]/g, ' '))).toEqual([
+      "Les réserves pour projet de l'entité (20 000,01 €) dépassent l'excédent de l'exercice (20 000,00 €).",
+    ])
+    expect(plan.lines).toEqual([])
+  })
+
+  it('sends a déficit to 119 only: 119 debit, 129 credit', () => {
+    const plan = planAllocation({ ...base, resultCents: -500_000 }, none, association)
+    expect(plan.errors).toEqual([])
+    expect(plan.retainedEarningsCents).toBe(-500_000)
+    expect(plan.lines).toEqual([
+      { code: '119', debitCents: 500_000, creditCents: 0 },
+      { code: '129', debitCents: 0, creditCents: 500_000 },
+    ])
+  })
+
+  it('refuses reserves on a déficit', () => {
+    const plan = planAllocation({ ...base, resultCents: -500_000 }, { dividendsCents: 0, otherReservesCents: 1 }, association)
+    expect(plan.errors).toEqual(['Un déficit ne peut pas être mis en réserve\u00a0: il est reporté à nouveau (compte 119).'])
+    expect(plan.lines).toEqual([])
+  })
+
+  it('refuses a dividend on a déficit too, with the association message', () => {
+    const plan = planAllocation({ ...base, resultCents: -500_000 }, { dividendsCents: 1, otherReservesCents: 0 }, association)
+    expect(plan.errors).toContain(NO_DIVIDENDS)
+  })
+
+  it('has nothing to allocate once 120 and 129 are cleared', () => {
+    const plan = planAllocation({ ...base, resultCents: 0 }, none, association)
+    expect(plan.errors.join(' ')).toMatch(/déjà été affecté/)
+  })
+
+  it('leaves a company untouched when the option is absent or false', () => {
+    const withDividends = { dividendsCents: 1_000_000, otherReservesCents: 0 }
+    expect(planAllocation(base, withDividends, { legalReserveRequired: true, association: false })).toEqual(
+      planAllocation(base, withDividends, { legalReserveRequired: true })
+    )
   })
 })

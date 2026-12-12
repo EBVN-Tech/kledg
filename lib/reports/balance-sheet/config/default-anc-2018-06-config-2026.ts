@@ -186,7 +186,8 @@ function buildAncBalanceSheetConfig(variant: Variant): DefaultBalanceSheetConfig
       liability('Provisions réglementées', ['14']),
     ]),
     total('AUTRES FONDS PROPRES', 'passif', 'sum', () => [
-      liability('Fonds non remboursables', ['16711']),
+      // 1671 (16711, 16712): the non-repayable funds of the chart; 1673, 1674 and the rest of 167 stay conditional advances
+      liability('Fonds non remboursables', ['1671']),
       liability('Avances conditionnées', ['1673', '1674', '167']),
       liability('Droits du concédant', ['229']),
     ]),

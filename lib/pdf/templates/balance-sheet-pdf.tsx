@@ -149,9 +149,36 @@ const styles = StyleSheet.create({
   negativeValue: {
     color: '#000',
   },
+  // Association (ANC 2018-06 art. 421-1): « Exercice N-1 » column, Net only on the actif
+  tableCellValuePrevious: {
+    flex: 1.1,
+    paddingHorizontal: 2,
+    paddingVertical: 1,
+    textAlign: 'right',
+    fontSize: 7,
+    fontFamily: 'Helvetica',
+    color: '#000',
+  },
+  tableHeaderCellPrevious: {
+    flex: 1.1,
+    paddingHorizontal: 1,
+    fontSize: 7,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
 })
 
+/** Label column of an association's tables: narrower, to leave room to the N-1 column. */
+const ASSOCIATION_LABEL_FLEX = 2.1
+const DEFAULT_LABEL_FLEX = 2.5
+
+/** The N-1 column of an association: the amounts of the previous year by line id, empty without a previous year. */
+interface PreviousColumn {
+  amounts: Map<string, number> | null
+}
+
 import { formatAmount as formatAmountUtil } from '../utils'
+import { amountsByLineId } from '../previous-year'
 
 /**
  * Formats a number for display in PDF
@@ -166,7 +193,8 @@ function formatAmount(amount: number): string {
 function renderBalanceSheetLine(
   line: BalanceSheetLine,
   level: number = 0,
-  showBrutAmort: boolean = false
+  showBrutAmort: boolean = false,
+  previous: PreviousColumn | null = null
 ): React.ReactElement {
   const indent = level * 15
   const isTotal = line.lineLabel.toLowerCase().includes('total')
@@ -182,7 +210,7 @@ function renderBalanceSheetLine(
           ...(isTotal ? [styles.totalRow] : []),
           ...(isSection ? [styles.sectionHeader] : []),
         ]}>
-        <View style={[styles.tableCellLabel, { paddingLeft: indent + 5 }]}>
+        <View style={[styles.tableCellLabel, { paddingLeft: indent + 5 }, ...(previous ? [{ flex: ASSOCIATION_LABEL_FLEX }] : [])]}>
           {!line.hideLabel && (
             <Text style={isTotal ? { fontWeight: 'bold' } : {}}>
               {line.lineLabel}
@@ -210,10 +238,23 @@ function renderBalanceSheetLine(
             </Text>
           </View>
         )}
+        {previous && (
+          <View style={styles.tableCellValuePrevious}>
+            {previous.amounts?.has(line.id) && <Text>{formatAmount(previous.amounts.get(line.id) ?? 0)}</Text>}
+          </View>
+        )}
       </View>
       {line.children && line.children.map((child) =>
-        renderBalanceSheetLine(child, level + 1, showBrutAmort)
+        renderBalanceSheetLine(child, level + 1, showBrutAmort, previous)
       )}
+    </View>
+  )
+}
+
+function PreviousHeader(): React.ReactElement {
+  return (
+    <View style={styles.tableHeaderCellPrevious}>
+      <Text>Exercice N-1</Text>
     </View>
   )
 }
@@ -224,8 +265,22 @@ export function BalanceSheetPDF({
   company,
   fiscalYear,
   balanceSheet,
+  statementModel,
+  previousBalanceSheet,
 }: BalanceSheetPDFProps) {
-  const isSimplified = balanceSheet.reportVariant === 'simplified'
+  // An association has one model, whatever the variant: « Bilan », with the N-1 column
+  const isAssociation = statementModel === 'anc-2018-06'
+  const isSimplified = !isAssociation && balanceSheet.reportVariant === 'simplified'
+  const previous: PreviousColumn | null = isAssociation
+    ? {
+        amounts: previousBalanceSheet
+          ? amountsByLineId([...previousBalanceSheet.actif.lines, ...previousBalanceSheet.passif.lines], (line) => line.net)
+          : null,
+      }
+    : null
+  const labelFlex = previous ? ASSOCIATION_LABEL_FLEX : DEFAULT_LABEL_FLEX
+  const previousTotal = (total: number | undefined) =>
+    previous?.amounts && total !== undefined ? formatAmount(total) : ''
   const showBrutAmort = balanceSheet.actif.lines.some(
     (line) => line.brut !== undefined || line.amortissements !== undefined
   )
@@ -269,7 +324,7 @@ export function BalanceSheetPDF({
             <Text style={styles.subtitle}>ACTIF</Text>
             {showBrutAmort && (
               <View style={styles.tableHeader}>
-                <View style={[styles.tableHeaderCell, { flex: 2.5 }]}>
+                <View style={[styles.tableHeaderCell, { flex: labelFlex }]}>
                   <Text>Libellé</Text>
                 </View>
                 <View style={styles.tableHeaderCell}>
@@ -281,25 +336,27 @@ export function BalanceSheetPDF({
                 <View style={styles.tableHeaderCell}>
                   <Text>Net</Text>
                 </View>
+                {previous && <PreviousHeader />}
               </View>
             )}
             {!showBrutAmort && (
               <View style={styles.tableHeader}>
-                <View style={[styles.tableHeaderCell, { flex: 2.5 }]}>
+                <View style={[styles.tableHeaderCell, { flex: labelFlex }]}>
                   <Text>Libellé</Text>
                 </View>
                 <View style={styles.tableHeaderCell}>
                   <Text>Net</Text>
                 </View>
+                {previous && <PreviousHeader />}
               </View>
             )}
             <View style={styles.table}>
               {balanceSheet.actif.lines.map((line) =>
-                renderBalanceSheetLine(line, 0, showBrutAmort)
+                renderBalanceSheetLine(line, 0, showBrutAmort, previous)
               )}
             </View>
             <View style={styles.totalRow}>
-              <View style={[styles.tableCellLabel, { flex: 2.5 }]}>
+              <View style={[styles.tableCellLabel, { flex: labelFlex }]}>
                 <Text style={{ fontWeight: 'bold' }}>TOTAL ACTIF</Text>
               </View>
               {showBrutAmort ? (
@@ -327,6 +384,11 @@ export function BalanceSheetPDF({
                   </Text>
                 </View>
               )}
+              {previous && (
+                <View style={styles.tableCellValuePrevious}>
+                  <Text style={{ fontWeight: 'bold' }}>{previousTotal(previousBalanceSheet?.actifTotal)}</Text>
+                </View>
+              )}
             </View>
           </View>
 
@@ -334,20 +396,21 @@ export function BalanceSheetPDF({
           <View style={styles.column}>
             <Text style={styles.subtitle}>PASSIF</Text>
             <View style={styles.tableHeader}>
-              <View style={[styles.tableHeaderCell, { flex: 2.5 }]}>
+              <View style={[styles.tableHeaderCell, { flex: labelFlex }]}>
                 <Text>Libellé</Text>
               </View>
               <View style={styles.tableHeaderCell}>
                 <Text>Net</Text>
               </View>
+              {previous && <PreviousHeader />}
             </View>
             <View style={styles.table}>
               {balanceSheet.passif.lines.map((line) =>
-                renderBalanceSheetLine(line, 0, false)
+                renderBalanceSheetLine(line, 0, false, previous)
               )}
             </View>
             <View style={styles.totalRow}>
-              <View style={[styles.tableCellLabel, { flex: 2.5 }]}>
+              <View style={[styles.tableCellLabel, { flex: labelFlex }]}>
                 <Text style={{ fontWeight: 'bold' }}>TOTAL PASSIF</Text>
               </View>
               <View style={styles.tableCellValue}>
@@ -355,6 +418,11 @@ export function BalanceSheetPDF({
                   {formatAmount(balanceSheet.passifTotal)}
                 </Text>
               </View>
+              {previous && (
+                <View style={styles.tableCellValuePrevious}>
+                  <Text style={{ fontWeight: 'bold' }}>{previousTotal(previousBalanceSheet?.passifTotal)}</Text>
+                </View>
+              )}
             </View>
           </View>
         </View>

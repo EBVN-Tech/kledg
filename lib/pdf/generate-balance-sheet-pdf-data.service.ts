@@ -6,7 +6,9 @@ import { safeLogoSrc } from '@/lib/companies/logo'
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { generateBalanceSheet } from '@/lib/reports/balance-sheet/generate-balance-sheet.service'
+import { statementModelOf, type StatementModel } from '@/lib/reports/statements/statement-model'
 import { formatAddress } from '@/lib/utils/address'
+import { findPreviousFiscalYearId } from './previous-year'
 import type { BalanceSheetData } from '@/lib/reports/balance-sheet/types'
 
 export interface BalanceSheetPDFData {
@@ -24,6 +26,10 @@ export interface BalanceSheetPDFData {
     endDate: Date
   }
   balanceSheet: BalanceSheetData
+  /** The model the PDF follows: an association has the N-1 column and no form code. */
+  statementModel: StatementModel
+  /** Balance sheet of the previous fiscal year (association only; null when there is none). */
+  previousBalanceSheet: BalanceSheetData | null
 }
 
 /**
@@ -32,12 +38,14 @@ export interface BalanceSheetPDFData {
  * @param companyId - Company ID
  * @param fiscalYearId - Fiscal year ID
  * @param reportVariant - 'complete' | 'simplified'
+ * @param previousFiscalYearId - N-1 of an association; the fiscal year before this one when absent
  * @returns PDF data
  */
 export async function generateBalanceSheetPDFData(
   companyId: string,
   fiscalYearId: string,
-  reportVariant: 'complete' | 'simplified' = 'complete'
+  reportVariant: 'complete' | 'simplified' = 'complete',
+  previousFiscalYearId?: string
 ): Promise<BalanceSheetPDFData> {
   // Get company
   const company = await prisma.company.findUnique({
@@ -67,6 +75,12 @@ export async function generateBalanceSheetPDFData(
     reportVariant
   )
 
+  // N-1 for an association only: a company's PDF is unchanged
+  const statementModel = statementModelOf(company.legalType)
+  const previousId =
+    statementModel === 'anc-2018-06' ? (previousFiscalYearId ?? (await findPreviousFiscalYearId(companyId, fiscalYear))) : null
+  const previousBalanceSheet = previousId ? await generateBalanceSheet(companyId, previousId, reportVariant) : null
+
   // Format company address
   const address = company.headquartersAddress
     ? formatAddress({
@@ -94,5 +108,7 @@ export async function generateBalanceSheetPDFData(
       endDate: fiscalYear.endDate,
     },
     balanceSheet,
+    statementModel,
+    previousBalanceSheet,
   }
 }

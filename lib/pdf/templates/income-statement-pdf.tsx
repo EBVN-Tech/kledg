@@ -15,6 +15,7 @@ import {
 import type { IncomeStatementPDFData } from '../generate-income-statement-pdf-data.service'
 import type { IncomeStatementLine } from '@/lib/reports/income-statement/types'
 import { formatAmount as formatAmountUtil } from '../utils'
+import { amountsByLineId } from '../previous-year'
 
 const styles = StyleSheet.create({
   page: {
@@ -126,6 +127,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
+  // Association (ANC 2018-06 art. 422-1): « Exercice N-1 » column
+  tableCellValuePrevious: {
+    flex: 1,
+    paddingHorizontal: 2,
+    paddingVertical: 1,
+    textAlign: 'right',
+    fontSize: 7.5,
+    fontFamily: 'Helvetica',
+    color: '#000',
+    lineHeight: 1.2,
+  },
   intermediateRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -139,9 +151,16 @@ function formatAmount(amount: number): string {
   return formatAmountUtil(amount)
 }
 
+/** The N-1 column of an association: the amounts of the previous year by line id, empty without a previous year. */
+interface PreviousColumn {
+  amounts: Map<string, number> | null
+}
+
 function renderLine(
   line: IncomeStatementLine,
-  level: number = 0
+  level: number = 0,
+  showFormCode: boolean = true,
+  previous: PreviousColumn | null = null
 ): React.ReactElement {
   const indent = level * 15
   const isTotal = line.lineLabel.toLowerCase().includes('total')
@@ -159,7 +178,7 @@ function renderLine(
         <View style={[styles.tableCellLabel, { paddingLeft: indent + 5 }]}>
           {!line.hideLabel && (
             <Text style={isTotal ? { fontWeight: 'bold' } : {}}>
-              {line.formCode ? `[${line.formCode}] ` : ''}
+              {showFormCode && line.formCode ? `[${line.formCode}] ` : ''}
               {line.lineLabel}
             </Text>
           )}
@@ -169,8 +188,15 @@ function renderLine(
             {formatAmount(line.value)}
           </Text>
         </View>
+        {previous && (
+          <View style={styles.tableCellValuePrevious}>
+            {previous.amounts?.has(line.id) && (
+              <Text style={isTotal ? { fontWeight: 'bold' } : {}}>{formatAmount(previous.amounts.get(line.id) ?? 0)}</Text>
+            )}
+          </View>
+        )}
       </View>
-      {line.children && line.children.map((child) => renderLine(child, level + 1))}
+      {line.children && line.children.map((child) => renderLine(child, level + 1, showFormCode, previous))}
     </View>
   )
 }
@@ -181,8 +207,23 @@ export function IncomeStatementPDF({
   company,
   fiscalYear,
   incomeStatement,
+  statementModel,
+  previousIncomeStatement,
 }: IncomeStatementPDFProps) {
-  const isSimplified = incomeStatement.reportVariant === 'simplified'
+  // An association has one model, whatever the variant: « Compte de résultat », no form code, the N-1 column.
+  // Its layout already carries the totals and « EXCEDENT OU DEFICIT » (art. 422-1).
+  const isAssociation = statementModel === 'anc-2018-06'
+  const isSimplified = !isAssociation && incomeStatement.reportVariant === 'simplified'
+  const previous: PreviousColumn | null = isAssociation
+    ? {
+        amounts: previousIncomeStatement
+          ? amountsByLineId(
+              [...previousIncomeStatement.produits.lines, ...previousIncomeStatement.charges.lines],
+              (line) => line.value,
+            )
+          : null,
+      }
+    : null
   const startDateStr = fiscalYear.startDate.toLocaleDateString('fr-FR')
   const endDateStr = fiscalYear.endDate.toLocaleDateString('fr-FR')
   const intermediate = incomeStatement.intermediateResults
@@ -222,22 +263,29 @@ export function IncomeStatementPDF({
                 <Text>Libellé</Text>
               </View>
               <View style={styles.tableHeaderCell}>
-                <Text>Montant</Text>
+                <Text>{previous ? 'Exercice N' : 'Montant'}</Text>
               </View>
+              {previous && (
+                <View style={styles.tableHeaderCell}>
+                  <Text>Exercice N-1</Text>
+                </View>
+              )}
             </View>
             <View style={styles.table}>
-              {incomeStatement.produits.lines.map((line) => renderLine(line, 0))}
+              {incomeStatement.produits.lines.map((line) => renderLine(line, 0, !isAssociation, previous))}
             </View>
-            <View style={styles.totalRow}>
-              <View style={[styles.tableCellLabel, { flex: 2.5 }]}>
-                <Text style={{ fontWeight: 'bold' }}>TOTAL PRODUITS</Text>
+            {!isAssociation && (
+              <View style={styles.totalRow}>
+                <View style={[styles.tableCellLabel, { flex: 2.5 }]}>
+                  <Text style={{ fontWeight: 'bold' }}>TOTAL PRODUITS</Text>
+                </View>
+                <View style={styles.tableCellValue}>
+                  <Text style={{ fontWeight: 'bold' }}>
+                    {formatAmount(incomeStatement.totalProduits)}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.tableCellValue}>
-                <Text style={{ fontWeight: 'bold' }}>
-                  {formatAmount(incomeStatement.totalProduits)}
-                </Text>
-              </View>
-            </View>
+            )}
           </View>
 
           {/* CHARGES */}
@@ -248,27 +296,34 @@ export function IncomeStatementPDF({
                 <Text>Libellé</Text>
               </View>
               <View style={styles.tableHeaderCell}>
-                <Text>Montant</Text>
+                <Text>{previous ? 'Exercice N' : 'Montant'}</Text>
               </View>
+              {previous && (
+                <View style={styles.tableHeaderCell}>
+                  <Text>Exercice N-1</Text>
+                </View>
+              )}
             </View>
             <View style={styles.table}>
-              {incomeStatement.charges.lines.map((line) => renderLine(line, 0))}
+              {incomeStatement.charges.lines.map((line) => renderLine(line, 0, !isAssociation, previous))}
             </View>
-            <View style={styles.totalRow}>
-              <View style={[styles.tableCellLabel, { flex: 2.5 }]}>
-                <Text style={{ fontWeight: 'bold' }}>TOTAL CHARGES</Text>
+            {!isAssociation && (
+              <View style={styles.totalRow}>
+                <View style={[styles.tableCellLabel, { flex: 2.5 }]}>
+                  <Text style={{ fontWeight: 'bold' }}>TOTAL CHARGES</Text>
+                </View>
+                <View style={styles.tableCellValue}>
+                  <Text style={{ fontWeight: 'bold' }}>
+                    {formatAmount(incomeStatement.totalCharges)}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.tableCellValue}>
-                <Text style={{ fontWeight: 'bold' }}>
-                  {formatAmount(incomeStatement.totalCharges)}
-                </Text>
-              </View>
-            </View>
+            )}
           </View>
         </View>
 
         {/* Intermediate results */}
-        {intermediate && (
+        {!isAssociation && intermediate && (
           <View style={{ marginTop: 8 }}>
             <Text style={styles.subtitle}>Soldes intermédiaires</Text>
             {intermediate.resultatExploitation !== undefined && (
@@ -298,13 +353,15 @@ export function IncomeStatementPDF({
           </View>
         )}
 
-        {/* Net result */}
-        <View style={styles.netResultBox}>
-          <Text style={{ fontWeight: 'bold', fontSize: 10 }}>RÉSULTAT NET</Text>
-          <Text style={{ fontWeight: 'bold', fontSize: 10 }}>
-            {formatAmount(incomeStatement.netResult)}
-          </Text>
-        </View>
+        {/* Net result: an association's layout ends on « EXCEDENT OU DEFICIT » */}
+        {!isAssociation && (
+          <View style={styles.netResultBox}>
+            <Text style={{ fontWeight: 'bold', fontSize: 10 }}>RÉSULTAT NET</Text>
+            <Text style={{ fontWeight: 'bold', fontSize: 10 }}>
+              {formatAmount(incomeStatement.netResult)}
+            </Text>
+          </View>
+        )}
 
         {/* Validation warning */}
         {incomeStatement.validation && !incomeStatement.validation.matches && (

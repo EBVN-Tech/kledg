@@ -22,6 +22,7 @@ import { generateIncomeStatement } from '@/lib/reports/income-statement/generate
 import { generateIncomeStatementExcel } from '@/lib/reports/income-statement/generate-excel-export.service'
 import { generateBalanceSheetPDFData } from '@/lib/pdf/generate-balance-sheet-pdf-data.service'
 import { generateIncomeStatementPDFData } from '@/lib/pdf/generate-income-statement-pdf-data.service'
+import { exportBalanceSheetPdf, exportIncomeStatementPdf } from '@/lib/reports/export-reports.service'
 import { readWorkbook, rowsOf } from './helpers/workbook'
 
 const available = await testDatabaseAvailable()
@@ -88,7 +89,25 @@ async function seed() {
   await entry('2025-04-10', 'Règlement FA-1', [[a25['512000'], '1440.00', '0'], [a25['411000'], '0', '1440.00']])
   await entry('2025-05-02', 'Affranchissement', [[a25['626000'], '100.00', '0'], [a25['512000'], '0', '100.00']])
 
-  Object.assign(ids, { company: company.id, other: other.id, fy2024: fy2024.id, fy2025: fy2025.id, otherFy: otherFy.id })
+  // An association with two consecutive fiscal years, and one with a single year
+  const association = await prisma.company.create({ data: { name: 'EBVN', slug: 'ebvn', siren: '123456782', legalType: 'ASSOCIATION' } })
+  const assoFy2024 = await prisma.fiscalYear.create({ data: { companyId: association.id, year: 2024, startDate: day('2024-01-01'), endDate: day('2024-12-31') } })
+  const assoFy2025 = await prisma.fiscalYear.create({ data: { companyId: association.id, year: 2025, startDate: day('2025-01-01'), endDate: day('2025-12-31') } })
+  const young = await prisma.company.create({ data: { name: 'Jeune association', slug: 'jeune', siren: '123456790', legalType: 'ASSOCIATION' } })
+  const youngFy = await prisma.fiscalYear.create({ data: { companyId: young.id, year: 2025, startDate: day('2025-01-01'), endDate: day('2025-12-31') } })
+
+  Object.assign(ids, {
+    company: company.id,
+    other: other.id,
+    fy2024: fy2024.id,
+    fy2025: fy2025.id,
+    otherFy: otherFy.id,
+    association: association.id,
+    assoFy2024: assoFy2024.id,
+    assoFy2025: assoFy2025.id,
+    young: young.id,
+    youngFy: youngFy.id,
+  })
 }
 
 function flat<T extends { children?: T[] }>(lines: T[]): T[] {
@@ -301,6 +320,42 @@ describe.skipIf(!available)('statements built from seeded entries', () => {
       const data = await generateIncomeStatementPDFData(ids.other, ids.otherFy, 'simplified')
       expect(data.company).toMatchObject({ name: 'Autre', address: null, logo })
       expect(data.incomeStatement.netResult).toBe(0)
+    })
+
+    it('gives an association the ANC 2018-06 model with the previous fiscal year found by itself (arts. 421-1 and 422-1)', async () => {
+      const bs = await generateBalanceSheetPDFData(ids.association, ids.assoFy2025, 'complete')
+      expect(bs.statementModel).toBe('anc-2018-06')
+      expect(bs.previousBalanceSheet?.fiscalYearId).toBe(ids.assoFy2024)
+      const is = await generateIncomeStatementPDFData(ids.association, ids.assoFy2025, 'simplified')
+      expect(is.statementModel).toBe('anc-2018-06')
+      expect(is.previousIncomeStatement?.fiscalYearId).toBe(ids.assoFy2024)
+    })
+
+    it('uses the previous fiscal year it is given, and leaves N-1 empty for the first fiscal year of an association', async () => {
+      const given = await generateBalanceSheetPDFData(ids.association, ids.assoFy2025, 'complete', ids.assoFy2024)
+      expect(given.previousBalanceSheet?.fiscalYearId).toBe(ids.assoFy2024)
+      const first = await generateBalanceSheetPDFData(ids.association, ids.assoFy2024, 'complete')
+      expect(first.previousBalanceSheet).toBeNull()
+      expect((await generateIncomeStatementPDFData(ids.young, ids.youngFy)).previousIncomeStatement).toBeNull()
+    })
+
+    it('gives a company the PCG model and no previous year, even when it has one', async () => {
+      const bs = await generateBalanceSheetPDFData(ids.company, ids.fy2025, 'complete')
+      expect(bs.statementModel).toBe('pcg')
+      expect(bs.previousBalanceSheet).toBeNull()
+      const is = await generateIncomeStatementPDFData(ids.company, ids.fy2025, 'complete', ids.fy2024)
+      expect(is.statementModel).toBe('pcg')
+      expect(is.previousIncomeStatement).toBeNull()
+    })
+
+    it('exports the PDFs of an association, and answers 404 for a previous fiscal year of another company', { timeout: 30_000 }, async () => {
+      const bs = await exportBalanceSheetPdf(ids.association, { fiscalYearId: ids.assoFy2025, variant: 'complete' })
+      expect(Buffer.from(bs.content).subarray(0, 5).toString()).toBe('%PDF-')
+      const is = await exportIncomeStatementPdf(ids.association, { fiscalYearId: ids.assoFy2025, previousFiscalYearId: ids.assoFy2024, variant: 'complete' })
+      expect(Buffer.from(is.content).subarray(0, 5).toString()).toBe('%PDF-')
+      await expect(
+        exportBalanceSheetPdf(ids.association, { fiscalYearId: ids.assoFy2025, previousFiscalYearId: ids.otherFy, variant: 'complete' }),
+      ).rejects.toThrow('Exercice fiscal introuvable')
     })
 
     it('answers 404 for a missing company, a missing fiscal year or one of another company', async () => {

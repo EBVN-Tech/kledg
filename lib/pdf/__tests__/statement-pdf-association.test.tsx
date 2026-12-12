@@ -65,7 +65,8 @@ async function textOf(document: React.ReactElement): Promise<string[]> {
   return lines
 }
 
-const count = (lines: string[], text: string) => lines.filter((line) => line.includes(text)).length
+/** Occurrences of the text: the actif and the passif share their text lines. */
+const count = (lines: string[], text: string) => lines.join('\n').split(text).length - 1
 
 async function balanceSheetText(model: StatementModel, variant: Variant, withPrevious: boolean) {
   const data: BalanceSheetPDFData = {
@@ -91,8 +92,8 @@ describe.each(['complete', 'simplified'] as const)('balance sheet PDF of an asso
   it('has an « Exercice N-1 » column on the actif and on the passif with the amounts of the previous year', async () => {
     const lines = await balanceSheetText('anc-2018-06', variant, true)
     expect(count(lines, 'Exercice N-1')).toBe(2)
-    expect(lines.find((line) => line.includes('TOTAL ACTIF'))).toMatch(/8 800,00.*3 100,00/)
-    expect(lines.find((line) => line.includes('TOTAL PASSIF'))).toMatch(/8 800,00.*3 100,00/)
+    expect(lines.find((line) => line.includes('TOTAL ACTIF'))).toMatch(/8 800,00 3 100,00$/)
+    expect(lines.find((line) => line.includes('TOTAL PASSIF'))).toMatch(/8 800,00 3 100,00$/)
   })
 
   it('keeps the column, empty, without a previous fiscal year', async () => {

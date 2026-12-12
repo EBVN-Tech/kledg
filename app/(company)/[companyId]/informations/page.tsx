@@ -26,7 +26,8 @@ import { useForm, FormProvider } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
 import { Save } from 'lucide-react'
-import { companySchema, type CompanyFormData } from '@/components/features/companies/company-informations-schemas'
+import { companySchema, optionalNumberInput, rnaRequestValue, type CompanyFormData } from '@/components/features/companies/company-informations-schemas'
+import { ASSOCIATION_FORM_HELP, RnaField, legalFormOptionLabel } from '@/components/features/companies/association-fields'
 import { ShareholdersManagement } from '@/components/features/companies/shareholders-management'
 import { PersonsPrivacyCard } from '@/components/features/companies/persons-privacy-card'
 import { EstablishmentsManagement } from '@/components/features/companies/establishments-management'
@@ -97,6 +98,8 @@ export default function CompanyInformationsPage() {
   const [accounts, setAccounts] = useState<Array<{ id: string; code: string; label: string }>>([])
   const [logoPreview, setLogoPreview] = useState<string | null>(null)
   const [savedSlug, setSavedSlug] = useState<string | null>(null)
+  /** Legal form and RNA as saved: an RNA is cleared when the company stops being an association. */
+  const [saved, setSaved] = useState<{ legalType?: string | null; rna?: string | null }>({})
   const { can, denied } = useCompanyAccess()
   const canEdit = can({ settings: ['update'] })
 
@@ -193,6 +196,7 @@ export default function CompanyInformationsPage() {
             vatExemptReason: companyData.vatExemptReason || '',
             corporateTaxRegime: companyData.corporateTaxRegime || '',
             legalType: companyData.legalType || undefined,
+            rna: companyData.rna || '',
             totalShares: companyData.totalShares || undefined,
             shareNominalValue: companyData.shareNominalValue ? parseFloat(companyData.shareNominalValue.toString()) : undefined,
             sector: companyData.sector || undefined,
@@ -202,6 +206,7 @@ export default function CompanyInformationsPage() {
           })
           setLogoPreview(companyData.logo || null)
           setSavedSlug(companyData.slug || null)
+          setSaved({ legalType: companyData.legalType, rna: companyData.rna })
           setFormValue('closingMonth', closingMonth)
           
           // Charger les comptes pour la sélection du compte bancaire par défaut
@@ -269,6 +274,9 @@ export default function CompanyInformationsPage() {
       ? data.totalShares * data.shareNominalValue
       : undefined
 
+    const { rna, ...rest } = data
+    const rnaValue = rnaRequestValue({ legalType: data.legalType, rna, saved })
+
     setLoading(true)
     try {
       const response = await fetch(`/api/companies/${companyId}`, {
@@ -277,7 +285,8 @@ export default function CompanyInformationsPage() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          ...data,
+          ...rest,
+          ...(rnaValue === undefined ? {} : { rna: rnaValue }),
           // No cessation: no kind nor publication of a sale
           cessationKind: data.vatActivityEndedOn && data.cessationKind ? data.cessationKind : null,
           cessationPublishedOn: data.vatActivityEndedOn && data.cessationKind === 'business-sale' ? data.cessationPublishedOn ?? '' : '',
@@ -290,7 +299,8 @@ export default function CompanyInformationsPage() {
         const updated = await response.json().catch(() => null)
         // The saved values become the new reference: the form is no longer dirty.
         // The VAT number comes back in its canonical form (uppercase, no spaces).
-        reset({ ...data, vatNumber: updated?.vatNumber ?? '' })
+        reset({ ...data, vatNumber: updated?.vatNumber ?? '', rna: updated?.rna ?? '' })
+        setSaved({ legalType: updated?.legalType ?? data.legalType, rna: updated?.rna })
         const newSlug: string | undefined = updated?.slug ?? data.slug
         // The company switcher keeps its own list (name, logo): reload it after every save.
         window.dispatchEvent(new Event('companies:refresh'))
@@ -752,12 +762,22 @@ export default function CompanyInformationsPage() {
                   <SelectContent>
                     {LEGAL_FORMS.map((form) => (
                       <SelectItem key={form.value} value={form.value}>
-                        {form.tag} ({form.name})
+                        {legalFormOptionLabel(form)}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-xs text-muted-foreground">{ASSOCIATION_FORM_HELP}</p>
               </div>
+
+              {watch('legalType') === 'ASSOCIATION' ? (
+                <RnaField
+                  id="rna"
+                  registration={register('rna')}
+                  error={errors.rna?.message}
+                  onNormalize={(value) => setValue('rna', value)}
+                />
+              ) : null}
 
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
@@ -848,7 +868,7 @@ export default function CompanyInformationsPage() {
                 <Input
                   id="totalShares"
                   type="number"
-                  {...register('totalShares', { valueAsNumber: true })}
+                  {...register('totalShares', { setValueAs: optionalNumberInput })}
                   placeholder="1000"
                   min="1"
                 />
@@ -863,7 +883,7 @@ export default function CompanyInformationsPage() {
                   id="shareNominalValue"
                   type="number"
                   step="0.01"
-                  {...register('shareNominalValue', { valueAsNumber: true })}
+                  {...register('shareNominalValue', { setValueAs: optionalNumberInput })}
                   placeholder="10.00"
                   min="0.01"
                 />

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { companySchema, companySlugError, optionalNumberInput, shareholderSchema } from '../company-informations-schemas'
+import { companySchema, companySlugError, optionalNumberInput, rnaRequestValue, shareholderSchema } from '../company-informations-schemas'
 import { CompanyNameWithForm, LegalFormTag } from '../legal-form-tag'
 
 const valid = { name: 'Alpha', slug: 'alpha', siren: '123456789' }
@@ -127,5 +127,42 @@ describe('LegalFormTag', () => {
   it('keeps the whole name when the form is unknown', () => {
     render(<CompanyNameWithForm name="Alpha SAS" legalType={null} />)
     expect(screen.getByText('Alpha SAS')).toBeInTheDocument()
+  })
+})
+
+describe('companySchema, RNA number of an association', () => {
+  const base = { name: 'EBVN', slug: 'ebvn', siren: '732829320' }
+
+  it('refuses a malformed RNA for an association', () => {
+    const result = companySchema.safeParse({ ...base, legalType: 'ASSOCIATION', rna: 'W12345678' })
+    expect(result.success).toBe(false)
+    expect(result.error?.issues.find((i) => i.path[0] === 'rna')?.message).toBe('Le numéro RNA commence par W suivi de 9 chiffres.')
+  })
+
+  it('accepts an empty RNA, and a spaced lower case one, for an association', () => {
+    expect(companySchema.safeParse({ ...base, legalType: 'ASSOCIATION', rna: '' }).success).toBe(true)
+    expect(companySchema.safeParse({ ...base, legalType: 'ASSOCIATION', rna: 'w123 456 789' }).success).toBe(true)
+  })
+
+  it('does not validate a leftover RNA once the form is not an association', () => {
+    expect(companySchema.safeParse({ ...base, legalType: 'SAS', rna: 'nonsense' }).success).toBe(true)
+  })
+})
+
+describe('rnaRequestValue', () => {
+  it('normalizes the RNA of an association, null when empty', () => {
+    expect(rnaRequestValue({ legalType: 'ASSOCIATION', rna: 'w123 456 789', saved: {} })).toBe('W123456789')
+    expect(rnaRequestValue({ legalType: 'ASSOCIATION', rna: '', saved: {} })).toBeNull()
+    expect(rnaRequestValue({ legalType: 'ASSOCIATION', rna: undefined, saved: {} })).toBeNull()
+  })
+
+  it('clears the RNA of a company that was an association or had one', () => {
+    expect(rnaRequestValue({ legalType: 'SAS', rna: 'W123456789', saved: { legalType: 'ASSOCIATION', rna: 'W123456789' } })).toBeNull()
+    expect(rnaRequestValue({ legalType: 'SAS', rna: '', saved: { legalType: 'SAS', rna: 'W123456789' } })).toBeNull()
+  })
+
+  it('leaves the RNA out for a company that never had one', () => {
+    expect(rnaRequestValue({ legalType: 'SAS', rna: '', saved: { legalType: 'SAS', rna: null } })).toBeUndefined()
+    expect(rnaRequestValue({ legalType: undefined, rna: undefined, saved: {} })).toBeUndefined()
   })
 })

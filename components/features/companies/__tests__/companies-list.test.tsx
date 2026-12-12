@@ -141,6 +141,89 @@ describe('CompaniesList', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Ce SIREN est déjà utilisé'))
   })
 
+  describe('association, RNA number', () => {
+    const asso = { ...alpha, id: 'c3', name: 'EBVN', slug: 'ebvn', legalType: 'ASSOCIATION' as const, rna: 'W123456789', vatRegime: '', corporateTaxRegime: '' }
+
+    async function openEdit(user: ReturnType<typeof userEvent.setup>, company: typeof alpha | typeof asso) {
+      render(<CompaniesList companies={[company]} />)
+      await user.click(screen.getByRole('button', { name: `Modifier ${company.name}` }))
+      return screen.findByRole('dialog')
+    }
+
+    async function chooseForm(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, option: RegExp) {
+      await user.click(within(dialog).getByRole('combobox', { name: 'Forme juridique' }))
+      await user.click(await screen.findByRole('option', { name: option }))
+    }
+
+    it('shows the saved RNA of an association, and none for another form', async () => {
+      const user = userEvent.setup()
+      const dialog = await openEdit(user, asso)
+      expect(within(dialog).getByLabelText('Numéro RNA')).toHaveValue('W123456789')
+      expect(within(dialog).getByLabelText('Numéro RNA')).toHaveAttribute('placeholder', 'ex. W751234567')
+      expect(within(dialog).getByText('W suivi de 9 chiffres. Laissez vide si vous ne l\'avez pas.')).toBeInTheDocument()
+    })
+
+    it('has no RNA field for a company', async () => {
+      const user = userEvent.setup()
+      const dialog = await openEdit(user, alpha)
+      expect(within(dialog).queryByLabelText(/Numéro RNA/)).toBeNull()
+    })
+
+    it('lists Association once among the legal forms', async () => {
+      const user = userEvent.setup()
+      const dialog = await openEdit(user, alpha)
+      await user.click(within(dialog).getByRole('combobox', { name: 'Forme juridique' }))
+      expect(await screen.findByRole('option', { name: 'Association' })).toBeInTheDocument()
+      expect(screen.queryByRole('option', { name: /Association \(Association\)/ })).toBeNull()
+    })
+
+    it('refuses a malformed RNA with the same message as the wizard', async () => {
+      const user = userEvent.setup()
+      const dialog = await openEdit(user, asso)
+      await user.clear(within(dialog).getByLabelText('Numéro RNA'))
+      await user.type(within(dialog).getByLabelText('Numéro RNA'), 'W12345678')
+      await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }))
+      expect(await within(dialog).findByText('Le numéro RNA commence par W suivi de 9 chiffres.')).toBeInTheDocument()
+      expect(sent('PATCH')).toBeUndefined()
+    })
+
+    it('saves a normalized RNA, and null when the field is emptied', async () => {
+      const user = userEvent.setup()
+      const dialog = await openEdit(user, asso)
+      await user.clear(within(dialog).getByLabelText('Numéro RNA'))
+      await user.type(within(dialog).getByLabelText('Numéro RNA'), 'w751 234 567')
+      await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }))
+      await waitFor(() => expect(sent('PATCH')?.body).toMatchObject({ rna: 'W751234567', legalType: 'ASSOCIATION' }))
+      await waitFor(() => expect(toast.success).toHaveBeenCalled())
+
+      const second = await openEdit(user, { ...asso, id: 'c4', name: 'EBVN 2' })
+      fetchMock.mockClear()
+      await user.clear(within(second).getByLabelText('Numéro RNA'))
+      await user.click(within(second).getByRole('button', { name: 'Enregistrer' }))
+      await waitFor(() => expect(sent('PATCH')?.body).toMatchObject({ rna: null }))
+    })
+
+    it('hides the field and sends rna null when the form changes, and keeps the typed RNA if it changes back', async () => {
+      const user = userEvent.setup()
+      const dialog = await openEdit(user, asso)
+      await chooseForm(user, dialog, /^SAS /)
+      expect(within(dialog).queryByLabelText(/Numéro RNA/)).toBeNull()
+      await chooseForm(user, dialog, /^Association$/)
+      expect(within(dialog).getByLabelText('Numéro RNA')).toHaveValue('W123456789')
+      await chooseForm(user, dialog, /^SAS /)
+      await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }))
+      await waitFor(() => expect(sent('PATCH')?.body).toMatchObject({ legalType: 'SAS', rna: null }))
+    })
+
+    it('sends no rna at all for a company that never had one', async () => {
+      const user = userEvent.setup()
+      const dialog = await openEdit(user, alpha)
+      await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }))
+      await waitFor(() => expect(sent('PATCH')).toBeDefined())
+      expect(sent('PATCH')?.body).not.toHaveProperty('rna')
+    })
+  })
+
   it('archives a company after confirmation (administrators)', async () => {
     const user = userEvent.setup()
     render(<CompaniesList companies={[alpha, beta]} canManage />)

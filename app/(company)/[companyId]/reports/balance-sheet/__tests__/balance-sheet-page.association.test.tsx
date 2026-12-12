@@ -72,6 +72,7 @@ let years: typeof YEARS
 let sheets: Record<string, unknown>
 let statuses: Record<string, number>
 let companyDelay: Promise<void> | null
+let companyStatus: number
 let fetchMock: ReturnType<typeof vi.fn>
 const respond = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -81,6 +82,7 @@ beforeEach(() => {
   years = YEARS
   statuses = {}
   companyDelay = null
+  companyStatus = 200
   sheets = {
     'fy-2026': sheet({ immo: { brut: 1000, amort: 200, net: 800 }, resultLine: 1200, netResult: 1200 }),
     'fy-2025': sheet({ immo: { brut: 900, amort: 100, net: 700 }, resultLine: -300, netResult: -300 }),
@@ -89,7 +91,7 @@ beforeEach(() => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname === '/api/companies/c1') {
       if (companyDelay) await companyDelay
-      return respond(200, { id: 'c1', name: 'Les Amis du Quai', legalType })
+      return companyStatus === 200 ? respond(200, { id: 'c1', name: 'Les Amis du Quai', legalType }) : respond(companyStatus, { error: 'boom' })
     }
     if (url.pathname === '/api/companies/c1/fiscal-years') return respond(200, years)
     if (url.pathname === '/api/companies/c1/balance-sheet') {
@@ -251,6 +253,23 @@ describe('balance sheet page of an association', () => {
     expect(screen.getByRole('button', { name: 'Actualiser' })).toHaveFocus()
     await user.tab()
     expect(screen.getByRole('switch', { name: 'Masquer les lignes à zéro' })).toHaveFocus()
+  })
+
+  it('says the legal type is unavailable, instead of showing the company screen, and replays only that request', async () => {
+    companyStatus = 500
+    const user = userEvent.setup()
+    render(<BalanceSheetPage />)
+
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText('Forme juridique indisponible')).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: 'Passif' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Variante')).not.toBeInTheDocument()
+
+    companyStatus = 200
+    await user.click(within(alert).getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByRole('table', { name: 'Passif' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Exercice N-1' })).toBeInTheDocument()
   })
 
   it('shows the skeleton, never the company layout, until the legal type is known', async () => {

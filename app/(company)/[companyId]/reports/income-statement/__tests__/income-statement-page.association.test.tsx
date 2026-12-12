@@ -51,6 +51,7 @@ let years: typeof YEARS
 let statements: Record<string, unknown>
 let statuses: Record<string, number>
 let companyDelay: Promise<void> | null
+let companyStatus: number
 let fetchMock: ReturnType<typeof vi.fn>
 const respond = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -60,12 +61,13 @@ beforeEach(() => {
   years = YEARS
   statuses = {}
   companyDelay = null
+  companyStatus = 200
   statements = { 'fy-2026': statement(5000, 3800), 'fy-2025': statement(2000, 2300) }
   fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname === '/api/companies/c1') {
       if (companyDelay) await companyDelay
-      return respond(200, { id: 'c1', name: 'Les Amis du Quai', legalType })
+      return companyStatus === 200 ? respond(200, { id: 'c1', name: 'Les Amis du Quai', legalType }) : respond(companyStatus, { error: 'boom' })
     }
     if (url.pathname === '/api/companies/c1/fiscal-years') return respond(200, years)
     if (url.pathname === '/api/companies/c1/income-statement') {
@@ -198,6 +200,23 @@ describe('income statement page of an association', () => {
     render(<IncomeStatementPage />)
     const produits = await screen.findByRole('table', { name: 'Produits' })
     expect(within(produits).queryByText('Dons manuels')).not.toBeInTheDocument()
+  })
+
+  it('says the legal type is unavailable, instead of showing the company screen, and replays only that request', async () => {
+    companyStatus = 500
+    const user = userEvent.setup()
+    render(<IncomeStatementPage />)
+
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText('Forme juridique indisponible')).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: 'Produits' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Variante')).not.toBeInTheDocument()
+
+    companyStatus = 200
+    await user.click(within(alert).getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByRole('table', { name: 'Produits' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Exercice N-1' })).toBeInTheDocument()
   })
 
   it('shows the skeleton, never the company layout, until the legal type is known', async () => {

@@ -121,7 +121,7 @@ export function isDisposableAssetAccount(code: string): boolean {
   return /^2[0-3]/.test(code) || isParticipationAccount(code)
 }
 
-export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
+export type ProfitTaxationKind = 'IS' | 'IR' | 'not-subject' | 'unknown'
 
 export interface DisposalInput {
   grossCents: number
@@ -157,7 +157,7 @@ export interface DisposalResult {
   gainCents: number
   /** Held two years or more on the day of exit (CGI art. 39 duodecies); null when @kledg/law holds no version of the article for that day. */
   heldTwoYears: boolean | null
-  /** Short-term and long-term parts (signed); null when the taxation is unknown. */
+  /** Short-term and long-term parts (signed); null when the taxation is unknown or the company is not subject to tax on its profits (association). */
   shortTermCents: number | null
   longTermCents: number | null
   /** Why the split is what it is (French, for the page and the tool). */
@@ -237,6 +237,14 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
     if (!input.depreciable) return { ...split, explanation: `Bien non amortissable détenu au moins deux ans : la ${euroWord(gainCents)} est à long terme (CGI art. 39 duodecies, ${gainCents >= 0 ? '3' : '5'}).` }
     if (gainCents <= 0) return { ...split, explanation: 'Bien amortissable détenu au moins deux ans : la moins-value est à court terme (CGI art. 39 duodecies, 4, b).' }
     return { ...split, explanation: 'Bien amortissable détenu au moins deux ans : la plus-value est à court terme à hauteur des amortissements déduits, à long terme au-delà (CGI art. 39 duodecies, 2, b et 3).' }
+  }
+  if (input.taxation === 'not-subject') {
+    return {
+      ...base,
+      shortTermCents: null,
+      longTermCents: null,
+      explanation: `Association non soumise à l'impôt sur les sociétés (BOI-IS-CHAMP-10-50-10-10) : la ${euroWord(gainCents)} reste dans le résultat comptable, sans distinction du court et du long terme.`,
+    }
   }
   return {
     ...base,

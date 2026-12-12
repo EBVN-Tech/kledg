@@ -1,5 +1,6 @@
 /**
- * The default PCG 2026 income statement layouts of a company.
+ * The default income statement layouts of a company: PCG 2026, or the model
+ * of règlement ANC 2018-06 (art. 422-1) for an association.
  *
  * Reading never writes: until the company stores a layout of a variant, the
  * default is built in memory (defaultIncomeStatementConfig), with the same
@@ -14,12 +15,13 @@
 import { createHash } from 'crypto'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026 } from './default-pcg-config-simplified-2026'
-import { COMPLETE_INCOME_STATEMENT_CONFIG_2026, type DefaultIncomeStatementConfigEntry } from './default-pcg-config-complete-2026'
+import type { DefaultIncomeStatementConfigEntry } from './default-pcg-config-complete-2026'
 import { buildConfigTree } from '../../config/shared/config-tree'
 import type { IncomeStatementConfig, IncomeStatementLineConfig } from '../types'
 import { LAYOUT_TRANSACTION_OPTIONS, lockLayout } from '../../statements/layout-lock'
-import { withWorksAsGoods, worksSoldAsGoods } from './works-as-goods'
+import { worksSoldAsGoods } from './works-as-goods'
+import { defaultIncomeStatementEntries } from '../../statements/default-rules'
+import { statementModelOf } from '../../statements/statement-model'
 
 type Variant = 'complete' | 'simplified'
 type Client = Pick<Prisma.TransactionClient, 'incomeStatementLineConfig'>
@@ -43,11 +45,12 @@ type DefaultRow = Omit<IncomeStatementLineConfig, 'children'>
 
 /** The rows of the default layout of the variant, flat, parents first (nothing is written). */
 export async function defaultIncomeStatementRows(companyId: string, reportVariant: Variant, now: Date = new Date(0)): Promise<DefaultRow[]> {
-  // The 2026 default of the variant; the works (704) go with the goods for a
-  // construction company (works-as-goods.ts)
-  const base = reportVariant === 'complete' ? COMPLETE_INCOME_STATEMENT_CONFIG_2026 : SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026
-  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { sector: true } })
-  const entries = worksSoldAsGoods(company?.sector) ? withWorksAsGoods(base) : base
+  // The 2026 default of the variant and of the legal form: the layout of an
+  // association (règlement ANC 2018-06, art. 422-1), else the PCG one, where
+  // the works (704) go with the goods for a construction company
+  // (works-as-goods.ts)
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { sector: true, legalType: true } })
+  const entries = defaultIncomeStatementEntries(reportVariant, worksSoldAsGoods(company?.sector), statementModelOf(company?.legalType))
 
   const rows: DefaultRow[] = []
   const visit = (entry: DefaultIncomeStatementConfigEntry, path: string, parentId: string | null, parentSection: 'produits' | 'charges' | null) => {

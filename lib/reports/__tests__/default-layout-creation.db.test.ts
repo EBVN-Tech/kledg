@@ -36,10 +36,10 @@ let prisma: typeof import('@/lib/prisma').prisma
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 let counter = 0
 
-async function freshCompany(legalType?: 'ASSOCIATION' | 'SAS') {
+async function freshCompany(legalType?: 'ASSOCIATION' | 'SAS', sector?: string) {
   counter += 1
   const company = await prisma.company.create({
-    data: { name: `Société ${counter}`, slug: `societe-${counter}`, siren: String(100000000 + counter), legalType },
+    data: { name: `Société ${counter}`, slug: `societe-${counter}`, siren: String(100000000 + counter), legalType, sector },
   })
   const fy2024 = await prisma.fiscalYear.create({ data: { companyId: company.id, year: 2024, startDate: day('2024-01-01'), endDate: day('2024-12-31') } })
   const fy2025 = await prisma.fiscalYear.create({ data: { companyId: company.id, year: 2025, startDate: day('2025-01-01'), endDate: day('2025-12-31') } })
@@ -156,6 +156,45 @@ describe.skipIf(!available)('creation of the default statement layouts', () => {
       expect(sheet.layoutStatus).toBe('default')
       expect(sheet.passif.lines.map((line) => line.lineLabel)).toContain('FONDS REPORTES ET DEDIES')
       expect(sheet.resultLineId).toBeDefined()
+    })
+  })
+
+  describe.each(['complete', 'simplified'] as const)('income statement layout by legal form (%s)', (variant) => {
+    const storedRows = (companyId: string) => prisma.incomeStatementLineConfig.findMany({ where: { companyId, reportVariant: variant } })
+
+    it('gives an association the layout of art. 422-1 of règlement ANC 2018-06, recognised as the default', async () => {
+      const { companyId } = await freshCompany('ASSOCIATION')
+      await createDefaultIncomeStatementConfig(companyId, variant)
+      const rows = await storedRows(companyId)
+      const labels = rows.map((row) => row.lineLabel)
+      expect(labels).toContain('EXCEDENT OU DEFICIT')
+      expect(labels).toContain('Cotisations')
+      expect(labels).not.toContain('BÉNÉFICE OU PERTE (Total des produits, Total des charges)')
+      expect(rows.every((row) => row.notes?.includes('ANC 2018-06 art. 422-1'))).toBe(true)
+      expect(classifyLayout('income-statement', variant, rows)).toBe('default')
+    })
+
+    it('keeps the PCG layout for a company, a construction company included', async () => {
+      for (const sector of [undefined, 'construction']) {
+        const { companyId } = await freshCompany('SAS', sector)
+        await createDefaultIncomeStatementConfig(companyId, variant)
+        const labels = (await storedRows(companyId)).map((row) => row.lineLabel)
+        expect(labels, String(sector)).not.toContain('EXCEDENT OU DEFICIT')
+        expect(labels, String(sector)).not.toContain('Cotisations')
+      }
+    })
+
+    it('ignores the works-as-goods rule of the PCG layout for an association in construction', async () => {
+      const { companyId } = await freshCompany('ASSOCIATION', 'construction')
+      await createDefaultIncomeStatementConfig(companyId, variant)
+      expect((await storedRows(companyId)).map((row) => row.lineLabel)).toContain('EXCEDENT OU DEFICIT')
+    })
+
+    it('generates the income statement of a new association with the ANC lines', async () => {
+      const { companyId, fy2025 } = await freshCompany('ASSOCIATION')
+      const statement = await generateIncomeStatement(companyId, fy2025, variant)
+      expect(statement.layoutStatus).toBe('default')
+      expect(statement.produits.lines.map((line) => line.lineLabel)).toContain('EXCEDENT OU DEFICIT')
     })
   })
 })

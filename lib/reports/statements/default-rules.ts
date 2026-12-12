@@ -19,6 +19,10 @@ import {
   type DefaultIncomeStatementConfigEntry,
 } from '../income-statement/config/default-pcg-config-complete-2026'
 import { SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026 } from '../income-statement/config/default-pcg-config-simplified-2026'
+import {
+  COMPLETE_ANC_2018_06_INCOME_STATEMENT_CONFIG_2026,
+  SIMPLIFIED_ANC_2018_06_INCOME_STATEMENT_CONFIG_2026,
+} from '../income-statement/config/default-anc-2018-06-config-2026'
 import { withWorksAsGoods } from '../income-statement/config/works-as-goods'
 import type { BalanceSheetRule } from './balance-sheet'
 import type { IncomeStatementRule } from './income-statement'
@@ -74,10 +78,23 @@ function balanceSheetRulesFrom(entries: DefaultBalanceSheetConfigEntry[], varian
   return rules
 }
 
-/** The default rules; `worksAsGoods` for a construction company (works-as-goods.ts). */
-export function defaultIncomeStatementRules(variant: Variant, worksAsGoods = false): IncomeStatementRule[] {
+/** The default income statement entries of a variant and statement model (one ANC layout for both variants). */
+export function defaultIncomeStatementEntries(
+  variant: Variant,
+  worksAsGoods = false,
+  model: StatementModel = 'pcg'
+): DefaultIncomeStatementConfigEntry[] {
+  // The works go with the goods for a construction company (works-as-goods.ts); the ANC layout has no such case
+  if (model === 'anc-2018-06') {
+    return variant === 'complete' ? COMPLETE_ANC_2018_06_INCOME_STATEMENT_CONFIG_2026 : SIMPLIFIED_ANC_2018_06_INCOME_STATEMENT_CONFIG_2026
+  }
   const base = variant === 'complete' ? COMPLETE_INCOME_STATEMENT_CONFIG_2026 : SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026
-  return incomeStatementRulesFrom(worksAsGoods ? withWorksAsGoods(base) : base, variant)
+  return worksAsGoods ? withWorksAsGoods(base) : base
+}
+
+/** The default rules; `worksAsGoods` for a construction company (works-as-goods.ts), `model` for an association. */
+export function defaultIncomeStatementRules(variant: Variant, worksAsGoods = false, model: StatementModel = 'pcg'): IncomeStatementRule[] {
+  return incomeStatementRulesFrom(defaultIncomeStatementEntries(variant, worksAsGoods, model), variant)
 }
 
 /** Rules as createDefaultIncomeStatementConfig stores the given entries. */
@@ -98,6 +115,7 @@ function incomeStatementRulesFrom(entries: DefaultIncomeStatementConfigEntry[], 
       excludedAccountCodes: entry.excludedAccountCodes ?? [],
       filterType: entry.filterType ?? null,
       balanceType: entry.balanceType ?? 'credit',
+      notes: entry.notes ?? null,
       order: entry.order,
     })
     for (const child of entry.children ?? []) visit(child, id, section ?? null)

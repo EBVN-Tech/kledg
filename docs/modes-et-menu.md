@@ -41,8 +41,9 @@ de Standard tant qu'elle n'est pas ajoutée à la liste.
 
 Les entrées suivent aussi la forme juridique (`lib/companies/nav-features.ts`,
 `feature` de `nav-config.ts`) : pour une association, le menu ne liste ni
-Composition du capital, ni Rémunération et dividendes, ni Impôt sur les
-sociétés, ni Liasse fiscale (`shareholders`, `corporateTax`, `liasse`), et,
+Composition du capital, ni Rémunération et dividendes, ni Dividendes versés
+(`shareholders`), ni Impôt sur les sociétés (`corporateTax`), ni Liasse
+fiscale, ni Frais généraux (`liasse`), et,
 si elle n'est pas assujettie à la TVA, ni Déclarations de TVA (`vat`) ni
 Coefficient de déduction de TVA (`vatCoefficient`) ; Taxe sur les salaires
 (`payrollTax`) reste listée. Le menu d'une société ne change pas. Les pages

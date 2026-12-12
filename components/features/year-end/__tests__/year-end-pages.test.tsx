@@ -60,8 +60,10 @@ const INVENTORY: YearEndInventory = {
 
 describe('year-end pages', () => {
   const fetchMock = vi.fn()
+  let capitalReport: Record<string, unknown> = {}
 
   beforeEach(() => {
+    capitalReport = {}
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.startsWith('/api/companies/acme/fiscal-years')) return new Response(JSON.stringify(FISCAL_YEARS), { status: 200 })
       if (init?.method === 'PUT') return new Response(JSON.stringify({ amountCents: 900_000 }), { status: 200 })
@@ -76,7 +78,7 @@ describe('year-end pages', () => {
           { id: 's1', kind: 'PHYSICAL', name: 'Camille Martin', siren: null, shares: 900, percentHundredths: 9_000, capitalCents: null },
           { id: 's2', kind: 'LEGAL', name: 'Holding Exemple', siren: '123456789', shares: 50, percentHundredths: 500, capitalCents: null },
         ])
-        return new Response(JSON.stringify({ ...composition, company: { name: 'Atelier', siren: '111111111', legalType: 'SAS' }, fiscalYear: { id: 'fy26', year: 2026, endDate: '2026-12-31' }, bookedCapitalCents: 1_000_000 }), { status: 200 })
+        return new Response(JSON.stringify({ ...composition, ...capitalReport, company: { name: 'Atelier', siren: '111111111', legalType: 'SAS' }, fiscalYear: { id: 'fy26', year: 2026, endDate: '2026-12-31' }, bookedCapitalCents: 1_000_000 }), { status: 200 })
       }
       return new Response(JSON.stringify({ error: 'inattendu' }), { status: 500 })
     })
@@ -192,5 +194,26 @@ describe('year-end pages', () => {
     expect(rows[1]).toContain('90 %')
     expect(rows[1]).toContain('9 000,00 €')
     expect(screen.getByText(/Les actionnaires détiennent 950 actions sur 1 000/)).toBeInTheDocument()
+  })
+
+  it('keeps the empty state and its action for a société without shareholders', async () => {
+    capitalReport = { rows: [], unsupportedReason: null }
+    render(<CapitalCompositionPage companyId="acme" />)
+    expect(await screen.findByText('Aucun associé enregistré')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Informations de la société' })).toHaveAttribute('href', '/acme/informations')
+    expect(screen.getByRole('button', { name: 'Imprimer' })).toBeInTheDocument()
+  })
+
+  it('tells an association it has no capital, with no print button, no selector and no action', async () => {
+    const reason = "Une association n'a pas de capital social : la composition du capital ne la concerne pas."
+    capitalReport = { rows: [], checks: [], unsupportedReason: reason }
+    render(<CapitalCompositionPage companyId="acme" />)
+
+    expect(await screen.findByText('Composition du capital non applicable')).toBeInTheDocument()
+    expect(screen.getByText(reason)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Imprimer' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Aucun associé enregistré')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Informations de la société' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   })
 })

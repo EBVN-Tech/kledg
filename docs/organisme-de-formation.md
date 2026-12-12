@@ -10,11 +10,14 @@ service-public.gouv.fr.
 Pages : Société, Informations, Établissements (déclaration d'activité) ;
 États, Coefficient de déduction de TVA (`/<société>/coefficient-tva`), Taxe
 sur les salaires (`/<société>/taxe-sur-les-salaires`) et Bilan pédagogique et
-financier (`/<société>/bilan-pedagogique-financier`), en mode expert. Les
-deux premières sont listées pour une société exonérée, assujettie partielle
-ou dont un établissement est organisme de formation, la troisième pour un
-organisme de formation (`lib/companies/nav-features.ts`) ; toutes restent
-accessibles par leur adresse. Code : `lib/vat-deduction`,
+financier (`/<société>/bilan-pedagogique-financier`), en mode expert. La
+première est listée pour une société exonérée, assujettie partielle ou dont
+un établissement est organisme de formation (sauf une association non
+assujettie à la TVA), la deuxième suit la fonction `payrollTax` (mêmes
+conditions, y compris pour une association non assujettie à la TVA, qui garde
+la taxe sur les salaires, CGI art. 231), la troisième pour un organisme de
+formation (`lib/companies/nav-features.ts`) ; toutes restent accessibles par
+leur adresse. Code : `lib/vat-deduction`,
 `lib/training-report`, `lib/payroll-tax`, `lib/invoices/vat-exemptions.ts`.
 
 ## Déclaration d'activité

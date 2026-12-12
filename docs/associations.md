@@ -2,7 +2,7 @@
 
 Cette page décrit le fonctionnement technique du support des associations loi 1901, tel qu'il est fusionné sur `main` : code, règles, limites d'implémentation. Les guides d'utilisation sont sur le site, pas ici.
 
-Kledg crée une association avec sa forme juridique, son SIREN et, si elle en a un, son numéro RNA. Il lui montre un menu sans les modules des sociétés, dit « non soumise » pour l'impôt sur les sociétés, et refuse de calculer ce qu'il ne sait pas encore faire pour une association (approbation des comptes, rémunération, capital). Il comptabilise l'affectation de l'excédent ou du déficit votée par l'assemblée générale (réserves pour projet de l'entité, report à nouveau). Une société existante ne change pas : toute règle ci-dessous est gardée par `legalType === 'ASSOCIATION'`.
+Kledg crée une association avec sa forme juridique, son SIREN et, si elle en a un, son numéro RNA. Il lui montre un menu sans les modules des sociétés, dit « non soumise » pour l'impôt sur les sociétés, et refuse de calculer ce qu'il ne sait pas encore faire pour une association (approbation des comptes, rémunération, capital). Il crée le plan de comptes du règlement ANC 2018-06, présente un bilan et un compte de résultat à son modèle (avec l'exercice précédent) et comptabilise l'affectation de l'excédent ou du déficit votée par l'assemblée générale (réserves pour projet de l'entité, report à nouveau). Une société existante ne change pas : toute règle ci-dessous est gardée par `legalType === 'ASSOCIATION'`.
 
 ## Forme juridique
 
@@ -67,9 +67,36 @@ Le moteur d'échéances (`lib/deadlines/engine.ts`) ne crée pour une associatio
 
 `termsOf(legalType)` (`lib/companies/vocabulary.ts`, module pur) donne `entity`, `entityLabel`, `profit` et `loss` : « association », « Association », « Excédent », « Déficit » pour une association, « société », « Société », « Bénéfice », « Perte » pour toute autre forme, forme absente comprise. Il est appliqué écran par écran, jamais en remplacement global : l'assistant, le libellé du groupe `societe` du menu et de son éditeur (l'identifiant du groupe ne change pas, donc les préférences enregistrées s'appliquent), les deux messages du premier exercice (`checkFirstFiscalYear` reçoit `legalType` : « l'association » à la place de « la société »), le badge du résultat et l'état vide du tableau de bord ([tableau-de-bord.md](tableau-de-bord.md)).
 
-## Plan de comptes
+## Règlement ANC 2018-06 : plan de comptes, états, affectation
 
-Une association reçoit le plan comptable général complété et renommé par le règlement ANC n° 2018-06 (art. 320-2) : `chartAccountsFor` et `isOptionalChartAccount` (`lib/accounting/anc-2018-06-overrides.ts`) ; la cession d'immobilisation d'une association passe par le compte 652 (`lib/fixed-assets/disposal.ts`). Le détail de ce support relève de la documentation de l'epic « ANC 2018-06 », pas de cette page.
+Une association tient ses comptes selon le règlement ANC n° 2018-06 : le PCG s'applique, sauf les comptes propres énumérés à l'article 320-2 (art. 111-2 et 320-1). Kledg garde donc une surcouche du PCG, pas un second plan (ADR 0001 du vault, `Kledg/adr/`), et un modèle d'états à part (ADR 0002). Source des libellés et des modèles : règlement ANC 2018-06 consolidé, Recueil des normes comptables, secteur non lucratif, version du 1er janvier 2026. Toute règle ci-dessous est gardée par la forme `ASSOCIATION` ; une société garde le PCG, ses états et ses mots.
+
+### Plan de comptes
+
+- **Surcouche** : `ANC_2018_06_ACCOUNTS` (`lib/accounting/anc-2018-06-overrides.ts`) contient les 117 entrées de l'article 320-2 (21 intitulés à deux chiffres, 96 comptes), recopiées telles quelles, plus 120 « Résultat de l'exercice - excédent » et 129 « Résultat de l'exercice - déficit » (art. 131-3). Chaque entrée porte son article (`source`). Trois retouches typographiques seulement : le séparateur après le numéro est retiré, les apostrophes sont droites, 6521 commence par une majuscule.
+- **Application** : `chartAccountsFor(legalType)` rend `PCG_ACCOUNTS` lui-même pour toute autre forme. Pour une association, un compte du PCG que la liste nomme prend le libellé du règlement (29 comptes : 102 « Fonds propres sans droit de reprise », 455 « Partenaires - comptes courants », 754 « Ressources liées à la générosité du public », 756 « Cotisations », 1068 « Réserves pour projet de l'entité »...) et les autres entrées s'ajoutent sous leur plus proche parent (73 comptes, dont 4681 « Frais des bénévoles », 75411 « Dons manuels », 75412 « Abandons de frais par les bénévoles », les classes 19, 689, 789, 86 et 87) : 862 comptes pour le PCG, 935 pour une association. Les autres comptes du PCG restent tels quels.
+- **Comptes jamais facultatifs** : `isOptionalChartAccount` garde, pour une association, tout compte de la liste et ses ancêtres même quand les comptes facultatifs (classe 8 et numéros de plus de quatre chiffres) sont exclus : 75411, 4681, 86x, 87x et l'intitulé de la classe 8 sont toujours créés. La règle du PCG ne change pas pour une société.
+- **Où le plan est créé** : `seedPCG` (`prisma/seeds/pcg.ts`) et `completePcgChart` (`lib/accounting/pcg-chart.service.ts`) lisent la forme de l'entreprise et appliquent ce plan, donc chacun de leurs appelants le reçoit : création de l'entreprise, création d'un exercice, `POST /api/accounts/seed-pcg`, vérification de conformité du plan, outil MCP du plan. Relancer la création met à jour les comptes existants (upsert sur entreprise, code et exercice) : ni doublon, ni compte utilisé qui change de numéro.
+- **Cessions d'immobilisations** : en 2026, 657 est « Aides financières » pour une association ; la valeur comptable des immobilisations cédées passe par 652 (art. 320-2). `lib/fixed-assets/disposal.ts` écrit 652 pour une association (`DISPOSAL_ACCOUNTS.associationBookValue`) et 657 pour toute autre forme.
+- **Autres numéros câblés** : 455 (rémunération, refusée), 706 et 707 (même sens), `lib/liasse/value-added.ts` (754 et 756 en dur, liasse masquée pour une association).
+
+### Bilan et compte de résultat
+
+- **Un modèle par état** : `statementModelOf(legalType)` (`lib/reports/statements/statement-model.ts`) répond `anc-2018-06` pour une association, `pcg` sinon. Le règlement n'a qu'un modèle : la même disposition sert les variantes `complete` et `simplified` (77 lignes au bilan, 59 au compte de résultat, dans les deux).
+- **Dispositions par défaut** : `default-anc-2018-06-config-2026.ts` dans `lib/reports/balance-sheet/config` (art. 421-1) et `lib/reports/income-statement/config` (art. 422-1). Les lignes suivent l'ordre et les libellés du règlement ; la note de chaque ligne cite son article (« ANC 2018-06 art. 421-1 » ou « art. 422-1 »). Les lignes que le tableau ne montre pas mais dont le plan a besoin (fonds commercial, autres immobilisations, avances et acomptes) sont des subdivisions d'une rubrique, permises par l'article 410-2 : leur note le dit. Les lignes « dont » (dons en nature, parrainages) sont des sous-lignes d'une somme avec une sous-ligne « Autres », pour qu'aucun montant ne soit compté deux fois.
+- **Choix de la disposition** : `createDefaultBalanceSheetConfig` et `createDefaultIncomeStatementConfig` prennent la disposition de la forme de l'entreprise ; `default-rules.ts` reçoit le modèle ; `classifyLayout` (`lib/reports/statements/layout-upgrade.ts`) reconnaît la disposition associative : une disposition intacte est « par défaut », pas « personnalisée ».
+- **Calcul** : par préfixe de compte, comme pour une société (`lib/reports/statements/allocation.ts`) : le préfixe le plus précis gagne, un compte propre à l'association (75411, 4681, 19x...) tombe sur la ligne du modèle qui le cite, aucun solde n'est perdu ni compté deux fois. Les tests de couverture passent sur tout le plan d'une association (`anc-2018-06-balance-sheet.test.ts`, `anc-2018-06-income-statement.test.ts`).
+- **Codes de formulaire** : les lignes d'une association n'en portent pas, sauf les totaux et résultats intermédiaires qui valent une case des formulaires 2052 et 2053 (FR, GF, GG, GP, GU, GV, GW, HD, HH, HI, HJ, HK, HL, HM, HN) et la ligne du résultat au passif (DI), pour que les formules de résultat et la recherche de la ligne du résultat fonctionnent sans changement. Les écrans et les PDF n'impriment pas de code de formulaire pour une association.
+- **Colonne N-1** : l'écran et le PDF d'une association montrent l'exercice N et l'exercice N-1 (art. 421-1 et 422-1) ; à l'actif, N-1 n'a que le Net. N-1 est lu avec la même disposition que N, donc avec les mêmes identifiants de ligne ; il est vide pour le premier exercice, sans erreur. Les écrans prennent l'exercice dont l'année est la plus grande sous celui affiché (`previousFiscalYear`, les années peuvent sauter) ; les PDF prennent, sans exercice précédent donné, le dernier exercice terminé avant le début de l'exercice imprimé (`findPreviousFiscalYearId`). Code : `components/features/reports/statement-comparison.ts` (écrans), `lib/pdf/generate-*-pdf-data.service.ts` et `lib/pdf/previous-year.ts` (PDF). Les états d'une société ne changent pas.
+- **Pas encore construit** : le bloc « Contributions volontaires en nature » sous le résultat. Le moteur ne place que les classes 6 et 7, et l'article 410-2 permet d'omettre un bloc sans montant en N et N-1 ; il vient avec les contributions volontaires en nature. Écart posté sur l'epic.
+
+### Affectation du résultat
+
+`planAllocation` avec l'option `association` (`lib/accounting/result-allocation/compute.ts`) : pas de réserve légale (`legalReserveApplies` est faux pour une association), pas de dividendes (loi du 1er juillet 1901, art. 1 : refus `ASSOCIATION_NO_DIVIDENDS`). Un excédent est débité du 120, la part choisie va aux réserves pour projet de l'entité (1068, art. 331-3), le report à nouveau débiteur antérieur (119) est apuré, le reste va au 110. Un déficit va au report à nouveau débiteur (119) seul, sans imputation sur des réserves (décision du propriétaire du 2026-12-11). Le refus de l'affectation posé par l'epic des associations est levé ; l'approbation des comptes reste refusée. Détail, messages et fenêtre : [approbation-des-comptes.md](approbation-des-comptes.md).
+
+### Vocabulaire des états et de la clôture
+
+Le bilan, le compte de résultat, la simulation de clôture et la fenêtre d'affectation disent « excédent » et « déficit » (art. 131-3), par `termsOf` (voir plus haut) ; les lignes du modèle disent « Excédent ou déficit de l'exercice ». La clôture écrit encore le résultat dans 120 et 129 avec les libellés du PCG quand elle doit créer le compte (`closing-entries.ts`) : un plan d'association a déjà 120 et 129 avec les libellés du règlement, que l'écriture garde. L'écran de clôture (`association-closing-wording.ts`) choisit le mot d'après le signe du résultat. Les montants affichés ne portent pas de signe : le mot le porte.
 
 ## Dons
 
@@ -90,7 +117,9 @@ Limites : le formulaire de règle ne montre pas encore la source ; il ne l'effac
 - Association qui a un secteur lucratif imposé à l'impôt sur les sociétés : non gérée, l'IS dit « non soumise » pour toute association (BOI-IS-CHAMP-10-50-10-10).
 - Revenus patrimoniaux imposés à taux réduit (CGI art. 206, 5 ; BOI-IS-CHAMP-30-70) : non gérés.
 - Membres : « Membres » garde son sens (les utilisateurs de l'application). Kledg ne modélise pas les membres de l'association.
-- États de synthèse associatifs : les comptes de l'ANC 2018-06 existent, mais aucun état propre aux associations n'est produit (bilan, compte de résultat, annexe : ceux du PCG, epic dédiée).
+- États associatifs : le bilan et le compte de résultat suivent le règlement ANC 2018-06 ; le bloc « Contributions volontaires en nature », les écrans des fonds dédiés et le compte d'emploi des ressources ne sont pas construits (leurs comptes existent), et l'annexe reste celle du PCG.
+- Les indicateurs financiers du tableau de bord lisent encore les codes de formulaire du PCG : ils ne sont pas adaptés au modèle associatif ([indicateurs-financiers.md](indicateurs-financiers.md)).
+- Un plan d'association qui existe déjà n'est pas renommé : `completePcgChart` (vérification de conformité du plan) ajoute les comptes manquants et rattache les parents, mais laisse le libellé d'un compte déjà présent.
 - Approbation des comptes et rémunération : refusées (voir plus haut), prévues dans une epic ultérieure.
 - Association qui exerce un culte : hors périmètre.
 - Le menu dépend de la liste des sociétés chargée par la mise en page (`MAX_COMPANIES = 500` dans `lib/companies/nav-features.ts`).
@@ -102,7 +131,9 @@ Limites : le formulaire de règle ne montre pas encore la source ; il ne l'effac
 - BOI-IS-CHAMP-10-50-10-10 : non-assujettissement à l'IS des organismes sans but lucratif.
 - BOI-IS-CHAMP-30-70 et CGI art. 206, 5 : revenus patrimoniaux (hors périmètre).
 - CGI art. 231 : taxe sur les salaires.
-- Règlement ANC n° 2018-06, art. 320-2 : plan de comptes des associations, compte 75411 « Dons manuels ».
+- Règlement ANC n° 2018-06 (Recueil des normes comptables, secteur non lucratif, version du 1er janvier 2026) : art. 111-2 (renvoi au PCG), 131-3 (résultat : excédent, déficit), 320-1 et 320-2 (plan de comptes, dont 75411 « Dons manuels »), 331-3 (fonds propres, réserves pour projet de l'entité), 410-2 (structure des états, subdivisions), 421-1 (bilan), 422-1 (compte de résultat).
+- Loi du 1er juillet 1901, art. 1 : but non lucratif, pas de partage de bénéfices.
+- Règlement ANC n° 2014-03, art. 932-1 : plan de comptes du PCG, dont la surcouche s'écarte.
 
 ## Tests
 
@@ -112,3 +143,5 @@ Limites : le formulaire de règle ne montre pas encore la source ; il ne l'effac
 - `components/layout/__tests__/association-navigation.test.tsx`, `association-vocabulary.test.tsx`.
 - `lib/transactions/__tests__/donation-rules.db.test.ts` (règles de don, écriture, grand livre, immuabilité : base de données), `manage-rules-schema.test.ts` et le bloc `donation rules` de `rule-matcher-conditions.test.ts`.
 - `lib/corporate-tax/__tests__/association-not-subject.test.ts`, `lib/approval/__tests__/legal-regime.test.ts`, `lib/remuneration/__tests__/load-remuneration.test.ts`, `lib/deadlines/__tests__/engine.test.ts`.
+- `lib/accounting/__tests__/anc-2018-06-dod.test.ts` : les parties pures de l'ANC 2018-06 ensemble (libellés de 102, 455, 754 et 756 pour une association et pour une société, comptes 4681, 75411, 75412, 19x, 689x, 789x, 86x, 87x, source de chaque entrée et de chaque ligne d'état, répartition par préfixe, affectation d'un excédent sans réserve légale).
+- `lib/accounting/__tests__/anc-2018-06-overrides.test.ts` (surcouche), `anc-2018-06-chart.db.test.ts` (création et relance du plan : base de données), `lib/reports/statements/__tests__/anc-2018-06-balance-sheet.test.ts` et `anc-2018-06-income-statement.test.ts` (modèles), `lib/accounting/result-allocation/__tests__/compute.test.ts` (affectation).

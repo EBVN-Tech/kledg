@@ -10,11 +10,12 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const replace = vi.fn()
+let search = ''
 vi.mock('next/navigation', () => ({
   useParams: () => ({ companyId: 'c1' }),
   useRouter: () => ({ push: vi.fn(), replace, refresh: vi.fn() }),
   usePathname: () => '/c1/impot-societes',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(search),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 
@@ -99,6 +100,7 @@ function renderAs(role: 'accountant' | 'viewer') {
 
 beforeEach(() => {
   view = VIEW
+  search = ''
   fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === 'POST') return respond(201, { status: 'created', message: 'Écriture préparée en brouillon (BR-9, 37 500,00 €).', lines: [] })
     if (init?.method === 'PUT') return respond(200, { fiscalYearId: 'fy26', saved: ['capitalPaidUp'] })
@@ -168,6 +170,59 @@ describe('corporate tax page', () => {
     renderAs('accountant')
     expect(await screen.findByText('Pas d’impôt sur les sociétés à calculer')).toBeInTheDocument()
     expect(screen.getByText(/relève de l’impôt sur le revenu/)).toBeInTheDocument()
+  })
+
+  const ASSOCIATION_VIEW = { ...VIEW, status: 'not-subject', notSubjectReason: 'association', computation: null, regime: null, fiscalYear: null, fiscalYears: [] }
+
+  it('says an association is not subject to the impôt sur les sociétés, with the source and the limit', async () => {
+    view = ASSOCIATION_VIEW
+    renderAs('accountant')
+    expect(await screen.findByText('Association non soumise à l’impôt sur les sociétés')).toBeInTheDocument()
+    expect(screen.getByText(/BOI-IS-CHAMP-10-50-10-10/)).toBeInTheDocument()
+    expect(screen.getByText(/activité lucrative/)).toBeInTheDocument()
+    expect(screen.queryByText(/relève de l’impôt sur le revenu/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Pas d’impôt sur les sociétés à calculer')).not.toBeInTheDocument()
+  })
+
+  it('words the page description for an association, without the "Kledg prépare" sentence', async () => {
+    view = ASSOCIATION_VIEW
+    renderAs('accountant')
+    await screen.findByText('Association non soumise à l’impôt sur les sociétés')
+    expect(screen.getByText('Une association n’est pas soumise à l’impôt sur les sociétés : il n’y a rien à calculer ici.')).toBeInTheDocument()
+    expect(screen.queryByText(/Kledg prépare le résultat fiscal/)).not.toBeInTheDocument()
+  })
+
+  it('offers no regime link, no button and no export for an association', async () => {
+    view = ASSOCIATION_VIEW
+    renderAs('accountant')
+    await screen.findByText('Association non soumise à l’impôt sur les sociétés')
+    expect(screen.queryByRole('link', { name: 'Voir les régimes fiscaux' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /PDF|CSV/ })).not.toBeInTheDocument()
+  })
+
+  it('never says "Aucun exercice" for an association without fiscal year', async () => {
+    view = { ...ASSOCIATION_VIEW, today: '2027-02-10' }
+    renderAs('accountant')
+    expect(await screen.findByText('Association non soumise à l’impôt sur les sociétés')).toBeInTheDocument()
+    expect(screen.queryByText('Aucun exercice')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Créez le premier exercice/)).not.toBeInTheDocument()
+  })
+
+  it('shows the association block, not the skeleton, when the URL asks for an exercice and the view has none', async () => {
+    search = 'exercice=fy26'
+    view = ASSOCIATION_VIEW
+    renderAs('accountant')
+    expect(await screen.findByText('Association non soumise à l’impôt sur les sociétés')).toBeInTheDocument()
+  })
+
+  it('keeps the income tax text and the regime link for a company at IR with the income-tax reason', async () => {
+    view = { ...VIEW, status: 'not-subject', notSubjectReason: 'income-tax', computation: null, regime: null }
+    renderAs('accountant')
+    expect(await screen.findByText('Pas d’impôt sur les sociétés à calculer')).toBeInTheDocument()
+    expect(screen.getByText(/relève de l’impôt sur le revenu/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Voir les régimes fiscaux' })).toBeInTheDocument()
+    expect(screen.getByText(/Kledg prépare le résultat fiscal/)).toBeInTheDocument()
   })
 
   it('shows the error of the API with a retry', async () => {

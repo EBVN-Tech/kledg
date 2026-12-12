@@ -68,6 +68,15 @@ describe('computeDisposal', () => {
   })
 })
 
+describe('computeDisposal, association not subject to corporate tax', () => {
+  it('computes the accounting gain and splits nothing for tax, without the unknown-regime message', () => {
+    const r = computeDisposal({ grossCents: 120_000, depreciationCents: 40_000, priceCents: 90_000, acquisitionDate: '2024-01-10', disposalDate: '2026-06-30', depreciable: true, taxation: 'not-subject' })
+    expect(r).toMatchObject({ netBookValueCents: 80_000, gainCents: 10_000, shortTermCents: null, longTermCents: null })
+    expect(r.explanation).toContain('BOI-IS-CHAMP-10-50-10-10')
+    expect(r.explanation).not.toContain("n'est pas renseigné")
+  })
+})
+
 describe('disposalEntryLines', () => {
   const accounts = { asset: { code: '2182', label: 'Matériel de transport' }, depreciation: { code: '28182', label: 'Amortissements du matériel de transport' } }
 

@@ -27,6 +27,14 @@ describe('profitTaxationOf (CGI art. 8 and 206)', () => {
     for (const form of ['EI', 'SNC']) expect(profitTaxationOf({ legalType: form, regime: null, shareholders: physical }).taxation).toBe('IR')
   })
 
+  it('says an association is not subject to corporate tax, whatever the recorded regime (BOI-IS-CHAMP-10-50-10-10)', () => {
+    for (const regime of [null, 'normal', 'simplified', 'income_tax', 'micro']) {
+      const t = profitTaxationOf({ legalType: 'ASSOCIATION', regime, shareholders: [] })
+      expect(t).toMatchObject({ taxation: 'not-subject', micro: false, basis: 'legal-form' })
+      expect(t.explanation).toContain('BOI-IS-CHAMP-10-50-10-10')
+    }
+  })
+
   it('is unknown without legal form nor regime', () => {
     expect(profitTaxationOf({ legalType: null, regime: null, shareholders: [] }).taxation).toBe('unknown')
   })

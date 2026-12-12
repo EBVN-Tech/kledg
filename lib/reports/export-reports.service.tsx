@@ -83,14 +83,18 @@ async function renderPdf(document: Parameters<typeof renderToStream>[0]): Promis
   return Buffer.concat(chunks)
 }
 
-/** The balance sheet as a PDF. */
+/**
+ * The balance sheet as a PDF. An association's has the N-1 column (règlement
+ * ANC 2018-06, art. 421-1): the previous fiscal year given, else the one
+ * before this one; a company's has none.
+ */
 export async function exportBalanceSheetPdf(
   companyId: string,
-  query: { fiscalYearId: string; variant: ReportVariant },
+  query: { fiscalYearId: string; previousFiscalYearId?: string; variant: ReportVariant },
   now = new Date(),
 ): Promise<GeneratedFile> {
-  await assertFiscalYearsOwned(companyId, query.fiscalYearId)
-  const data = await generateBalanceSheetPDFData(companyId, query.fiscalYearId, query.variant)
+  await assertFiscalYearsOwned(companyId, query.fiscalYearId, query.previousFiscalYearId)
+  const data = await generateBalanceSheetPDFData(companyId, query.fiscalYearId, query.variant, query.previousFiscalYearId)
   return {
     content: await renderPdf(<BalanceSheetPDF {...data} />),
     fileName: `Bilan_${fileNamePart(data.company.name)}_${data.fiscalYear.year}_${toIsoDateUtc(now)}.pdf`,
@@ -98,14 +102,14 @@ export async function exportBalanceSheetPdf(
   }
 }
 
-/** The income statement as a PDF. */
+/** The income statement as a PDF, with the N-1 column for an association (art. 422-1), as the balance sheet. */
 export async function exportIncomeStatementPdf(
   companyId: string,
-  query: { fiscalYearId: string; variant: ReportVariant },
+  query: { fiscalYearId: string; previousFiscalYearId?: string; variant: ReportVariant },
   now = new Date(),
 ): Promise<GeneratedFile> {
-  await assertFiscalYearsOwned(companyId, query.fiscalYearId)
-  const data = await generateIncomeStatementPDFData(companyId, query.fiscalYearId, query.variant)
+  await assertFiscalYearsOwned(companyId, query.fiscalYearId, query.previousFiscalYearId)
+  const data = await generateIncomeStatementPDFData(companyId, query.fiscalYearId, query.variant, query.previousFiscalYearId)
   return {
     content: await renderPdf(<IncomeStatementPDF {...data} />),
     fileName: `Compte_de_resultat_${fileNamePart(data.company.name)}_${data.fiscalYear.year}_${toIsoDateUtc(now)}.pdf`,

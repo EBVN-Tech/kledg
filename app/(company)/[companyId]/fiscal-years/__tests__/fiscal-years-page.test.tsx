@@ -156,8 +156,24 @@ describe('fiscal years page: closing', () => {
 })
 
 describe('fiscal years page: result allocation of an association', () => {
-  it('keeps the allocation action and opens the dialog with the refusal', async () => {
+  it('keeps the allocation action and opens the dialog of an association with its excédent', async () => {
     company = { name: 'Les Amis du Quai', legalType: 'ASSOCIATION', closingDay: 31, closingMonth: 12, foundationDate: '2020-05-01T00:00:00.000Z', fiscalYears: [fy2025] }
+    replies['GET /api/companies/c1/fiscal-years/fy-2025/result-allocation?otherReserves=0'] = {
+      body: {
+        plan: {
+          result: 1500,
+          legalReserveRequired: false,
+          legalReserve: 0,
+          distributable: 0,
+          dividends: 0,
+          otherReserves: 0,
+          priorLossesCleared: 0,
+          retainedEarnings: 1500,
+          lines: [],
+          errors: [],
+        },
+      },
+    }
     const user = userEvent.setup()
     render(<FiscalYearsPage />)
 
@@ -165,7 +181,8 @@ describe('fiscal years page: result allocation of an association', () => {
     await user.click(action)
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('alert')).toHaveTextContent("L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg.")
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/result-allocation'))).toBe(false)
+    expect(await within(dialog).findByText('Excédent à affecter (120)')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText("Réserves pour projet de l'entité (1068)")).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('Dividendes')).not.toBeInTheDocument()
   })
 })

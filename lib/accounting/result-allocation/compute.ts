@@ -78,7 +78,10 @@ export function allocatesAsAssociation(legalType: string | null | undefined): bo
   return legalType === 'ASSOCIATION'
 }
 
-export const ASSOCIATION_NO_DIVIDENDS = 'Une association ne distribue pas de résultat : pas de dividendes (loi du 1er juillet 1901, art. 1).'
+const NOTHING_TO_ALLOCATE = "Aucun résultat à affecter\u00a0: les comptes 120 et 129 sont soldés (le résultat a peut-être déjà été affecté)."
+
+export const ASSOCIATION_NO_DIVIDENDS =
+  'Une association ne distribue pas de résultat\u00a0: pas de dividendes (loi du 1er juillet 1901, art. 1).'
 
 /** Legal reserve to set aside: 5 % of the profit less prior losses, up to 10 % of the capital. */
 export function legalReserveFor(balances: AllocationBalances): number {
@@ -115,7 +118,7 @@ export function planAllocation(
     return plan
   }
   if (balances.resultCents === 0) {
-    errors.push("Aucun résultat à affecter : les comptes 120 et 129 sont soldés (le résultat a peut-être déjà été affecté).")
+    errors.push(NOTHING_TO_ALLOCATE)
     return plan
   }
 
@@ -208,7 +211,7 @@ function planAssociationAllocation(balances: AllocationBalances, choice: Allocat
     return plan
   }
   if (balances.resultCents === 0) {
-    errors.push("Aucun résultat à affecter : les comptes 120 et 129 sont soldés (le résultat a peut-être déjà été affecté).")
+    errors.push(NOTHING_TO_ALLOCATE)
     return plan
   }
   if (choice.dividendsCents > 0) errors.push(ASSOCIATION_NO_DIVIDENDS)
@@ -216,7 +219,7 @@ function planAssociationAllocation(balances: AllocationBalances, choice: Allocat
   if (balances.resultCents < 0) {
     const deficit = -balances.resultCents
     if (choice.otherReservesCents > 0) {
-      errors.push('Un déficit ne peut pas être mis en réserve : il est reporté à nouveau (compte 119).')
+      errors.push('Un déficit ne peut pas être mis en réserve\u00a0: il est reporté à nouveau (compte 119).')
     }
     plan.retainedEarningsCents = balances.resultCents
     if (errors.length > 0) return plan

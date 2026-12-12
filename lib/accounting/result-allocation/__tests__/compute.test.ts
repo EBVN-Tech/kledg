@@ -121,7 +121,7 @@ describe('planAllocation', () => {
 describe('planAllocation for an association', () => {
   const association = { legalReserveRequired: false, association: true }
   const none = { dividendsCents: 0, otherReservesCents: 0 }
-  const NO_DIVIDENDS = 'Une association ne distribue pas de résultat : pas de dividendes (loi du 1er juillet 1901, art. 1).'
+  const NO_DIVIDENDS = 'Une association ne distribue pas de résultat\u00a0: pas de dividendes (loi du 1er juillet 1901, art. 1).'
 
   it('puts the reserves for the entity project to 1068, clears the prior deficit (119), the rest to 110', () => {
     const plan = planAllocation(
@@ -194,7 +194,7 @@ describe('planAllocation for an association', () => {
 
   it('refuses reserves on a déficit', () => {
     const plan = planAllocation({ ...base, resultCents: -500_000 }, { dividendsCents: 0, otherReservesCents: 1 }, association)
-    expect(plan.errors).toEqual(['Un déficit ne peut pas être mis en réserve : il est reporté à nouveau (compte 119).'])
+    expect(plan.errors).toEqual(['Un déficit ne peut pas être mis en réserve\u00a0: il est reporté à nouveau (compte 119).'])
     expect(plan.lines).toEqual([])
   })
 

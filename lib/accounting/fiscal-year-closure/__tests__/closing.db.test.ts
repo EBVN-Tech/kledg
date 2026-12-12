@@ -920,7 +920,7 @@ describe.skipIf(!available)('result allocation (affectation du résultat)', () =
       (e: unknown) => e
     )
     expect(handleError(error).statusCode).toBe(400)
-    expect(handleError(error).message).toBe('Une association ne distribue pas de résultat : pas de dividendes (loi du 1er juillet 1901, art. 1).')
+    expect(handleError(error).message).toBe('Une association ne distribue pas de résultat\u00a0: pas de dividendes (loi du 1er juillet 1901, art. 1).')
     expect(await prisma.accountingEntry.count({ where: { fiscalYearId: next, reference: 'AFF-2025' } })).toBe(0)
   })
 

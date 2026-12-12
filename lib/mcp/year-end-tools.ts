@@ -168,7 +168,7 @@ export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard)
       run(async () => {
         await guard.require(args.companyId, { reports: ['read'] })
         const report = await getCapitalComposition(args.companyId, { fiscalYearId: args.fiscalYearId })
-        return json({
+        const answer = {
           company: report.company,
           shareKind: report.shareKind,
           shareCapital: euros(report.capital.shareCapitalCents),
@@ -195,7 +195,10 @@ export function registerYearEndReadTools(server: McpServer, guard: CompanyGuard)
             nominalAmount: euros(report.totals.nominalAmountCents),
           },
           checks: report.checks,
-        })
+          // An association has no capital composition: say why (same text as the page).
+          ...(report.unsupportedReason ? { unsupportedReason: report.unsupportedReason } : {}),
+        }
+        return report.unsupportedReason ? { ...json(answer), structuredContent: answer } : json(answer)
       }),
   )
 }

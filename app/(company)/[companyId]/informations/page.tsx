@@ -106,6 +106,9 @@ export default function CompanyInformationsPage() {
     reset,
   } = methods
 
+  // An association has no share capital: its card is not rendered and its fields are not sent.
+  const isAssociation = watch('legalType') === 'ASSOCIATION'
+
   // Share capital = number of shares x nominal value, computed in cents
   const totalShares = watch('totalShares')
   const shareNominalValue = watch('shareNominalValue')
@@ -260,7 +263,8 @@ export default function CompanyInformationsPage() {
       ? data.totalShares * data.shareNominalValue
       : undefined
 
-    const { rna, ...rest } = data
+    const { rna, totalShares: sharesInput, shareNominalValue: nominalInput, ...rest } = data
+    const capitalFields = isAssociation ? {} : { totalShares: sharesInput, shareNominalValue: nominalInput, shareCapital: calculatedShareCapital }
     const rnaValue = rnaRequestValue({ legalType: data.legalType, rna, saved })
 
     setLoading(true)
@@ -272,8 +276,8 @@ export default function CompanyInformationsPage() {
         },
         body: JSON.stringify({
           ...rest,
+          ...capitalFields,
           ...(rnaValue === undefined ? {} : { rna: rnaValue }),
-          shareCapital: calculatedShareCapital,
         }),
       })
 
@@ -778,63 +782,65 @@ export default function CompanyInformationsPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Capital social</CardTitle>
-            <CardDescription>
-              Informations sur le capital social de la société
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="totalShares">Nombre total de parts</Label>
-                <Input
-                  id="totalShares"
-                  type="number"
-                  {...register('totalShares', { setValueAs: optionalNumberInput })}
-                  placeholder="1000"
-                  min="1"
-                />
-                {errors.totalShares && (
-                  <p className="text-sm text-destructive">{errors.totalShares.message}</p>
-                )}
-              </div>
+        {!isAssociation && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Capital social</CardTitle>
+              <CardDescription>
+                Informations sur le capital social de la société
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="totalShares">Nombre total de parts</Label>
+                  <Input
+                    id="totalShares"
+                    type="number"
+                    {...register('totalShares', { setValueAs: optionalNumberInput })}
+                    placeholder="1000"
+                    min="1"
+                  />
+                  {errors.totalShares && (
+                    <p className="text-sm text-destructive">{errors.totalShares.message}</p>
+                  )}
+                </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="shareNominalValue">Valeur nominale d'une part (€)</Label>
-                <Input
-                  id="shareNominalValue"
-                  type="number"
-                  step="0.01"
-                  {...register('shareNominalValue', { setValueAs: optionalNumberInput })}
-                  placeholder="10.00"
-                  min="0.01"
-                />
-                {errors.shareNominalValue && (
-                  <p className="text-sm text-destructive">{errors.shareNominalValue.message}</p>
-                )}
-              </div>
+                <div className="space-y-2">
+                  <Label htmlFor="shareNominalValue">Valeur nominale d'une part (€)</Label>
+                  <Input
+                    id="shareNominalValue"
+                    type="number"
+                    step="0.01"
+                    {...register('shareNominalValue', { setValueAs: optionalNumberInput })}
+                    placeholder="10.00"
+                    min="0.01"
+                  />
+                  {errors.shareNominalValue && (
+                    <p className="text-sm text-destructive">{errors.shareNominalValue.message}</p>
+                  )}
+                </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="shareCapital">Capital social total (€)</Label>
-                <Input
-                  id="shareCapital"
-                  type="text"
-                  value={shareCapitalCents !== null ? formatAmount(shareCapitalCents / 100) : ''}
-                  readOnly
-                  className="bg-muted cursor-not-allowed num"
-                  placeholder="Calculé automatiquement"
-                />
-                <p className="text-xs text-muted-foreground">
-                  {shareCapitalCents !== null
-                    ? `Calculé automatiquement\u00a0: ${plural(totalShares!, 'part')} × ${formatAmount(shareNominalValue)} = ${formatAmount(shareCapitalCents / 100)}`
-                    : 'Saisissez le nombre de parts et la valeur nominale pour calculer le capital social.'}
-                </p>
+                <div className="space-y-2">
+                  <Label htmlFor="shareCapital">Capital social total (€)</Label>
+                  <Input
+                    id="shareCapital"
+                    type="text"
+                    value={shareCapitalCents !== null ? formatAmount(shareCapitalCents / 100) : ''}
+                    readOnly
+                    className="bg-muted cursor-not-allowed num"
+                    placeholder="Calculé automatiquement"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {shareCapitalCents !== null
+                      ? `Calculé automatiquement\u00a0: ${plural(totalShares!, 'part')} × ${formatAmount(shareNominalValue)} = ${formatAmount(shareCapitalCents / 100)}`
+                      : 'Saisissez le nombre de parts et la valeur nominale pour calculer le capital social.'}
+                  </p>
+                </div>
               </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardHeader>

@@ -21,6 +21,7 @@
 
 import { z } from 'zod'
 import { LEGAL_TYPES } from './legal-forms'
+import { termsOf } from './vocabulary'
 import { RNA_FORMAT_MESSAGE, RNA_ONLY_ASSOCIATION_MESSAGE, RNA_PATTERN, normalizeRna } from './rna'
 import { addIsoDays, formatIsoDateFr, lastDayOfMonth, periodEnd } from '@/lib/utils/date'
 
@@ -63,6 +64,13 @@ export function periodMonths(startIso: string, endIso: string): number {
   return months
 }
 
+/** "la société", "l'association": the entity word with its definite article (elision before a vowel). */
+function withArticle(entity: string): string {
+  return /^[aeiou]/i.test(entity) ? `l'${entity}` : `la ${entity}`
+}
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
 export interface FiscalYearCheck {
   /** Blocking problems (the server refuses them too). */
   errors: string[]
@@ -82,10 +90,13 @@ export function checkFirstFiscalYear(input: {
   isFirst: boolean
   subjectToCorporateTax: boolean
   foundationDate?: string | null
+  /** The legal form: an association reads "l'association" where a company reads "la société". */
+  legalType?: string | null
 }): FiscalYearCheck {
   const errors: string[] = []
   const warnings: string[] = []
   const { startDate, endDate } = input
+  const theEntity = withArticle(termsOf(input.legalType).entity)
   if (!isRealIsoDate(startDate) || !isRealIsoDate(endDate)) {
     return { errors: ["Indiquez les dates de début et de fin de l'exercice."], warnings, months: 0 }
   }
@@ -105,11 +116,11 @@ export function checkFirstFiscalYear(input: {
     }
     if (months < 12 && errors.length === 0) {
       warnings.push(
-        `Premier exercice court (${months} mois) : c'est possible, il n'existe pas de durée minimale. La société établira ses premiers comptes annuels plus tôt.`,
+        `Premier exercice court (${months} mois) : c'est possible, il n'existe pas de durée minimale. ${capitalized(theEntity)} établira ses premiers comptes annuels plus tôt.`,
       )
     }
     if (input.foundationDate && isRealIsoDate(input.foundationDate) && startDate < input.foundationDate) {
-      errors.push("Le premier exercice ne peut pas commencer avant la date de création de la société.")
+      errors.push(`Le premier exercice ne peut pas commencer avant la date de création de ${theEntity}.`)
     }
   } else if (endDate !== periodEnd(startDate, 12)) {
     warnings.push(
@@ -217,6 +228,7 @@ export const CreateCompanySchema = z
       isFirst: value.firstFiscalYear.isFirst,
       subjectToCorporateTax: value.corporateTaxRegime !== null,
       foundationDate: value.foundationDate,
+      legalType: value.legalType,
     })
     for (const message of check.errors) ctx.addIssue({ code: 'custom', path: ['firstFiscalYear', 'endDate'], message })
     if (value.shareholders.length > 0) {

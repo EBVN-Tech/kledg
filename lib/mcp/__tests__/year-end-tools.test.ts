@@ -123,4 +123,33 @@ describe('get_capital_composition', () => {
     ])
     expect(data.totals).toEqual({ holders: 2, naturalPersons: { holders: 2, shares: 500 }, legalPersons: { holders: 0, shares: 0 }, shares: 500, percent: 100, nominalAmount: 5_000 })
   })
+
+  it('returns the refusal reason of an association in the text and the structured content', async () => {
+    const reason = "Une association n'a pas de capital social\u00a0: la composition du capital ne la concerne pas."
+    const composition = buildCapitalComposition({ legalType: 'ASSOCIATION', shareCapitalCents: null, totalShares: null, nominalCents: null }, [])
+    vi.mocked(getCapitalComposition).mockResolvedValue({
+      ...composition,
+      company: { name: 'EBVN', siren: '732829320', legalType: 'ASSOCIATION' },
+      unsupportedReason: reason,
+      fiscalYear: null,
+      bookedCapitalCents: null,
+    })
+    const result = await tool('get_capital_composition')({ companyId: 'c1' })
+    expect(parse(result)).toMatchObject({ unsupportedReason: reason, shareholders: [] })
+    expect(result.structuredContent).toMatchObject({ unsupportedReason: reason })
+  })
+
+  it('leaves the answer of a company without an unsupportedReason', async () => {
+    const composition = buildCapitalComposition({ legalType: 'SARL', shareCapitalCents: 500_000, totalShares: 500, nominalCents: 1_000 }, [])
+    vi.mocked(getCapitalComposition).mockResolvedValue({
+      ...composition,
+      company: { name: 'Atelier', siren: '123456789', legalType: 'SARL' },
+      unsupportedReason: null,
+      fiscalYear: null,
+      bookedCapitalCents: null,
+    })
+    const result = await tool('get_capital_composition')({ companyId: 'c1' })
+    expect(parse(result)).not.toHaveProperty('unsupportedReason')
+    expect(parse(result)).toMatchObject({ shareCapital: 5_000 })
+  })
 })

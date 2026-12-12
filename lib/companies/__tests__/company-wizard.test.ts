@@ -84,6 +84,33 @@ describe('checkFirstFiscalYear', () => {
     ).toMatch(/avant la date de création/)
   })
 
+  it('words the short first exercice warning with "l\'association" for an association', () => {
+    const short = checkFirstFiscalYear({ ...first, legalType: 'ASSOCIATION', startDate: '2026-03-14', endDate: '2026-09-13' })
+    expect(short.warnings).toEqual([
+      "Premier exercice court (6 mois)\u00a0: c'est possible, il n'existe pas de durée minimale. L'association établira ses premiers comptes annuels plus tôt.",
+    ])
+  })
+
+  it('words the start before creation date error with "l\'association" for an association', () => {
+    const early = checkFirstFiscalYear({
+      ...first,
+      legalType: 'ASSOCIATION',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      foundationDate: '2026-03-14',
+    })
+    expect(early.errors).toEqual(["Le premier exercice ne peut pas commencer avant la date de création de l'association."])
+  })
+
+  it('keeps the company wording for a company, with or without a legal type', () => {
+    const dates = { startDate: '2026-03-14', endDate: '2026-09-13' }
+    const expected = "Premier exercice court (6 mois)\u00a0: c'est possible, il n'existe pas de durée minimale. La société établira ses premiers comptes annuels plus tôt."
+    expect(checkFirstFiscalYear({ ...first, ...dates }).warnings).toEqual([expected])
+    expect(checkFirstFiscalYear({ ...first, ...dates, legalType: 'SAS' }).warnings).toEqual([expected])
+    const early = checkFirstFiscalYear({ ...first, legalType: 'SARL', startDate: '2026-01-01', endDate: '2026-12-31', foundationDate: '2026-03-14' })
+    expect(early.errors).toEqual(['Le premier exercice ne peut pas commencer avant la date de création de la société.'])
+  })
+
   it('expects 12 months for the exercice of an existing company (Code de commerce art. L123-12)', () => {
     const existing = { isFirst: false, subjectToCorporateTax: true }
     expect(checkFirstFiscalYear({ ...existing, startDate: '2026-01-01', endDate: '2026-12-31' }).warnings).toEqual([])
@@ -192,6 +219,14 @@ describe('CreateCompanySchema for an association', () => {
     expect(parsed.vatRegime).toBeNull()
     expect(CreateCompanySchema.parse({ ...association, rna: '' }).rna).toBeUndefined()
     expect(CreateCompanySchema.parse({ ...association, rna: null }).rna).toBeUndefined()
+  })
+
+  it('words a start before the creation date with "l\'association"', () => {
+    const result = CreateCompanySchema.safeParse({ ...association, foundationDate: '2026-06-01' })
+    expect(result.success).toBe(false)
+    expect(result.error?.issues.map((i) => i.message)).toContain(
+      "Le premier exercice ne peut pas commencer avant la date de création de l'association.",
+    )
   })
 
   it('normalizes a valid RNA', () => {

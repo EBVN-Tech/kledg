@@ -56,6 +56,8 @@ Chaque refus est décidé dans `lib/` et transmis en texte aux pages et aux rout
 | Rémunération et dividendes | `loadRemuneration`, `lib/remuneration/load-remuneration.service.ts` (`unsupported-form`) | « La rémunération et les dividendes ne sont pas gérés pour les associations dans Kledg. » |
 | Capital | `capitalUnsupportedReason`, `lib/reports/capital-composition/compute.ts` | « Une association n'a pas de capital social : la composition du capital ne la concerne pas. » |
 
+La page Informations ne rend pas la carte « Capital social » pour une association et n'envoie ni `totalShares`, `shareNominalValue` ni `shareCapital` à l'enregistrement. L'outil MCP `get_capital_composition` renvoie le motif du tableau dans `unsupportedReason` (texte et contenu structuré).
+
 Détail de l'approbation et de l'affectation : [approbation-des-comptes.md](approbation-des-comptes.md) ; de la rémunération : [remuneration-dividendes.md](remuneration-dividendes.md).
 
 ## Échéances
@@ -64,7 +66,7 @@ Le moteur d'échéances (`lib/deadlines/engine.ts`) ne crée pour une associatio
 
 ## Vocabulaire
 
-`termsOf(legalType)` (`lib/companies/vocabulary.ts`, module pur) donne `entity`, `entityLabel`, `profit` et `loss` : « association », « Association », « Excédent », « Déficit » pour une association, « société », « Société », « Bénéfice », « Perte » pour toute autre forme, forme absente comprise. Il est appliqué écran par écran, jamais en remplacement global : l'assistant, le libellé du groupe `societe` du menu et de son éditeur (l'identifiant du groupe ne change pas, donc les préférences enregistrées s'appliquent), le badge du résultat et l'état vide du tableau de bord ([tableau-de-bord.md](tableau-de-bord.md)).
+`termsOf(legalType)` (`lib/companies/vocabulary.ts`, module pur) donne `entity`, `entityLabel`, `profit` et `loss` : « association », « Association », « Excédent », « Déficit » pour une association, « société », « Société », « Bénéfice », « Perte » pour toute autre forme, forme absente comprise. Il est appliqué écran par écran, jamais en remplacement global : l'assistant, le libellé du groupe `societe` du menu et de son éditeur (l'identifiant du groupe ne change pas, donc les préférences enregistrées s'appliquent), les deux messages du premier exercice (`checkFirstFiscalYear` reçoit `legalType` : « l'association » à la place de « la société »), le badge du résultat et l'état vide du tableau de bord ([tableau-de-bord.md](tableau-de-bord.md)).
 
 ## Plan de comptes
 
@@ -78,9 +80,7 @@ Une association reçoit le plan comptable général complété et renommé par l
 - États de synthèse associatifs : les comptes de l'ANC 2018-06 existent, mais aucun état propre aux associations n'est produit (bilan, compte de résultat, annexe : ceux du PCG, epic dédiée).
 - Approbation des comptes, affectation du résultat par l'assemblée générale et rémunération : refusées (voir plus haut), prévues dans une epic ultérieure.
 - Association qui exerce un culte : hors périmètre.
-- La page Informations affiche encore les champs de capital pour une association, et deux messages de `checkFirstFiscalYear` disent « société » pour une association.
 - Le menu dépend de la liste des sociétés chargée par la mise en page (`MAX_COMPANIES = 500` dans `lib/companies/nav-features.ts`).
-- L'outil MCP `get_capital_composition` ne renvoie pas le motif de refus d'une association.
 
 ## Sources
 

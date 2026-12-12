@@ -258,6 +258,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
     isFirst: fiscalYear.isFirst,
     subjectToCorporateTax: !isAssociation && values.corporateTaxRegime !== null,
     foundationDate: values.foundationDate,
+    legalType,
   })
   const capitalCents = shareCapitalCents(values.totalShares, values.shareNominalValueCents)
   const heldShares = (values.shareholders ?? []).reduce((sum, s) => sum + (Number(s.numberOfShares) || 0), 0)

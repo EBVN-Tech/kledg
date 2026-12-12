@@ -56,6 +56,7 @@ describe('Transaction Rules Engine', () => {
     defaultVatAccountCode: null,
     autoCreate: true,
     requireApproval: false,
+    donationSource: null,
     enabled: true,
     usageCount: 0,
     lastUsedAt: null,

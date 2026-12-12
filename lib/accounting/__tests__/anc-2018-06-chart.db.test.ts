@@ -131,6 +131,33 @@ describe.skipIf(!available)('chart of an association (PostgreSQL)', () => {
     expect(chart.find((a) => a.code === '4681')?.parentId).toBe(chart.find((a) => a.code === '468')?.id)
   })
 
+  it('gives 120, 129 and 1068 of an association their ANC labels when they carry the PCG label, and keeps a label the user changed', async () => {
+    const { id, fiscalYearId } = await newCompany('ASSOCIATION')
+    const setLabel = (code: string, label: string) =>
+      prisma.account.update({ where: { companyId_code_fiscalYearId: { companyId: id, code, fiscalYearId } }, data: { label } })
+    // A chart made before the ANC labels existed: 120 and 1068 as in the PCG, 129 renamed by the user
+    await setLabel('120', "Résultat de l'exercice - bénéfice")
+    await setLabel('129', 'Perte de la saison')
+    await setLabel('1068', 'Autres réserves')
+    const result = await chartService.completePcgChart(id, { fiscalYearId })
+    const byCode = labels(await chartOf(id, fiscalYearId))
+    expect(byCode.get('120')).toBe("Résultat de l'exercice - excédent")
+    expect(byCode.get('129')).toBe('Perte de la saison')
+    expect(byCode.get('1068')).toBe("Réserves pour projet de l'entité")
+    expect(result).toMatchObject({ addedCount: 0, relabeledCount: 2, message: '2 libellés alignés sur le règlement ANC 2018-06' })
+    expect(await chartService.completePcgChart(id, { fiscalYearId })).toMatchObject({ relabeledCount: 0 })
+  })
+
+  it('leaves the labels of 120, 129 and 1068 of a company as they are', async () => {
+    const { id, fiscalYearId } = await newCompany('SAS')
+    const result = await chartService.completePcgChart(id, { fiscalYearId })
+    const byCode = labels(await chartOf(id, fiscalYearId))
+    expect(byCode.get('120')).toBe("Résultat de l'exercice - bénéfice")
+    expect(byCode.get('129')).toBe("Résultat de l'exercice - perte")
+    expect(byCode.get('1068')).toBe('Autres réserves')
+    expect(result).toMatchObject({ relabeledCount: 0 })
+  })
+
   it('completes a company chart without the accounts of the overlay', async () => {
     const { id, fiscalYearId } = await newCompany('SAS')
     await prisma.account.deleteMany({ where: { companyId: id, fiscalYearId, code: '401' } })

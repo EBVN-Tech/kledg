@@ -10,7 +10,7 @@
 
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
-import { NotFoundError } from '@/lib/accounting/errors'
+import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { parseCalendarDay } from './ledger/query'
 import { parseIncludeDrafts } from './draft-preview'
 
@@ -107,4 +107,20 @@ export async function assertFiscalYearsOwned(companyId: string, ...fiscalYearIds
   if (ids.length === 0) return
   const count = await prisma.fiscalYear.count({ where: { id: { in: ids }, companyId } })
   if (count !== ids.length) throw new NotFoundError(FISCAL_YEAR_NOT_FOUND)
+}
+
+/**
+ * Throws a 400 unless the previous fiscal year ended before the current one
+ * started: the N-1 column of a statement is the year before (règlement ANC
+ * 2018-06, art. 421-1). Both years must already be known to belong to the company.
+ */
+export async function assertPreviousFiscalYear(currentFiscalYearId: string, previousFiscalYearId: string | undefined): Promise<void> {
+  if (!previousFiscalYearId) return
+  const [current, previous] = await Promise.all([
+    prisma.fiscalYear.findUnique({ where: { id: currentFiscalYearId }, select: { startDate: true } }),
+    prisma.fiscalYear.findUnique({ where: { id: previousFiscalYearId }, select: { endDate: true } }),
+  ])
+  if (current && previous && previous.endDate >= current.startDate) {
+    throw new ValidationError("L'exercice précédent doit se terminer avant le début de l'exercice affiché.")
+  }
 }

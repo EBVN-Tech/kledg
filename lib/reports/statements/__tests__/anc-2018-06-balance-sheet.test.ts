@@ -218,6 +218,18 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
     expect(place('12')).toBe("Excédent ou déficit de l'exercice")
   })
 
+  it('puts 10232 on the complementary funds and 1021, 1022, 10231 on the statutory ones (art. 320-2)', () => {
+    const parentLabel = (code: string) => {
+      const { allocations } = allocateAccounts(rules, [account(code, 0, 100)], 'balance-sheet', { variant, asOf: '2026-01-01' })
+      const line = rules.find((r) => r.id === allocations[0].lineId)!
+      return `${rules.find((r) => r.id === line.parentId)!.lineLabel} / ${line.lineLabel}`
+    }
+    expect(parentLabel('10232')).toBe('Fonds propres sans droit de reprise / Fonds propres complémentaires')
+    for (const code of ['1021', '1022', '10231']) {
+      expect(parentLabel(code), code).toBe('Fonds propres sans droit de reprise / Fonds propres statutaires')
+    }
+  })
+
   it('deducts the depreciation of donated assets from their line', () => {
     const place = (code: string) =>
       allocateAccounts(rules, [account(code, 0, 100)], 'balance-sheet', { variant, asOf: '2026-01-01' }).allocations[0]
@@ -284,6 +296,13 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
 
   it('is classified default, not customized, when untouched', () => {
     expect(classifyLayout('balance-sheet', variant, rules)).toBe('default')
+  })
+
+  it('upgrades a stored ANC layout from before 10232 moved to the complementary funds', () => {
+    const before = rules.map((r) =>
+      r.accountCodes.includes('10232') ? { ...r, accountCodes: r.accountCodes.filter((c) => c !== '10232') } : r
+    )
+    expect(classifyLayout('balance-sheet', variant, before)).toBe('previous-default')
   })
 
   it('is customized once a line changed', () => {

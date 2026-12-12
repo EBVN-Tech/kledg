@@ -10,6 +10,7 @@
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { chartAccountsFor, isOptionalChartAccount } from '@/lib/accounting/anc-2018-06-overrides'
+import { PCG_ACCOUNTS } from '@/lib/accounting/pcg-data'
 import { logger } from '@/lib/logger'
 import { targetChartFiscalYearId } from '@/lib/accounting/manage-accounts.service'
 import { seedPCG } from '@/prisma/seeds/pcg'
@@ -29,7 +30,34 @@ export interface PcgChartCompletion {
   missingCount: number
   addedCount: number
   fixedRelationsCount: number
+  /** Accounts of an association given their ANC 2018-06 label (120, 129, 1068). */
+  relabeledCount: number
   message: string
+}
+
+/**
+ * Accounts of an association that already existed in a chart under their PCG
+ * label: result of the year (art. 131-3) and réserves pour projet
+ * (art. 320-2). Their label is replaced only while it is still the PCG one.
+ */
+const ANC_RELABELED_CODES = ['120', '129', '1068']
+
+/** Relabels, in the chart of an association, the accounts of ANC_RELABELED_CODES that still carry the PCG label. Returns the count. */
+async function relabelAncAccounts(
+  companyId: string,
+  existing: Array<{ id: string; code: string; label: string }>,
+  chart: ReadonlyArray<{ code: string; label: string }>,
+): Promise<number> {
+  const labelOf = (accounts: ReadonlyArray<{ code: string; label: string }>, code: string) => accounts.find((a) => a.code === code)?.label
+  let relabeled = 0
+  for (const account of existing) {
+    if (!ANC_RELABELED_CODES.includes(account.code)) continue
+    const ancLabel = labelOf(chart, account.code)
+    if (!ancLabel || ancLabel === account.label || account.label !== labelOf(PCG_ACCOUNTS, account.code)) continue
+    await prisma.account.updateMany({ where: { id: account.id, companyId }, data: { label: ancLabel } })
+    relabeled++
+  }
+  return relabeled
 }
 
 /**
@@ -45,7 +73,7 @@ export async function completePcgChart(
 
   const existingAccounts = await prisma.account.findMany({
     where: { companyId, fiscalYearId, isPCG: true },
-    select: { id: true, code: true, parentId: true },
+    select: { id: true, code: true, label: true, parentId: true },
   })
   const existingCodes = new Set(existingAccounts.map((a) => a.code))
 
@@ -55,6 +83,7 @@ export async function completePcgChart(
   const requiredAccounts = options.includeOptionalAccounts
     ? chart
     : chart.filter((account) => !isOptionalChartAccount(account.code, legalType))
+  const relabeledCount = legalType === 'ASSOCIATION' ? await relabelAncAccounts(companyId, existingAccounts, chart) : 0
   const parentCodeOf = new Map(requiredAccounts.map((a) => [a.code, a.parentCode ?? null]))
   const idByCode = new Map(existingAccounts.map((a) => [a.code, a.id]))
   const codeById = new Map(existingAccounts.map((a) => [a.id, a.code]))
@@ -104,6 +133,7 @@ export async function completePcgChart(
   const messages: string[] = []
   if (addedCount > 0) messages.push(`${plural(addedCount, 'compte manquant ajouté', 'comptes manquants ajoutés')}`)
   if (relinks.length > 0) messages.push(`${plural(relinks.length, 'rattachement')} au compte parent ${pluralWord(relinks.length, 'corrigé', 'corrigés')}`)
+  if (relabeledCount > 0) messages.push(`${plural(relabeledCount, 'libellé aligné', 'libellés alignés')} sur le règlement ANC 2018-06`)
   if (messages.length === 0) messages.push('Tous les comptes du PCG requis sont présents et correctement rattachés')
 
   return {
@@ -111,6 +141,7 @@ export async function completePcgChart(
     missingCount: missingAccounts.length,
     addedCount,
     fixedRelationsCount: relinks.length,
+    relabeledCount,
     message: messages.join(', '),
   }
 }

@@ -42,6 +42,8 @@ export const PREVIOUS_DEFAULT_FINGERPRINTS: Record<`${LayoutKind}:${Variant}`, s
     '29e3c7f28e4d3a3bcc3e25e3c096672b138fd449835139501e76ab15fce18183',
     // Before the accounts were read from the IR4 table of @kledg/law (December 2026)
     '165006139489ba9a5e0cf7e94c9c1c32a67273feb7e6ace8c956249c52b5cee1',
+    // ANC 2018-06 layout of an association before 10232 moved to the fonds propres complémentaires
+    'a12d5e848c89ce3dff3df4f0600404d6ae2a9aa4486c4e74c33ad62857d158f3',
   ],
   'balance-sheet:simplified': [
     'ece058d7363fcc40536afc4271a1d276ffcd6825d8c789c74f3062b6446719e6',
@@ -51,6 +53,8 @@ export const PREVIOUS_DEFAULT_FINGERPRINTS: Record<`${LayoutKind}:${Variant}`, s
     '27cc540e40e6e5792453d5e1cfed9e0832813bb4121dbafb8f700dfca235bfe1',
     // Before the accounts were read from the IR4 table of @kledg/law (December 2026)
     '87910c4f93029609233a465b2963f5565f000dac9de79700de30010dff79e7c4',
+    // ANC 2018-06 layout of an association before 10232 moved to the fonds propres complémentaires
+    'a12d5e848c89ce3dff3df4f0600404d6ae2a9aa4486c4e74c33ad62857d158f3',
   ],
   'income-statement:complete': [
     'b6e892a28f50f9a7e91f64381ae481cde5cd13c1fdbdbc2cd45ac476a999baf6',

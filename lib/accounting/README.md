@@ -31,7 +31,7 @@ on balance.
 |---|---|
 | `fiscal-year-closure/` | Closing in one transaction: closing entry (result to 120 / 129), next fiscal year, à-nouveaux, lock (`lock.ts`: a closed year never changes, PCG art. 1031-4). `fiscal-year-closure.ts` re-exports it for the routes. |
 | `opening-balance/` | Opening balances of a company that existed before Kledg (AN journal). |
-| `result-allocation/` | Allocation of the previous year's result voted by the shareholders. |
+| `result-allocation/` | Allocation of the previous year's result voted by the shareholders (by the general assembly for an association: 1068 and report à nouveau, no dividends). |
 | `manage-fiscal-years.service.ts` | Fiscal years of a company: list, read, create with the PCG chart, dates of an open year, closing and its simulation with the blocking reasons as typed errors. `ownedFiscalYear` is the company-scoped lookup of the routes and the MCP tools. |
 | `delete-fiscal-year.service.ts` | Deletes an open fiscal year without entries. |
 | `fiscal-year-utils.ts` | Active fiscal year, fiscal year of a date or an entry. |

@@ -159,8 +159,10 @@ const allocateInput = {
     'The OPEN fiscal year in which the allocation is booked (the year after the one whose result is allocated), from list_fiscal_years.',
   ),
   date: isoDate.describe("Date of the shareholders' meeting (assemblée) that voted the allocation, in that fiscal year."),
-  dividends: euros.optional().describe('Dividends voted, in euros (default 0).'),
-  otherReserves: euros.optional().describe('Amount put to other reserves (autres réserves), in euros (default 0).'),
+  dividends: euros.optional().describe('Dividends voted, in euros (default 0). Always 0 for an association: it does not distribute its result.'),
+  otherReserves: euros
+    .optional()
+    .describe("Amount put to other reserves (autres réserves; for an association, the reserves for the entity project, account 1068), in euros (default 0)."),
   statutoryReserves: euros.optional().describe(`Amount the statuts send to reserves (réserves statutaires, account ${RESERVES.statutory.number}), taken before the distributable profit, in euros (default 0).`),
   fromReserves: euros.optional().describe(`Distribution drawn on the autres réserves (account ${RESERVES.other.number}), on top of the dividends taken on the distributable profit (Code de commerce art. L. 232-11, al. 2), in euros (default 0).`),
 }
@@ -168,7 +170,7 @@ const allocateInput = {
 const allocateResultTool = fullControlTool({
   name: 'allocate_result',
   title: 'Affecter le résultat',
-  description: `Books the allocation of the previous year's result (affectation du résultat) voted by the shareholders: legal reserve when required (Code de commerce art. L. 232-10), statutory reserves, dividends within the distributable profit and, when asked, a distribution drawn on the other reserves (art. L. 232-11), other reserves, retained earnings (report à nouveau), as one validated OD entry. Refused when the distribution would bring the equity below the capital plus the non-distributable reserves (art. L. 232-11, al. 3). Refused when the result is already allocated. ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the balances, the allocation plan and its entry lines.`,
+  description: `Books the allocation of the previous year's result (affectation du résultat) voted by the shareholders: legal reserve when required (Code de commerce art. L. 232-10), statutory reserves, dividends within the distributable profit and, when asked, a distribution drawn on the other reserves (art. L. 232-11), other reserves, retained earnings (report à nouveau), as one validated OD entry. Refused when the distribution would bring the equity below the capital plus the non-distributable reserves (art. L. 232-11, al. 3). For an association (loi du 1er juillet 1901) the general assembly allocates an excédent to the 'Réserves pour projet de l'entité' (1068, règlement ANC 2018-06 art. 331-3, parameter otherReserves) and to report à nouveau (110, after clearing a prior déficit in 119), never dividends (a dividend above 0 is refused: loi du 1er juillet 1901, art. 1) and no legal reserve; a déficit goes to report à nouveau (119) only, reserves above 0 are refused. Refused when the result is already allocated. ${ACTS_AS_USER} ${TWO_STEP} The dry run shows the balances, the allocation plan and its entry lines.`,
   input: allocateInput,
   permission: { closing: ['execute'] },
   amounts: 'euros',

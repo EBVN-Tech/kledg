@@ -1,6 +1,7 @@
 /**
  * "Affecter le résultat": books the allocation of the previous year's
- * result, voted by the shareholders, in the open year that received it
+ * result, voted by the shareholders (the general assembly for an
+ * association), in the open year that received it
  * (journal OD, on the date of the meeting). One validated entry through the
  * shared entry life cycle, in one transaction that locks the fiscal year:
  * running it twice, or twice at the same time, allocates once (the second
@@ -18,8 +19,8 @@ import { assertEntryWritableInFiscalYear } from '@/lib/accounting/entry-guards'
 import { createValidatedEntry, ensureAccounts, ensureJournal } from '../fiscal-year-closure/ledger'
 import { lockFiscalYearRow } from '../fiscal-year-closure/lock'
 import {
+  allocatesAsAssociation,
   allocationAccountLabels,
-  allocationUnsupportedReason,
   legalReserveApplies,
   planAllocation,
   type AllocationBalances,
@@ -31,6 +32,19 @@ type Db = Prisma.TransactionClient | typeof prisma
 
 /** Labels of the accounts of the allocation entry (PCG list, @kledg/law). */
 const ACCOUNT_LABELS = allocationAccountLabels()
+
+/** Règlement ANC 2018-06 (art. 131-3, 331-3): 120 and 129 are excédent and déficit, 1068 are the reserves for the entity project. */
+const ASSOCIATION_ACCOUNT_LABELS: Record<string, string> = {
+  '120': "Résultat de l'exercice - excédent",
+  '129': "Résultat de l'exercice - déficit",
+  '1068': "Réserves pour projet de l'entité",
+}
+
+/** Label of an account created by the allocation, by legal type. */
+function accountLabel(code: string, legalType: string | null): string {
+  const overrides: Record<string, string> = allocatesAsAssociation(legalType) ? ASSOCIATION_ACCOUNT_LABELS : {}
+  return overrides[code] ?? ACCOUNT_LABELS[code] ?? code
+}
 
 /** The accounts of the allocation of a company (resultAllocationAccounts of @kledg/law, PCG art. 1211-10 to 1211-12, 1214-45). */
 const PROFIT = resultAllocationAccounts({ form: 'company', profit: true })
@@ -94,12 +108,6 @@ async function auditedAllocatedYear(db: Db, companyId: string, openStart: Date):
   return (approval?.details as Record<string, unknown> | null)?.hasAuditor === true
 }
 
-/** Refuses an association before any computation: its allocation is not handled yet. */
-function assertAllocationSupported(legalType: string | null): void {
-  const reason = allocationUnsupportedReason(legalType)
-  if (reason) throw new ValidationError(reason)
-}
-
 export interface AllocationPreview {
   fiscalYear: { id: string; year: number; startDate: Date; endDate: Date }
   balances: AllocationBalances
@@ -118,12 +126,15 @@ export async function previewResultAllocation(
   db: Db = prisma
 ): Promise<AllocationPreview> {
   const company = await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { legalType: true } })
-  assertAllocationSupported(company.legalType)
   const fiscalYear = await db.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId } })
   if (!fiscalYear) throw new NotFoundError('Exercice comptable introuvable')
   const balances = await allocationBalances(db, companyId, fiscalYearId)
   const asOf = calendarDayOf(choice.date) ?? parisIsoDay(new Date())
-  const plan = planAllocation(balances, choice, { legalReserveRequired: legalReserveApplies(company.legalType, asOf), asOf })
+  const plan = planAllocation(balances, choice, {
+    legalReserveRequired: legalReserveApplies(company.legalType, asOf),
+    asOf,
+    association: allocatesAsAssociation(company.legalType),
+  })
   return {
     fiscalYear: { id: fiscalYear.id, year: fiscalYear.year, startDate: fiscalYear.startDate, endDate: fiscalYear.endDate },
     balances,
@@ -141,7 +152,6 @@ export async function allocateResult(
   return prisma.$transaction(
     async (tx) => {
       const { legalType } = await tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { legalType: true } })
-      assertAllocationSupported(legalType)
       const fiscalYear = await lockFiscalYearRow(tx, fiscalYearId, companyId)
       if (!fiscalYear) throw new NotFoundError('Exercice comptable introuvable')
       assertEntryWritableInFiscalYear(fiscalYear, day, 'create')
@@ -157,7 +167,7 @@ export async function allocateResult(
         tx,
         companyId,
         fiscalYearId,
-        plan.lines.map((l) => ({ code: l.code, label: ACCOUNT_LABELS[l.code] ?? l.code }))
+        plan.lines.map((l) => ({ code: l.code, label: accountLabel(l.code, legalType) }))
       )
       const previousYear = fiscalYear.year - 1
       const entry = await createValidatedEntry(tx, {
@@ -168,7 +178,7 @@ export async function allocateResult(
         description: `Affectation du résultat de l'exercice ${previousYear}`,
         reference: `AFF-${previousYear}`,
         lines: plan.lines,
-        lineDescription: (line) => `Affectation du résultat ${previousYear} - ${ACCOUNT_LABELS[line.code] ?? line.code}`,
+        lineDescription: (line) => `Affectation du résultat ${previousYear} - ${accountLabel(line.code, legalType)}`,
         accountIds,
       })
       await tx.auditLog.create({

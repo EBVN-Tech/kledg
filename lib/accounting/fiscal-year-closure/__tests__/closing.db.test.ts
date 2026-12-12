@@ -852,9 +852,9 @@ describe.skipIf(!available)('result allocation (affectation du résultat)', () =
     ;({ allocateResult } = await import('@/lib/accounting/result-allocation/allocate-result.service'))
   })
 
-  async function closedSas() {
+  async function closedSas(legalType: 'SAS' | 'ASSOCIATION' = 'SAS') {
     const c = await createCompany()
-    await prisma.company.update({ where: { id: c.id }, data: { legalType: 'SAS' } })
+    await prisma.company.update({ where: { id: c.id }, data: { legalType } })
     await bookYear(c)
     const closing = await closeFiscalYear(c.id, c.fy2025)
     return { c, next: closing.nextFiscalYearId! }
@@ -930,6 +930,35 @@ describe.skipIf(!available)('result allocation (affectation du résultat)', () =
     expect(handleError(refused).statusCode).toBe(400)
     await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 817_000, otherReservesCents: 0 })
     expect(await prisma.accountingEntry.count({ where: { fiscalYearId: next, reference: 'AFF-2025' } })).toBe(1)
+  })
+
+  it('books the excédent of an association to 1068 and report à nouveau, with no legal reserve (ANC 2018-06 art. 331-3)', async () => {
+    const { c, next } = await closedSas('ASSOCIATION')
+    await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 0, otherReservesCents: 300_000 })
+
+    const entry = await prisma.accountingEntry.findFirstOrThrow({
+      where: { fiscalYearId: next, reference: 'AFF-2025' },
+      include: { lines: { include: { account: true } } },
+    })
+    expect(entry.status).toBe('validated')
+    const amounts = Object.fromEntries(entry.lines.map((l) => [l.account.code, Number(l.debit) - Number(l.credit)]))
+    // Excédent 8 600: 3 000 to the reserves for the entity project, the rest to report à nouveau
+    expect(amounts).toEqual({ '120': 8600, '1068': -3000, '110': -5600 })
+    const labels = Object.fromEntries(entry.lines.map((l) => [l.account.code, l.account.label]))
+    expect(labels['1068']).toBe("Réserves pour projet de l'entité")
+    // 120 was created by the closing: ensureAccounts never relabels an existing account
+    expect(labels['120']).toBe("Résultat de l'exercice - bénéfice")
+  })
+
+  it('refuses a dividend for an association and writes no entry (loi du 1er juillet 1901, art. 1)', async () => {
+    const { c, next } = await closedSas('ASSOCIATION')
+    const error = await allocateResult(c.id, next, { date: '2026-06-15', dividendsCents: 100_000, otherReservesCents: 0 }).then(
+      () => null,
+      (e: unknown) => e
+    )
+    expect(handleError(error).statusCode).toBe(400)
+    expect(handleError(error).message).toBe('Une association ne distribue pas de résultat\u00a0: pas de dividendes (loi du 1er juillet 1901, art. 1).')
+    expect(await prisma.accountingEntry.count({ where: { fiscalYearId: next, reference: 'AFF-2025' } })).toBe(0)
   })
 
   it('refuses dividends above the distributable profit', async () => {

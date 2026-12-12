@@ -2,7 +2,7 @@
 
 Cette page décrit le fonctionnement technique du support des associations loi 1901, tel qu'il est fusionné sur `main` : code, règles, limites d'implémentation. Les guides d'utilisation sont sur le site, pas ici.
 
-Kledg crée une association avec sa forme juridique, son SIREN et, si elle en a un, son numéro RNA. Il lui montre un menu sans les modules des sociétés, dit « non soumise » pour l'impôt sur les sociétés, et refuse de calculer ce qu'il ne sait pas encore faire pour une association (approbation des comptes, affectation du résultat, rémunération, capital). Une société existante ne change pas : toute règle ci-dessous est gardée par `legalType === 'ASSOCIATION'`.
+Kledg crée une association avec sa forme juridique, son SIREN et, si elle en a un, son numéro RNA. Il lui montre un menu sans les modules des sociétés, dit « non soumise » pour l'impôt sur les sociétés, et refuse de calculer ce qu'il ne sait pas encore faire pour une association (approbation des comptes, rémunération, capital). Il comptabilise l'affectation de l'excédent ou du déficit votée par l'assemblée générale (réserves pour projet de l'entité, report à nouveau). Une société existante ne change pas : toute règle ci-dessous est gardée par `legalType === 'ASSOCIATION'`.
 
 ## Forme juridique
 
@@ -52,13 +52,12 @@ Chaque refus est décidé dans `lib/` et transmis en texte aux pages et aux rout
 | Sujet | Où | Message |
 |---|---|---|
 | Approbation des comptes | `unsupportedReason`, `lib/approval/legal-regime.ts` | « L'approbation des comptes n'est pas encore gérée pour les associations dans Kledg. » |
-| Affectation du résultat | `allocationUnsupportedReason`, `lib/accounting/result-allocation/compute.ts` (erreur 400 de `POST .../result-allocation`) | « L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg. » |
 | Rémunération et dividendes | `loadRemuneration`, `lib/remuneration/load-remuneration.service.ts` (`unsupported-form`) | « La rémunération et les dividendes ne sont pas gérés pour les associations dans Kledg. » |
 | Capital | `capitalUnsupportedReason`, `lib/reports/capital-composition/compute.ts` | « Une association n'a pas de capital social : la composition du capital ne la concerne pas. » |
 
 La page Informations ne rend pas la carte « Capital social » pour une association et n'envoie ni `totalShares`, `shareNominalValue` ni `shareCapital` à l'enregistrement. L'outil MCP `get_capital_composition` renvoie le motif du tableau dans `unsupportedReason` (texte et contenu structuré).
 
-Détail de l'approbation et de l'affectation : [approbation-des-comptes.md](approbation-des-comptes.md) ; de la rémunération : [remuneration-dividendes.md](remuneration-dividendes.md).
+L'affectation du résultat n'est plus refusée : un excédent va aux réserves pour projet de l'entité (1068) et au report à nouveau, un déficit au 119, jamais de dividendes (`planAllocation` avec l'option `association`, `lib/accounting/result-allocation/compute.ts`). Détail de l'approbation et de l'affectation : [approbation-des-comptes.md](approbation-des-comptes.md) ; de la rémunération : [remuneration-dividendes.md](remuneration-dividendes.md).
 
 ## Échéances
 
@@ -92,7 +91,7 @@ Limites : le formulaire de règle ne montre pas encore la source ; il ne l'effac
 - Revenus patrimoniaux imposés à taux réduit (CGI art. 206, 5 ; BOI-IS-CHAMP-30-70) : non gérés.
 - Membres : « Membres » garde son sens (les utilisateurs de l'application). Kledg ne modélise pas les membres de l'association.
 - États de synthèse associatifs : les comptes de l'ANC 2018-06 existent, mais aucun état propre aux associations n'est produit (bilan, compte de résultat, annexe : ceux du PCG, epic dédiée).
-- Approbation des comptes, affectation du résultat par l'assemblée générale et rémunération : refusées (voir plus haut), prévues dans une epic ultérieure.
+- Approbation des comptes et rémunération : refusées (voir plus haut), prévues dans une epic ultérieure.
 - Association qui exerce un culte : hors périmètre.
 - Le menu dépend de la liste des sociétés chargée par la mise en page (`MAX_COMPANIES = 500` dans `lib/companies/nav-features.ts`).
 

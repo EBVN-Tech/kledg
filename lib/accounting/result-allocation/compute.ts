@@ -29,10 +29,18 @@
  *   créditeur / débiteur), 1209 (acomptes sur dividendes), 457 (dividendes à
  *   payer), given by @kledg/law (`resultAllocationAccounts`,
  *   `dividendsPayableAccounts`, `resultAllocationAccount`).
+ * - Association (loi du 1er juillet 1901): règlement ANC 2018-06 art. 331-3
+ *   (1068, renamed « Réserves pour projet de l'entité », receives the
+ *   allocations to free reserves) and art. 131-3 (excédent, déficit); loi du
+ *   1er juillet 1901 art. 1 (an association does not share profits: no
+ *   dividends, no legal reserve); PCG art. 1211-12 (110, 119, 120, 129). Owner
+ *   decision of 2026-12-11: a déficit goes to 119 only.
  *
  * A profit goes, in this order, to the legal reserve, the statutory
  * reserves, the dividends, the other reserves, then to clear a debit report
- * à nouveau (119), the rest to 110. A loss goes to 119.
+ * à nouveau (119), the rest to 110. A loss goes to 119. An
+ * association skips the legal reserve and the dividends: its excédent goes
+ * to the reserves for the entity project (1068), clears 119, the rest to 110.
  *
  * - Code de commerce art. L. 232-12 (LEGIARTI000006229027): al. 1, the
  *   dividend voted after the approval of the accounts stays within the
@@ -158,10 +166,19 @@ export function legalReserveApplies(legalType: string | null | undefined, asOf: 
   return law.required
 }
 
-/** Why a legal type cannot allocate its result in Kledg yet, in French (null: it can). */
-export function allocationUnsupportedReason(legalType: string | null | undefined): string | null {
-  return legalType === 'ASSOCIATION' ? "L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg." : null
+/** Whether the allocation follows the rules of an association (loi 1901) rather than a company's. */
+export function allocatesAsAssociation(legalType: string | null | undefined): boolean {
+  return legalType === 'ASSOCIATION'
 }
+
+const NOTHING_TO_ALLOCATE = "Aucun résultat à affecter\u00a0: les comptes 120 et 129 sont soldés (le résultat a peut-être déjà été affecté)."
+
+export const ASSOCIATION_NO_DIVIDENDS =
+  'Une association ne distribue pas de résultat\u00a0: pas de dividendes (loi du 1er juillet 1901, art. 1).'
+
+/** Kledg books the allocation of an association to 1068 and to the report à nouveau only. */
+const ASSOCIATION_NO_STATUTORY_RESERVES =
+  "Kledg ne comptabilise pas la mise en réserve statutaire (compte 1063) d'une association\u00a0: passez cette écriture à la main."
 
 /** Accounts of the allocation entry (PCG art. 1211-10, 1211-11, 1211-12, 1214-45), from @kledg/law. */
 function allocationAccounts() {
@@ -277,8 +294,9 @@ export function planAllocation(
   balances: AllocationBalances,
   choice: AllocationChoice,
   /** asOf: day of the allocation decision (yyyy-mm-dd). */
-  options: { legalReserveRequired: boolean; asOf: string }
+  options: { legalReserveRequired: boolean; asOf: string; association?: boolean }
 ): AllocationPlan {
+  if (options.association) return planAssociationAllocation(balances, choice)
   const { asOf } = options
   const errors: string[] = []
   const lines: AllocationPlan['lines'] = []
@@ -306,7 +324,7 @@ export function planAllocation(
     return plan
   }
   if (balances.resultCents === 0) {
-    errors.push("Aucun résultat à affecter : les comptes 120 et 129 sont soldés (le résultat a peut-être déjà été affecté).")
+    errors.push(NOTHING_TO_ALLOCATE)
     return plan
   }
   // L. 232-11 al. 2: sums drawn on the reserves at the meeting's disposal, within their balance
@@ -412,6 +430,79 @@ export function planAllocation(
   if (choice.otherReservesCents > 0) lines.push({ code: accounts.otherReserves.number, debitCents: 0, creditCents: choice.otherReservesCents })
   if (interim > 0) lines.push({ code: accounts.interimDividends.number, debitCents: 0, creditCents: interim })
   if (distributed - interim > 0) lines.push({ code: accounts.dividendsPayable.number, debitCents: 0, creditCents: distributed - interim })
+  if (cleared > 0) lines.push({ code: accounts.priorLosses, debitCents: 0, creditCents: cleared })
+  if (rest > 0) lines.push({ code: accounts.retainedEarnings, debitCents: 0, creditCents: rest })
+  return plan
+}
+
+/**
+ * The allocation of an association: an excédent goes to the reserves for the
+ * entity project (1068, ANC 2018-06 art. 331-3), clears the prior déficit
+ * (119), the rest to 110; a déficit goes to 119 only. Never dividends (loi du
+ * 1er juillet 1901, art. 1), never a legal reserve.
+ */
+function planAssociationAllocation(balances: AllocationBalances, choice: AllocationChoice): AllocationPlan {
+  const errors: string[] = []
+  const lines: AllocationPlan['lines'] = []
+  // The accounts a company uses too (PCG art. 1211-10 to 1211-12); only 1068 changes its name
+  const accounts = allocationAccounts()
+  const statutory = choice.statutoryReservesCents ?? 0
+  const fromReserves = choice.fromReservesCents ?? 0
+  const plan: AllocationPlan = {
+    resultCents: balances.resultCents,
+    legalReserveRequired: false,
+    legalReserveCents: 0,
+    distributableCents: 0,
+    dividendsCents: 0,
+    otherReservesCents: 0,
+    statutoryReservesCents: 0,
+    fromReservesCents: 0,
+    maxDistributionCents: null,
+    priorLossesClearedCents: 0,
+    retainedEarningsCents: 0,
+    lines,
+    errors,
+    warnings: [],
+  }
+  if (choice.dividendsCents < 0 || choice.otherReservesCents < 0 || statutory < 0 || fromReserves < 0) {
+    errors.push('Les montants affectés ne peuvent pas être négatifs.')
+    return plan
+  }
+  if (balances.resultCents === 0) {
+    errors.push(NOTHING_TO_ALLOCATE)
+    return plan
+  }
+  // A distribution drawn on the reserves is one too
+  if (choice.dividendsCents > 0 || fromReserves > 0) errors.push(ASSOCIATION_NO_DIVIDENDS)
+  if (statutory > 0) errors.push(ASSOCIATION_NO_STATUTORY_RESERVES)
+
+  if (balances.resultCents < 0) {
+    const deficit = -balances.resultCents
+    if (choice.otherReservesCents > 0) {
+      errors.push('Un déficit ne peut pas être mis en réserve\u00a0: il est reporté à nouveau (compte 119).')
+    }
+    plan.retainedEarningsCents = balances.resultCents
+    if (errors.length > 0) return plan
+    lines.push({ code: accounts.priorLosses, debitCents: deficit, creditCents: 0 }, { code: accounts.loss.number, debitCents: 0, creditCents: deficit })
+    return plan
+  }
+
+  plan.otherReservesCents = choice.otherReservesCents
+  if (choice.otherReservesCents > balances.resultCents) {
+    errors.push(
+      `Les réserves pour projet de l'entité (${euros(choice.otherReservesCents)}) dépassent l'excédent de l'exercice (${euros(balances.resultCents)}).`
+    )
+  }
+  if (errors.length > 0) return plan
+
+  let rest = balances.resultCents - choice.otherReservesCents
+  const cleared = Math.min(rest, balances.priorLossesCents)
+  rest -= cleared
+  plan.priorLossesClearedCents = cleared
+  plan.retainedEarningsCents = rest
+
+  lines.push({ code: accounts.profit.number, debitCents: balances.resultCents, creditCents: 0 })
+  if (choice.otherReservesCents > 0) lines.push({ code: accounts.otherReserves.number, debitCents: 0, creditCents: choice.otherReservesCents })
   if (cleared > 0) lines.push({ code: accounts.priorLosses, debitCents: 0, creditCents: cleared })
   if (rest > 0) lines.push({ code: accounts.retainedEarnings, debitCents: 0, creditCents: rest })
   return plan

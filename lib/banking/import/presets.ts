@@ -23,8 +23,8 @@ export interface BankPreset {
   decimalSeparator?: DecimalSeparator
   /**
    * Reads the issuer of a received transfer from its label, for credit lines of a file that has no
-   * counterparty column. One capture group, the issuer (the TypeScript target has no named groups); a column value is never overridden. Declarative and
-   * per bank: other presets define none.
+   * counterparty column. One capture group, the issuer (the TypeScript target has no named groups); a
+   * column value is never overridden. Declarative and per bank: other presets define none.
    */
   counterpartyFromLabel?: RegExp
 }

@@ -176,7 +176,7 @@ describe('planAllocation for an association', () => {
 
   it('refuses reserves above the excédent', () => {
     const plan = planAllocation(base, { dividendsCents: 0, otherReservesCents: 2_000_001 }, association)
-    expect(plan.errors).toEqual([
+    expect(plan.errors.map((e) => e.replace(/[\u202f\u00a0]/g, ' '))).toEqual([
       "Les réserves pour projet de l'entité (20 000,01 €) dépassent l'excédent de l'exercice (20 000,00 €).",
     ])
     expect(plan.lines).toEqual([])
@@ -195,7 +195,7 @@ describe('planAllocation for an association', () => {
   it('refuses reserves on a déficit', () => {
     const plan = planAllocation({ ...base, resultCents: -500_000 }, { dividendsCents: 0, otherReservesCents: 1 }, association)
     expect(plan.errors).toEqual(['Un déficit ne peut pas être mis en réserve : il est reporté à nouveau (compte 119).'])
-    expect(plan.lines.length).toBe(2)
+    expect(plan.lines).toEqual([])
   })
 
   it('refuses a dividend on a déficit too, with the association message', () => {

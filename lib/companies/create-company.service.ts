@@ -9,6 +9,8 @@
  * fiscal year and chart of accounts follow with the existing idempotent
  * services; the chart of accounts can be seeded again from the plan de
  * comptes page if it fails, so that failure is logged, not fatal (as before).
+ * An association then gets its default donation rules
+ * (lib/transactions/default-donation-rules.ts), also logged when they fail.
  *
  * A creator who is not an instance administrator (an instance whose policy
  * lets users create companies, lib/instance/policy.ts) becomes the company's
@@ -22,6 +24,7 @@ import { seedPCG } from '@/prisma/seeds/pcg'
 import { ConflictError } from '@/lib/accounting/errors'
 import { createCompanyAddress } from '@/lib/addresses/manage-addresses.service'
 import { ensureDefaultJournals } from '@/lib/accounting/default-journals'
+import { ensureDefaultDonationRules } from '@/lib/transactions/default-donation-rules'
 import { ensureCompanyOrganization } from '@/lib/rbac/ensure-company-organization.service'
 import { withSystemContext } from '@/lib/rls/context'
 import { checkApprovedTargets } from '@/lib/approved-state/guard'
@@ -248,6 +251,16 @@ async function createCompanyRows(input: CreateCompanyData, creator?: CompanyCrea
     await seedPCG(company.id, fiscalYear.id, input.includeOptionalAccounts === true)
   } catch (error) {
     logger.error('Chart of accounts seeding failed for a new company', { error, companyId: company.id })
+  }
+
+  // An association starts with its donation rules (transfers, HelloAsso). A failure is logged, not fatal:
+  // the rules are ordinary ones the treasurer can create by hand.
+  if (input.legalType === 'ASSOCIATION') {
+    try {
+      await ensureDefaultDonationRules(company.id)
+    } catch (error) {
+      logger.error('Default donation rules seeding failed for a new association', { error, companyId: company.id })
+    }
   }
 
   return { ...company, fiscalYearId: fiscalYear.id }

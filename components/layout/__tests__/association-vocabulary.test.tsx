@@ -45,10 +45,14 @@ const sidebar = (companies: ReturnType<typeof company>, mode: DisplayMode = 'exp
     </SidebarProvider>,
   )
 
+/** The titles of the menu groups (the switcher also names the legal form "Association"). */
+const groupTitles = () => Array.from(document.querySelectorAll('[data-slot="sidebar-group-label"]'), (node) => node.textContent)
+
 describe('association vocabulary in the sidebar', () => {
   it.each<DisplayMode>(['expert', 'standard'])('titles the company group "Association" for an association in %s mode', (mode) => {
     sidebar(company('ASSOCIATION'), mode)
-    expect(screen.getByText('Association')).toBeInTheDocument()
+    expect(groupTitles()).toContain('Association')
+    expect(groupTitles()).not.toContain('Société')
     expect(screen.queryByText('Société')).toBeNull()
     expect(screen.getByRole('link', { name: 'Informations' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Membres' })).toBeInTheDocument()
@@ -56,19 +60,20 @@ describe('association vocabulary in the sidebar', () => {
 
   it.each([['SAS'], [null], [undefined]])('keeps "Société" for the legal type %s', (legalType) => {
     sidebar(company(legalType))
-    expect(screen.getByText('Société')).toBeInTheDocument()
-    expect(screen.queryByText('Association')).toBeNull()
+    expect(groupTitles()).toContain('Société')
+    expect(groupTitles()).not.toContain('Association')
   })
 
   it('keeps "Société" when the company is not in the list', () => {
     sidebar([])
-    expect(screen.getByText('Société')).toBeInTheDocument()
+    expect(groupTitles()).toContain('Société')
   })
 
   it('still hides the group stored under the id "societe" for an association', () => {
     sidebar(company('ASSOCIATION'), 'standard', ['societe'])
-    expect(screen.queryByText('Association')).toBeNull()
+    expect(groupTitles()).not.toContain('Association')
     expect(screen.queryByRole('link', { name: 'Membres' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Comptes bancaires' })).toBeInTheDocument()
   })
 
   it('names the editor group and its switch after the association', async () => {

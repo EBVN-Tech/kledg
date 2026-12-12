@@ -7,9 +7,10 @@ import { toast } from "sonner"
 
 import type { DisplayMode } from "@/lib/appearance/display-mode"
 import type { NavFeatureRefs } from "@/lib/companies/nav-features"
+import { termsOf } from "@/lib/companies/vocabulary"
 import { NOTHING_HIDDEN, type SidebarHidden } from "@/lib/navigation/sidebar-preferences"
 import { accountApi } from "@/components/features/account/account-api"
-import { findNavEntry, navGroupsFor, titleNavGroupsFor, type NavCountKey } from "@/components/layout/nav-config"
+import { findNavEntry, navGroupsFor, titleNavGroupsFor, type NavCountKey, type NavGroup } from "@/components/layout/nav-config"
 import { companyNavGroups, NavMain } from "@/components/layout/nav-main"
 import { revealItem } from "@/components/layout/sidebar-menu"
 import { SidebarMenuEditor } from "@/components/layout/sidebar-menu-editor"
@@ -61,6 +62,14 @@ function useSimpleCounts(companyId: string | undefined, enabled: boolean) {
     }
   }, [companyId, enabled])
   return enabled && loaded && loaded.companyId === companyId ? loaded.counts : {}
+}
+
+/** The company group of the menu, whose label follows the kind of entity ("Association"). The id never changes: stored preferences key on it. */
+const COMPANY_GROUP_ID = "societe"
+
+function withEntityLabel(groups: readonly NavGroup[], legalType: string | null | undefined): NavGroup[] {
+  const entityLabel = termsOf(legalType).entityLabel
+  return groups.map((group) => (group.id === COMPANY_GROUP_ID ? { ...group, label: entityLabel } : group))
 }
 
 /**
@@ -121,12 +130,12 @@ export function AppSidebar({
   const [hidden, setHidden] = useSidebarHidden(companyId, sidebarPreferences)
   const [editing, setEditing] = React.useState(false)
   const { isMobile, setOpenMobile } = useSidebar()
-  const groups = navGroupsFor(mode)
+  const company = companies?.find((c) => c.id === companyId || c.slug === companyId)
+  const groups = withEntityLabel(navGroupsFor(mode), company?.legalType)
   const titleGroups = titleNavGroupsFor(mode)
   const menuGroups = companyNavGroups(groups, companyId, holdingRefs, featureRefs)
   const relativePath = companyId ? pathname.slice(companyId.length + 1) || "/" : pathname
   const currentUrl = findNavEntry(relativePath, titleGroups)?.url
-  const company = companies?.find((c) => c.id === companyId || c.slug === companyId)
   const openEditor = () => {
     // On phones the drawer closes first: the editor takes the screen, and the menu shows the result when reopened.
     if (isMobile) setOpenMobile(false)

@@ -61,6 +61,68 @@ describe('CSV presets', () => {
   })
 })
 
+describe('La Banque Postale: transfer issuer read from the label', () => {
+  // Label forms come from the owner's real PDF statement (names and references replaced, shape kept);
+  // no CSV sample exists yet, so the PDF's two lines are assumed joined by a space or cut after the first.
+  // The delimiter is forced: delimiter auto-detection picks "," on a real-size LBP export (decimal commas
+  // outnumber the ";" rows), a limit of splitCsv outside this issue.
+  const parseTransfers = () => parse('la-banque-postale-transfers.csv', { delimiter: ';' })
+  const issuerOf = async () => {
+    const result = await parseTransfers()
+    expect(result.errors).toEqual([])
+    expect(result.tabular?.preset?.id).toBe('la-banque-postale')
+    return new Map(result.transactions.map((t) => [t.label, t]))
+  }
+
+  it.each([
+    ['VIREMENT DE M MARTIN', 'M MARTIN'],
+    ['VIREMENT DE DURAND', 'DURAND'],
+    ['VIREMENT DE DURAND Virement permanent REFERENCE : 0190000000000001', 'DURAND'],
+    ['VIREMENT INSTANTANE DE Sumup Limited DH600000000 SUMUP PID1400000 PAYOUT 091126', 'Sumup Limited'],
+    ['VIREMENT INSTANTANE DE', undefined],
+    ['VIREMENT DE HelloAssoPay QV7L9AAAAAA9G5Y HELLOASSO 3800000 09-11-2026 REFERENCE : 0190000000000002', 'HelloAssoPay'],
+    ['VIREMENT DE HelloAssoPay', 'HelloAssoPay'],
+    ['VIREMENT DE', undefined], // "VIREMENT DE" followed by spaces only (the importer trims the label)
+    ['VIREMENT DE REFERENCE : 0190000000000003', undefined],
+  ])('reads %j as counterparty %j and keeps the label', async (label, counterparty) => {
+    const found = (await issuerOf()).get(label)
+    expect(found?.label).toBe(label)
+    expect(found?.counterparty).toBe(counterparty)
+  })
+
+  it('gives no counterparty to card, direct debit, cheque, fee and debit lines, even "VIREMENT DE"', async () => {
+    const debits = (await parseTransfers()).transactions.filter((t) => t.amountCents < 0)
+    expect(debits.map((t) => t.label)).toEqual([
+      'ACHAT CB SUPERMARCHE 03.11.26',
+      'PRELEVEMENT SEPA EDF CLIENTS PARTICULIERS',
+      'CHEQUE 1234567',
+      'FRAIS DE TENUE DE COMPTE',
+      'VIREMENT DE M MARTIN',
+      'VIREMENT INSTANTANE DE Sumup Limited DH600000000',
+    ])
+    expect(debits.map((t) => t.counterparty)).toEqual(debits.map(() => undefined))
+  })
+
+  it('keeps the value of a counterparty column over the label pattern', async () => {
+    const csv = 'Date;Libelle;Montant(EUROS);Contrepartie\n05/11/2026;VIREMENT DE M MARTIN;250,00;ASSOCIATION AMIE\n'
+    const preset = BANK_PRESETS.find((p) => p.id === 'la-banque-postale')!
+    const result = await parseStatementFile(new TextEncoder().encode(csv), {
+      mapping: { date: 0, label: 1, amount: 2, counterparty: 3 },
+      preset: preset.id,
+    })
+    expect(result.tabular?.preset?.id).toBe('la-banque-postale')
+    expect(result.transactions[0].counterparty).toBe('ASSOCIATION AMIE')
+  })
+
+  it('defines the pattern on the preset only, so another preset gets no counterparty from a "VIREMENT DE X" label', async () => {
+    expect(BANK_PRESETS.filter((p) => p.counterpartyFromLabel).map((p) => p.id)).toEqual(['la-banque-postale'])
+    const csv = 'Date;Date de valeur;Montant;Libelle;Solde\n03/03/2026;03/03/2026;500,00;VIREMENT DE M DUPONT;1000,00\n'
+    const result = await parseStatementFile(new TextEncoder().encode(csv), {})
+    expect(result.tabular?.preset?.id).toBe('credit-mutuel-cic-montant')
+    expect(result.transactions[0]).toMatchObject({ label: 'VIREMENT DE M DUPONT', counterparty: undefined })
+  })
+})
+
 describe('CSV detection without a preset', () => {
   it('reads a tab separated Windows-1252 file with a preamble, Débit/Crédit and two-digit years', async () => {
     const result = await parse('generic.tsv')

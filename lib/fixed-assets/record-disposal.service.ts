@@ -140,6 +140,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
   const taxation = resolveTaxation(disposalDate)
   const result = computeDisposal({ grossCents, depreciationCents, priceCents, acquisitionDate, disposalDate, depreciable, taxation: taxation.taxation })
   const priceRecorded = input.priceRecorded === true
+  const company = await db.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
   const lines = disposalEntryLines({
     asset: asset.assetAccount,
     depreciation: depreciable ? asset.depreciationAccount : null,
@@ -147,6 +148,7 @@ async function buildPreview(db: Db, companyId: string, asset: DisposalAsset, inp
     depreciationCents,
     priceCents,
     withPrice: !priceRecorded,
+    legalType: company?.legalType,
   })
 
   const warnings: string[] = []

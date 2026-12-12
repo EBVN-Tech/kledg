@@ -134,6 +134,20 @@ describe.skipIf(!available)('fixed asset disposal routes', () => {
     expect(await prisma.accountingEntry.count({ where: { companyId: ids.company } })).toBe(0)
   })
 
+  it('prepares the exit of an association with the book value in 652, not 657 (ANC 2018-06, art. 320-2)', async () => {
+    await prisma.company.update({ where: { id: ids.company }, data: { legalType: 'ASSOCIATION' } })
+    try {
+      const res = await post(ids.van, { disposalDate: '2026-06-30', kind: 'scrap', dryRun: true })
+      expect(res.status).toBe(200)
+      const preview = (await res.json()) as DisposalPreview
+      const codes = preview.lines.map((l) => l.code)
+      expect(codes).toEqual(['281820', '652', '218200'])
+      expect(preview.lines[1]).toMatchObject({ debitCents: 1_200_000 - preview.depreciationCents, creditCents: 0 })
+    } finally {
+      await prisma.company.update({ where: { id: ids.company }, data: { legalType: 'SAS' } })
+    }
+  })
+
   it('records the exit with its draft entry in the OD journal, and replaces the draft when recorded again', async () => {
     const first = (await (await post(ids.van, { disposalDate: '2026-06-30', kind: 'sale', price: 9000 })).json()) as DisposalPreview
     expect(first.entry?.id).toBeTruthy()

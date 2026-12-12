@@ -29,7 +29,7 @@
  *   unanimously when the statuts are silent (C. civ. 1852, 1853, 1856). No
  *   legal six-month deadline and no filing with the greffe.
  *
- * Other forms (SNC, SCS, SCA, EI) are not covered: the pack says so instead
+ * Other forms (SNC, SCS, SCA, EI, association) are not covered: the pack says so instead
  * of guessing.
  */
 
@@ -239,6 +239,7 @@ const FORM_OF: Record<string, ApprovalForm> = {
 export function unsupportedReason(legalType: string | null | undefined): string | null {
   if (!legalType) return "La forme juridique de la société n'est pas renseignée : indiquez-la dans les informations de la société."
   if (FORM_OF[legalType]) return null
+  if (legalType === 'ASSOCIATION') return "L'approbation des comptes n'est pas encore gérée pour les associations dans Kledg."
   if (legalType === 'EI') return "Un entrepreneur individuel n'a pas d'associés : il n'y a pas d'approbation des comptes."
   return `La forme juridique ${legalType} n'est pas encore prise en charge (SNC, SCS et SCA ont des règles propres) : faites préparer ces documents par votre conseil.`
 }

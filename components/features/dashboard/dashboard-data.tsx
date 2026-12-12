@@ -3,6 +3,7 @@
 import * as React from 'react'
 
 import type { ServedSource, WidgetDataBySource } from '@/lib/dashboard/load-widget-data.service'
+import { termsOf } from '@/lib/companies/vocabulary'
 import { useCompanyOnboarding } from '@/components/features/onboarding/use-company-onboarding'
 
 /**
@@ -21,6 +22,8 @@ export type SourceState<T> =
 interface DashboardDataContext {
   companyId: string
   fiscalYearId: string
+  /** Legal type of the company, for the words of its widgets (lib/companies/vocabulary.ts). */
+  legalType: string | null
   states: Record<string, SourceState<unknown>>
   request: (source: ServedSource, force?: boolean) => void
   onboarding: ReturnType<typeof useCompanyOnboarding>
@@ -46,11 +49,13 @@ async function fetchSource(companyId: string, source: ServedSource, fiscalYearId
 export function DashboardDataProvider({
   companyId,
   fiscalYearId,
+  legalType = null,
   onboarding,
   children,
 }: {
   companyId: string
   fiscalYearId: string
+  legalType?: string | null
   onboarding: ReturnType<typeof useCompanyOnboarding>
   children: React.ReactNode
 }) {
@@ -80,8 +85,8 @@ export function DashboardDataProvider({
   )
 
   const value = React.useMemo(
-    () => ({ companyId, fiscalYearId, states, request, onboarding }),
-    [companyId, fiscalYearId, states, request, onboarding],
+    () => ({ companyId, fiscalYearId, legalType, states, request, onboarding }),
+    [companyId, fiscalYearId, legalType, states, request, onboarding],
   )
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
@@ -101,6 +106,11 @@ export function useWidgetSource<S extends ServedSource>(source: S) {
   const state = (states[keyOf(source, fiscalYearId)] ?? { status: 'loading' }) as SourceState<WidgetDataBySource[S]>
   const retry = React.useCallback(() => request(source, true), [request, source])
   return { state, retry, companyId }
+}
+
+/** The words of the company's kind of entity (excédent or bénéfice, ...) for the widgets. */
+export function useDashboardTerms() {
+  return termsOf(useDashboardContext().legalType)
 }
 
 export function useDashboardOnboarding() {

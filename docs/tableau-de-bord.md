@@ -81,6 +81,15 @@ disposition enregistrée. Un nouveau widget apparaît dans le catalogue des
 utilisateurs qui ont déjà personnalisé leur tableau de bord, et dans la
 disposition par défaut de ceux qui ne l'ont pas fait.
 
+## Vocabulaire selon la forme juridique
+
+La page transmet la forme juridique de la société au tableau de bord
+(`legalType`), qui choisit les mots avec `termsOf` (`lib/companies/vocabulary.ts`) :
+pour une association, le badge du résultat dit « Excédent » ou « Déficit » et
+l'état vide « Aucun exercice pour cette association » ; pour toute autre
+société (forme absente comprise), « Bénéfice », « Perte » et « société ».
+Un widget lit ces mots avec `useDashboardTerms` (`dashboard-data.tsx`).
+
 ## Ajouter un widget
 
 1. Sa définition dans `WIDGETS` (`lib/dashboard/widgets.ts`), avec une source

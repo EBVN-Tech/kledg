@@ -71,7 +71,8 @@ function installFetch(opts: { plan?: (d: number, o: number) => Plan; post?: Resp
   vi.stubGlobal('fetch', fetchMock)
 }
 
-function renderDialog(legalType: string | null = 'SARL') {
+function renderDialog(overrides: { legalType?: string | null } = {}) {
+  const legalType = 'legalType' in overrides ? overrides.legalType : 'SARL'
   const onOpenChange = vi.fn()
   const onDone = vi.fn()
   render(<ResultAllocationDialog companyId={COMPANY} legalType={legalType} fiscalYear={FY} open onOpenChange={onOpenChange} onDone={onDone} />)
@@ -212,7 +213,7 @@ describe('ResultAllocationDialog', () => {
 
     it('shows only the refusal and a Fermer button, with no form and no request', async () => {
       installFetch()
-      renderDialog('ASSOCIATION')
+      renderDialog({ legalType: 'ASSOCIATION' })
 
       expect(screen.getByRole('heading', { name: 'Affecter le résultat 2024' })).toBeInTheDocument()
       expect(screen.getByText('Cette action enregistre l\'affectation du résultat de l\'exercice précédent.')).toBeInTheDocument()
@@ -230,7 +231,7 @@ describe('ResultAllocationDialog', () => {
 
     it('focuses Fermer on open and closes on Escape and on click', async () => {
       installFetch()
-      const { onOpenChange, user } = renderDialog('ASSOCIATION')
+      const { onOpenChange, user } = renderDialog({ legalType: 'ASSOCIATION' })
       const close = screen.getAllByRole('button', { name: 'Fermer' }).find((b) => b.textContent?.trim() === 'Fermer')!
       await waitFor(() => expect(close).toHaveFocus())
 
@@ -242,9 +243,15 @@ describe('ResultAllocationDialog', () => {
       expect(onOpenChange).toHaveBeenCalledWith(false)
     })
 
+    it('keeps the form when the legal type is not filled in', async () => {
+      installFetch()
+      renderDialog({ legalType: null })
+      expect(await screen.findByText('Bénéfice à affecter (120)')).toBeInTheDocument()
+    })
+
     it('keeps the form of a société untouched', async () => {
       installFetch()
-      renderDialog('SAS')
+      renderDialog({ legalType: 'SAS' })
 
       expect(await screen.findByText('Bénéfice à affecter (120)')).toBeInTheDocument()
       expect(screen.getByLabelText("Date de l'assemblée")).toBeInTheDocument()
@@ -255,7 +262,7 @@ describe('ResultAllocationDialog', () => {
 
     it('shows a skeleton while the legal type is unknown, with no form, no alert and no request', async () => {
       installFetch()
-      renderDialog(null)
+      renderDialog({ legalType: undefined })
 
       expect(screen.getByRole('dialog').querySelector('[aria-busy="true"]')).not.toBeNull()
       expect(screen.queryByLabelText('Dividendes')).not.toBeInTheDocument()
@@ -266,7 +273,7 @@ describe('ResultAllocationDialog', () => {
 
     it('keeps the refusal inside a 320 px viewport: static text in a wrapping alert', () => {
       installFetch()
-      renderDialog('ASSOCIATION')
+      renderDialog({ legalType: 'ASSOCIATION' })
       const alert = screen.getByRole('alert')
       expect(alert.className).not.toMatch(/whitespace-nowrap/)
       expect(screen.getByRole('dialog').className).toMatch(/max-w-/)

@@ -545,6 +545,7 @@ export default function FiscalYearsPage() {
 
       <ResultAllocationDialog
         companyId={companyId}
+        legalType={companyData ? (companyData.legalType ?? null) : undefined}
         fiscalYear={allocationYear}
         open={allocationYear !== null}
         onOpenChange={(open) => {

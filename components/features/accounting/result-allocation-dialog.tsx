@@ -9,7 +9,7 @@
 
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Loader2 } from 'lucide-react'
+import { Info, Loader2 } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -21,8 +21,10 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Skeleton } from '@/components/ui/skeleton'
 import { AmountInput } from '@/components/ui/amount-input'
 import { DateInput } from '@/components/ui/date-input'
+import { allocationUnsupportedReason } from '@/lib/accounting/result-allocation/compute'
 
 interface Plan {
   result: number
@@ -39,6 +41,8 @@ interface Plan {
 
 interface Props {
   companyId: string
+  /** The company's legal type: undefined while the company is not loaded (no form, no request until it is), null when not filled in. */
+  legalType: string | null | undefined
   fiscalYear: { id: string; year: number; startDate: string; endDate: string } | null
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -48,20 +52,23 @@ interface Props {
 const euros = (amount: number) =>
   new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(amount)
 
-export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChange, onDone }: Props) {
+export function ResultAllocationDialog({ companyId, legalType, fiscalYear, open, onOpenChange, onDone }: Props) {
   const [date, setDate] = useState('')
   const [dividends, setDividends] = useState<number | null>(0)
   const [otherReserves, setOtherReserves] = useState<number | null>(0)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  // The refusal text comes from lib/: the dialog only shows it
+  const refusal = allocationUnsupportedReason(legalType)
+  const formEnabled = legalType !== undefined && refusal === null
 
   useEffect(() => {
-    if (open && fiscalYear) setDate(`${fiscalYear.startDate.slice(0, 4)}-06-30`)
-  }, [open, fiscalYear])
+    if (open && fiscalYear && formEnabled) setDate(`${fiscalYear.startDate.slice(0, 4)}-06-30`)
+  }, [open, fiscalYear, formEnabled])
 
   useEffect(() => {
-    if (!open || !fiscalYear) return
+    if (!open || !fiscalYear || !formEnabled) return
     const controller = new AbortController()
     const params = new URLSearchParams({
       dividends: String((dividends ?? 0) / 100),
@@ -76,7 +83,7 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
       .catch(() => {})
       .finally(() => setLoading(false))
     return () => controller.abort()
-  }, [open, fiscalYear, companyId, dividends, otherReserves])
+  }, [open, fiscalYear, formEnabled, companyId, dividends, otherReserves])
 
   const submit = async () => {
     if (!fiscalYear) return
@@ -102,6 +109,35 @@ export function ResultAllocationDialog({ companyId, fiscalYear, open, onOpenChan
 
   const previousYear = fiscalYear ? Number(fiscalYear.startDate.slice(0, 4)) - 1 : null
   const nothing = plan !== null && plan.result === 0
+
+  if (!formEnabled) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Affecter le résultat {previousYear ?? ''}</DialogTitle>
+            <DialogDescription>Cette action enregistre l&apos;affectation du résultat de l&apos;exercice précédent.</DialogDescription>
+          </DialogHeader>
+          {refusal ? (
+            <Alert>
+              <Info aria-hidden />
+              <AlertDescription>{refusal}</AlertDescription>
+            </Alert>
+          ) : (
+            <div aria-busy="true" className="space-y-2">
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)} autoFocus>
+              Fermer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

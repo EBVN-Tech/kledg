@@ -359,7 +359,7 @@ describe.skipIf(!available)('statements built from seeded entries', () => {
     })
 
     it('answers 400 when the previous fiscal year of a PDF does not end before the current one starts (art. 421-1)', async () => {
-      const refused = { status: 400, message: expect.stringContaining('précédent') }
+      const refused = { statusCode: 400, message: expect.stringContaining('précédent') }
       for (const [current, previous] of [
         [ids.assoFy2025, ids.assoFy2025],
         [ids.assoFy2024, ids.assoFy2025],

@@ -13,6 +13,7 @@ import { EmptyState, PageHeader } from '@/components/shared'
 import { useCompanyAccess } from '@/components/features/companies/company-access'
 import { useCompanyOnboarding } from '@/components/features/onboarding/use-company-onboarding'
 import { GUIDE_PARAM } from '@/components/features/onboarding/guide-link'
+import { termsOf } from '@/lib/companies/vocabulary'
 import { docsUrl } from '@/lib/docs-links'
 import { defaultLayout } from '@/lib/dashboard/layout'
 import { cn } from '@/lib/utils'
@@ -60,9 +61,10 @@ const EDIT_INSTRUCTIONS =
 /**
  * Company dashboard: widgets chosen by each user (lib/dashboard/widgets.ts),
  * each loading its own data, and an edit mode ("Personnaliser") to show,
- * hide, reorder and resize them, saved per user and per company.
+ * hide, reorder and resize them, saved per user and per company. The
+ * legal type (given by the page) picks the words: association or société.
  */
-export function Dashboard({ companyId }: { companyId: string }) {
+export function Dashboard({ companyId, legalType = null }: { companyId: string; legalType?: string | null }) {
   const access = useCompanyAccess()
   // The invitation to set a cash threshold goes to who may set it (company settings).
   const canSetForecastThreshold = access.can({ settings: ['update'] })
@@ -278,14 +280,14 @@ export function Dashboard({ companyId }: { companyId: string }) {
       {noFiscalYear ? (
         <>
           {guide && guideVisible(guide) ? (
-            <DashboardDataProvider companyId={companyId} fiscalYearId="" onboarding={onboarding}>
+            <DashboardDataProvider companyId={companyId} fiscalYearId="" legalType={legalType} onboarding={onboarding}>
               <DashboardGrid items={[{ id: 'guide-demarrer', size: 'L' }]} />
             </DashboardDataProvider>
           ) : null}
           <EmptyState
             bordered
             icon={CalendarPlus}
-            title="Aucun exercice pour cette société"
+            title={`Aucun exercice pour cette ${termsOf(legalType).entity}`}
             description="Créez le premier exercice comptable (en général du 1er janvier au 31 décembre) pour commencer à saisir des écritures et suivre vos chiffres ici."
             action={
               <Button size="sm" asChild>
@@ -315,7 +317,7 @@ export function Dashboard({ companyId }: { companyId: string }) {
           ))}
         </div>
       ) : (
-        <DashboardDataProvider companyId={companyId} fiscalYearId={fiscalYearId} onboarding={onboarding}>
+        <DashboardDataProvider companyId={companyId} fiscalYearId={fiscalYearId} legalType={legalType} onboarding={onboarding}>
           {editing ? (
             <EditableDashboardGrid
               items={draft}

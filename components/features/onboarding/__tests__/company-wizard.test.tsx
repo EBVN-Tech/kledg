@@ -545,7 +545,7 @@ describe('CompanyWizard, display mode step (first run, docs/mode-simple.md)', ()
 
 describe('CompanyWizard, association (loi 1901)', () => {
   const stepsNav = () => screen.getByRole('navigation', { name: 'Étapes de la création' })
-  const rnaInput = () => screen.getByLabelText('Numéro RNA (facultatif)') as HTMLInputElement
+  const rnaInput = () => screen.getByLabelText(/^Numéro RNA\s*\(facultatif\)$/) as HTMLInputElement
   const summary = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement
 
   async function fillAssociation(user: UserEvent, name = 'EBVN') {
@@ -554,7 +554,12 @@ describe('CompanyWizard, association (loi 1901)', () => {
     await chooseLegalType(user, /^Association$/)
   }
 
-  const textOfPage = () => document.body.textContent ?? ''
+  /** The visible text of the page, without the legal form options (Radix keeps a hidden native select listing every form). */
+  const textOfPage = () => {
+    const clone = document.body.cloneNode(true) as HTMLElement
+    clone.querySelectorAll('select').forEach((element) => element.remove())
+    return clone.textContent ?? ''
+  }
 
   it('offers Association once in the legal form list, not as "Association (Association)"', async () => {
     const user = userEvent.setup()
@@ -589,6 +594,15 @@ describe('CompanyWizard, association (loi 1901)', () => {
     expect(screen.getByText("Identité de l'association")).toBeInTheDocument()
     expect(rnaInput()).toHaveFocus()
     expect(rnaInput()).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('words the missing name error for an association', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await chooseLegalType(user, /^Association$/)
+    await user.click(screen.getByRole('button', { name: 'Continuer' }))
+    expect(await screen.findByText("Indiquez le nom de l'association.")).toBeInTheDocument()
+    expect(screen.queryByText('Indiquez le nom de la société.')).toBeNull()
   })
 
   it('accepts an empty RNA, and normalizes a typed one on blur', async () => {
@@ -794,15 +808,15 @@ describe('CompanyWizard, association (loi 1901)', () => {
     const user = userEvent.setup()
     render(<CompanyWizard />)
     await fillAssociation(user)
-    expect(textOfPage()).not.toMatch(/soci[ée]t/i)
+    expect(textOfPage().match(/.{0,40}soci[ée]t.{0,40}/gi)).toBeNull()
     await continueTo(user, 'Premier exercice dans Kledg')
-    expect(textOfPage()).not.toMatch(/soci[ée]t/i)
+    expect(textOfPage().match(/.{0,40}soci[ée]t.{0,40}/gi)).toBeNull()
     expect(screen.getByRole('radio', { name: /L'association vient d'être créée/ })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /L'association existait déjà/ })).toBeInTheDocument()
     await user.click(screen.getByText('Les règles de durée'))
     expect(screen.getAllByRole('listitem').filter((li) => /CGI, art\. 209/.test(li.textContent ?? ''))).toHaveLength(0)
     await continueTo(user, 'Vérifier avant de créer')
-    expect(textOfPage()).not.toMatch(/soci[ée]t/i)
+    expect(textOfPage().match(/.{0,40}soci[ée]t.{0,40}/gi)).toBeNull()
     expect(screen.getByRole('button', { name: "Créer l'association" })).toBeInTheDocument()
   })
 
@@ -832,7 +846,8 @@ describe('CompanyWizard, association (loi 1901)', () => {
     await continueTo(user, 'Premier exercice dans Kledg')
     await continueTo(user, 'Vérifier avant de créer')
     await user.click(screen.getByRole('button', { name: "Créer l'association" }))
-    expect(await screen.findByRole('heading', { name: 'Comment voulez-vous utiliser Kledg ?' })).toBeInTheDocument()
+    // The closed legal form select can leave the page aria-hidden in jsdom: look the heading up by its text.
+    expect(await screen.findByText(/Comment voulez-vous utiliser Kledg/)).toBeInTheDocument()
     expect(within(stepsNav()).getByText(/Étape 4 sur 4 : Utilisation/)).toBeInTheDocument()
   })
 })

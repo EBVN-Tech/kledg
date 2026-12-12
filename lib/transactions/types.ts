@@ -5,6 +5,20 @@
 import type { BankTransaction } from '@prisma/client';
 
 /**
+ * Where a donation comes from (association loi 1901): 'transfer' is a bank
+ * transfer received from a donor, 'helloasso' a payout of HelloAsso (one
+ * transfer for several online donations). A rule with a source books a
+ * credit to 75411 "Dons manuels" (ANC 2018-06, art. 320-2) and its entries
+ * keep the source (AccountingEntry.donationSource).
+ */
+export const DONATION_SOURCES = ['transfer', 'helloasso'] as const;
+export type DonationSource = (typeof DONATION_SOURCES)[number];
+
+export function isDonationSource(value: unknown): value is DonationSource {
+  return typeof value === 'string' && (DONATION_SOURCES as readonly string[]).includes(value);
+}
+
+/**
  * Result of matching a transaction against a rule
  */
 export interface TransactionMatchResult {

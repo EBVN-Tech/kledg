@@ -62,6 +62,7 @@ function rule(id: string, conditions: TransactionRuleCondition[], extra: Partial
     defaultVatAccountCode: null,
     autoCreate: false,
     requireApproval: false,
+    donationSource: null,
     usageCount: 0,
     lastUsedAt: null,
     createdAt: new Date('2025-01-01T00:00:00Z'),
@@ -162,5 +163,28 @@ describe('findMatchingRules', () => {
     expect(matches([condition('attachment', 'equals', 'no')], withDoc)).toBe(false)
     expect(matches([condition('attachment', 'equals', 'no')])).toBe(true)
     expect(matches([condition('attachment', 'equals', null)])).toBe(false)
+  })
+})
+
+describe('findMatchingRules, donation rules', () => {
+  const helloAssoLabel = 'VIREMENT SEPA HELLOASSO'
+  const labelConditions = () => [condition('label', 'contains', 'helloasso')]
+  const donationRule = (source: string | null) => rule('don', labelConditions(), { donationSource: source })
+  const credit: EnrichedTransaction = { ...transaction, label: helloAssoLabel, side: 'credit', amount: new Prisma.Decimal('320.00') }
+  const debit: EnrichedTransaction = { ...credit, side: 'debit', amount: new Prisma.Decimal('-320.00') }
+
+  it.each(['transfer', 'helloasso'])('matches a credit through a rule with the donation source %s', (source) => {
+    expect(findMatchingRules([donationRule(source)], credit).map((m) => m.ruleId)).toEqual(['don'])
+  })
+
+  it.each(['transfer', 'helloasso'])('never matches a debit through a rule with the donation source %s, whatever its conditions', (source) => {
+    expect(findMatchingRules([donationRule(source)], debit)).toEqual([])
+    // Even a rule that asks for the debit side itself
+    const asksForDebit = rule('don', [...labelConditions(), condition('side', 'equals', 'debit')], { donationSource: source })
+    expect(findMatchingRules([asksForDebit], debit)).toEqual([])
+  })
+
+  it('still matches a debit through a rule without donation source', () => {
+    expect(findMatchingRules([donationRule(null)], debit).map((m) => m.ruleId)).toEqual(['don'])
   })
 })

@@ -137,3 +137,64 @@ describe('Informations page, RNA number', () => {
     expect(patchBody()).not.toHaveProperty('rna')
   })
 })
+
+describe('Informations page, capital card', () => {
+  const capital = { totalShares: 1000, shareNominalValue: '10' }
+
+  it('renders no capital card nor capital field for an association', async () => {
+    company = { ...base, ...capital }
+    render(<CompanyInformationsPage />)
+    await screen.findByLabelText('Numéro RNA')
+    expect(screen.queryByText('Capital social')).toBeNull()
+    expect(screen.queryByLabelText('Nombre total de parts')).toBeNull()
+    expect(screen.queryByLabelText(/Valeur nominale/)).toBeNull()
+    expect(screen.queryByLabelText(/Capital social total/)).toBeNull()
+  })
+
+  it('shows the capital card of a company', async () => {
+    company = { ...base, ...capital, legalType: 'SAS', rna: null }
+    render(<CompanyInformationsPage />)
+    expect(await screen.findByText('Capital social')).toBeInTheDocument()
+    expect(screen.getByLabelText('Nombre total de parts')).toHaveValue(1000)
+  })
+
+  it('sends no capital field when saving an association', async () => {
+    company = { ...base, ...capital }
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    const input = await screen.findByLabelText('Numéro RNA')
+    await user.clear(input)
+    await user.type(input, 'W751234567')
+    await user.click(saveButton())
+    await waitFor(() => expect(patchBody()).toMatchObject({ rna: 'W751234567' }))
+    expect(patchBody()).not.toHaveProperty('totalShares')
+    expect(patchBody()).not.toHaveProperty('shareNominalValue')
+    expect(patchBody()).not.toHaveProperty('shareCapital')
+  })
+
+  it('still sends the capital of a company', async () => {
+    company = { ...base, ...capital, legalType: 'SAS', rna: null }
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    const input = await screen.findByLabelText('Nombre total de parts')
+    await user.clear(input)
+    await user.type(input, '2000')
+    await user.click(saveButton())
+    await waitFor(() => expect(patchBody()).toMatchObject({ totalShares: 2000, shareNominalValue: 10, shareCapital: 20000 }))
+  })
+
+  it('hides the card when the form changes to Association and shows it again with the typed values', async () => {
+    company = { ...base, ...capital, legalType: 'SAS', rna: null }
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    const input = await screen.findByLabelText('Nombre total de parts')
+    await user.clear(input)
+    await user.type(input, '2000')
+    await chooseForm(user, /^Association$/)
+    expect(screen.queryByText('Capital social')).toBeNull()
+    expect(screen.queryByLabelText('Nombre total de parts')).toBeNull()
+    await chooseForm(user, /^SAS /)
+    expect(screen.getByText('Capital social')).toBeInTheDocument()
+    expect(screen.getByLabelText('Nombre total de parts')).toHaveValue(2000)
+  })
+})

@@ -386,6 +386,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
     isFirst: fiscalYear.isFirst,
     subjectToCorporateTax: !isAssociation && values.corporateTaxRegime !== null,
     foundationDate: values.foundationDate,
+    legalType,
   })
   const vat = vatOptions({ start: fiscalYear.startDate || today, end: fiscalYear.endDate || fiscalYear.startDate || today, today })
   const corporateTaxOptions = isOptions({ closing: fiscalYear.endDate || fiscalYear.startDate || today, legalPerson: !isIndividual })

@@ -172,7 +172,8 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
         const { allocations, unmapped, ambiguous } = allocateAccounts(
           rules,
           [account(code, side === 'debit' ? 100 : 0, side === 'credit' ? 100 : 0)],
-          'balance-sheet'
+          'balance-sheet',
+          { variant, asOf: '2026-01-01' }
         )
         if (unmapped.length > 0) problems.push(`${code} ${side}: unmapped`)
         if (ambiguous.length > 0) problems.push(`${code} ${side}: ambiguous ${ambiguous[0].lineIds.join(' / ')}`)
@@ -188,7 +189,8 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
       const { allocations } = allocateAccounts(
         rules,
         [account(code, side === 'debit' ? 100 : 0, side === 'credit' ? 100 : 0)],
-        'balance-sheet'
+        'balance-sheet',
+        { variant, asOf: '2026-01-01' }
       )
       return rules.find((r) => r.id === allocations[0].lineId)!.lineLabel
     }
@@ -218,7 +220,7 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
 
   it('deducts the depreciation of donated assets from their line', () => {
     const place = (code: string) =>
-      allocateAccounts(rules, [account(code, 0, 100)], 'balance-sheet').allocations[0]
+      allocateAccounts(rules, [account(code, 0, 100)], 'balance-sheet', { variant, asOf: '2026-01-01' }).allocations[0]
     expect(rules.find((r) => r.id === place('2804').lineId)!.lineLabel).toBe("Donations temporaires d'usufruit")
     expect(place('2804').slot).toBe('amortissement')
     expect(rules.find((r) => r.id === place('294').lineId)!.lineLabel).toBe(
@@ -245,7 +247,7 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
       account('75411', 0, 7_500_00),
       account('6226', 500_00),
     ]
-    const sheet = buildBalanceSheet({ companyId: 'c', fiscalYearId: 'fy', reportVariant: variant, rules, accounts })
+    const sheet = buildBalanceSheet({ companyId: 'c', fiscalYearId: 'fy', reportVariant: variant, rules, accounts, fiscalYearStart: '2026-01-01' })
     expect(sheet.imbalance).toBeUndefined()
     expect(sheet.warnings).toEqual([])
     expect(sheet.actifTotal).toBe(35_000)
@@ -276,7 +278,7 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
   })
 
   it('exposes the line that receives the year result', () => {
-    const sheet = buildBalanceSheet({ companyId: 'c', fiscalYearId: 'fy', reportVariant: variant, rules, accounts: [] })
+    const sheet = buildBalanceSheet({ companyId: 'c', fiscalYearId: 'fy', reportVariant: variant, rules, accounts: [], fiscalYearStart: '2026-01-01' })
     expect(sheet.resultLineId).toBe(lineOf("Excédent ou déficit de l'exercice").id)
   })
 
@@ -293,7 +295,7 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
 describe('the PCG balance sheet', () => {
   it('exposes the line that receives the year result', () => {
     const rules = defaultBalanceSheetRules('complete')
-    const sheet = buildBalanceSheet({ companyId: 'c', fiscalYearId: 'fy', reportVariant: 'complete', rules, accounts: [] })
+    const sheet = buildBalanceSheet({ companyId: 'c', fiscalYearId: 'fy', reportVariant: 'complete', rules, accounts: [], fiscalYearStart: '2026-01-01' })
     expect(sheet.resultLineId).toBe(rules.find((r) => r.lineLabel === "Résultat de l'exercice")!.id)
   })
 

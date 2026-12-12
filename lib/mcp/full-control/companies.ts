@@ -124,6 +124,7 @@ const createCompanyTool = instanceTool({
       isFirst: data.firstFiscalYear.isFirst,
       subjectToCorporateTax: data.corporateTaxRegime !== null,
       foundationDate: data.foundationDate,
+      legalType: data.legalType,
     })
     const capital = shareCapitalCents(data.totalShares, data.shareNominalValueCents)
     return {

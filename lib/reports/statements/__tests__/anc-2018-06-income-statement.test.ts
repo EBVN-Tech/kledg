@@ -251,6 +251,7 @@ describe.each(VARIANTS)('the ANC 2018-06 income statement (%s)', (variant) => {
       reportVariant: variant,
       rules: defaultBalanceSheetRules(variant, 'anc-2018-06'),
       accounts,
+      fiscalYearStart: '2026-01-01',
     })
     expect(valueOf([...is.produits.lines, ...is.charges.lines], 'EXCEDENT OU DEFICIT')).toBe(7_800)
     expect(bs.netResult).toBe(7_800)

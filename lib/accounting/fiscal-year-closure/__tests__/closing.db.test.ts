@@ -910,7 +910,8 @@ describe.skipIf(!available)('result allocation (affectation du résultat)', () =
     expect(amounts).toEqual({ '120': 8600, '1068': -3000, '110': -5600 })
     const labels = Object.fromEntries(entry.lines.map((l) => [l.account.code, l.account.label]))
     expect(labels['1068']).toBe("Réserves pour projet de l'entité")
-    expect(labels['120']).toBe("Résultat de l'exercice - excédent")
+    // 120 was created by the closing: ensureAccounts never relabels an existing account
+    expect(labels['120']).toBe("Résultat de l'exercice - bénéfice")
   })
 
   it('refuses a dividend for an association and writes no entry (loi du 1er juillet 1901, art. 1)', async () => {

@@ -21,7 +21,24 @@ export interface BankPreset {
   columns: Partial<Record<ColumnRole, string | string[]>>
   dateFormat?: DateFormat
   decimalSeparator?: DecimalSeparator
+  /**
+   * Reads the issuer of a received transfer from its label, for credit lines of a file that has no
+   * counterparty column. One capture group, the issuer (the TypeScript target has no named groups); a column value is never overridden. Declarative and
+   * per bank: other presets define none.
+   */
+  counterpartyFromLabel?: RegExp
 }
+
+/**
+ * La Banque Postale received transfers: "VIREMENT DE <name>" or "VIREMENT INSTANTANE DE <name>". The
+ * name is the words after the prefix, up to the first word that holds a digit (bank, payout or date
+ * references), the word REFERENCE or the words "Virement permanent". Case-insensitive; no name, no match.
+ * Label forms come from a real La Banque Postale PDF statement (names and references replaced): the CSV
+ * export is not available yet, so the statement's two lines are assumed joined by a space or cut after
+ * the first one; both give the same name.
+ */
+export const LA_BANQUE_POSTALE_TRANSFER_PATTERN =
+  /^VIREMENT (?:INSTANTANE )?DE\s+((?:(?!(?:REFERENCE|Virement\s+permanent)(?:\s|$))[^\s\d]+(?:\s+|$))+)/i
 
 export const BANK_PRESETS: BankPreset[] = [
   {
@@ -126,6 +143,7 @@ export const BANK_PRESETS: BankPreset[] = [
     columns: { date: 'date', label: 'libelle', amount: 'montant euros' },
     dateFormat: 'dd/mm/yyyy',
     decimalSeparator: ',',
+    counterpartyFromLabel: LA_BANQUE_POSTALE_TRANSFER_PATTERN,
   },
   {
     // Header "dateOp;dateVal;label;category;categoryParent;supplierFound;amount;comment;

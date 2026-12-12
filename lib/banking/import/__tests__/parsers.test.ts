@@ -97,7 +97,7 @@ describe('La Banque Postale: transfer issuer read from the label', () => {
       'PRELEVEMENT SEPA EDF CLIENTS PARTICULIERS',
       'CHEQUE 1234567',
       'FRAIS DE TENUE DE COMPTE',
-      'VIREMENT DE M MARTIN',
+      'VIREMENT DE M LEROY',
       'VIREMENT INSTANTANE DE Sumup Limited DH600000000',
     ])
     expect(debits.map((t) => t.counterparty)).toEqual(debits.map(() => undefined))

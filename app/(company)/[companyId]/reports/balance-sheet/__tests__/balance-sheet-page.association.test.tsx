@@ -115,7 +115,7 @@ const balanceSheetCalls = () =>
     .map((url) => url.searchParams.get('fiscalYearId'))
 
 const headersOf = (table: HTMLElement) => within(table).getAllByRole('columnheader').map((h) => h.textContent?.trim())
-const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent?.replace(/ /g, ' ').trim())
+const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent?.replace(/[\u00a0\u202f]/g, ' ').trim())
 const rowOf = (table: HTMLElement, label: string | RegExp) => within(table).getByText(label).closest('tr') as HTMLElement
 
 describe('balance sheet page of an association', () => {
@@ -135,12 +135,11 @@ describe('balance sheet page of an association', () => {
   it('says which years N and N-1 are, with their periods', async () => {
     render(<BalanceSheetPage />)
     await screen.findByRole('table', { name: 'Actif' })
-    expect(
-      screen.getByText(
-        'Exercice N : 2026 (du 01/01/2026 au 31/12/2026). Exercice N-1 : 2025 (du 01/01/2025 au 31/12/2025).',
-      ),
-    ).toBeInTheDocument()
-    expect(screen.getByText(/Exercice N-1 : montants nets d.amortissements \(règlement ANC 2018-06, art\. 421-1\)\./)).toBeInTheDocument()
+    // A no-break space before each colon, as elsewhere in the app
+    expect(document.getElementById('bs-periods')?.textContent).toContain(
+      'Exercice N\u00a0: 2026 (du 01/01/2026 au 31/12/2026). Exercice N-1\u00a0: 2025 (du 01/01/2025 au 31/12/2025).',
+    )
+    expect(screen.getByText(/Exercice N-1\s: montants nets d.amortissements \(règlement ANC 2018-06, art\. 421-1\)\./)).toBeInTheDocument()
   })
 
   it('shows an empty N-1 column, and sends no request for it, on the first fiscal year', async () => {
@@ -150,11 +149,9 @@ describe('balance sheet page of an association', () => {
 
     expect(headersOf(passif)).toEqual(['Libellé', 'Exercice N', 'Exercice N-1'])
     expect(cellsOf(rowOf(passif, 'Fonds propres sans droit de reprise')).slice(1)).toEqual(['5 000,00 €', ''])
-    expect(
-      screen.getByText(
-        /Exercice N-1 : aucun exercice précédent, la colonne reste vide\./,
-      ),
-    ).toBeInTheDocument()
+    expect(document.getElementById('bs-periods')?.textContent).toContain(
+      'Exercice N-1\u00a0: aucun exercice précédent, la colonne reste vide.',
+    )
     expect(balanceSheetCalls()).toEqual(['fy-2026'])
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -192,7 +189,7 @@ describe('balance sheet page of an association', () => {
     sheets['fy-2026'] = sheet({ immo: { brut: 1000, amort: 200, net: 800 }, resultLine: 900, netResult: 1200 })
     render(<BalanceSheetPage />)
     const note = await screen.findByText(/en instance d.affectation \(compte 12\)/)
-    expect(note.textContent?.replace(/ /g, ' ')).toBe(
+    expect(note.textContent?.replace(/[\u00a0\u202f]/g, ' ')).toBe(
       "Excédent de l'exercice : 1 200,00 €, et déficit antérieur de 300,00 € en instance d'affectation (compte 12), inclus sur la ligne.",
     )
     expect(document.body.textContent).not.toMatch(/bénéfice|perte/i)
@@ -203,7 +200,7 @@ describe('balance sheet page of an association', () => {
     sheets['fy-2026'] = sheet({ immo: { brut: 1000, amort: 200, net: 800 }, resultLine: 300, netResult: -200 })
     render(<BalanceSheetPage />)
     const note = await screen.findByText(/en instance d.affectation \(compte 12\)/)
-    expect(note.textContent?.replace(/ /g, ' ')).toBe(
+    expect(note.textContent?.replace(/[\u00a0\u202f]/g, ' ')).toBe(
       "Déficit de l'exercice : 200,00 €, et excédent antérieur de 500,00 € en instance d'affectation (compte 12), inclus sur la ligne.",
     )
   })
@@ -212,7 +209,7 @@ describe('balance sheet page of an association', () => {
     sheets['fy-2026'] = sheet({ immo: { brut: 1000, amort: 200, net: 800 }, resultLine: 300, netResult: 0 })
     render(<BalanceSheetPage />)
     const note = await screen.findByText(/en instance d.affectation \(compte 12\)/)
-    expect(note.textContent?.replace(/ /g, ' ')).toBe(
+    expect(note.textContent?.replace(/[\u00a0\u202f]/g, ' ')).toBe(
       "Excédent ou déficit de l'exercice : 0,00 €, et excédent antérieur de 300,00 € en instance d'affectation (compte 12), inclus sur la ligne.",
     )
   })

@@ -164,7 +164,7 @@ describe('differences are reported, never corrected', () => {
 
 describe('plus et moins-values: 2033-C-SD cadre III and 2059-A-SD', () => {
   // The computer sold on 2026-06-30: gross 1 200 €, depreciation 400 € to that day, sold 900 € (IS)
-  const sold = (taxation: 'IS' | 'IR' | 'unknown') =>
+  const sold = (taxation: 'IS' | 'IR' | 'unknown' | 'not-subject') =>
     REGISTER.map((a) => (a.id === 'pc1' ? { ...a, disposal: { kind: 'sale' as const, priceCents: 90_000, depreciable: true, taxation } } : a))
 
   it('lists each recorded exit of the year with its gain, short term under IS, and the box totals', () => {
@@ -186,6 +186,14 @@ describe('plus et moins-values: 2033-C-SD cadre III and 2059-A-SD', () => {
     expect(report.disposals.rows[0]).toMatchObject({ gainCents: 120_000, shortTermCents: 40_000, longTermCents: 80_000 })
     expect(report.disposals.form2033c.find((t) => t.box === '587')?.cents).toBe(80_000)
     expect(report.disposals.form2033c.find((t) => t.box === '581')?.note).toContain("impôt sur le revenu")
+  })
+
+  it('for an association not subject to IS, gives the accounting gain and does not say the regime is missing', () => {
+    const report = buildFixedAssetReport(input({ register: sold('not-subject') }))
+    expect(report.disposals.rows[0]).toMatchObject({ gainCents: 10_000, shortTermCents: null, longTermCents: null })
+    const note = report.disposals.form2033c.find((t) => t.box === '586')?.note
+    expect(note).toContain('Association')
+    expect(note).not.toContain('pas renseigné')
   })
 
   it('splits nothing when the taxation is unknown, and flags an exit date without a recorded exit', () => {

@@ -542,3 +542,312 @@ describe('CompanyWizard, display mode step (first run, docs/mode-simple.md)', ()
     expect(JSON.parse(init.body as string)).toEqual({ mode: 'simple' })
   })
 })
+
+describe('CompanyWizard, association (loi 1901)', () => {
+  const stepsNav = () => screen.getByRole('navigation', { name: 'Étapes de la création' })
+  const rnaInput = () => screen.getByLabelText(/^Numéro RNA\s*\(facultatif\)$/) as HTMLInputElement
+  const summary = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement
+
+  async function fillAssociation(user: UserEvent, name = 'EBVN') {
+    await user.type(screen.getByRole('textbox', { name: /^Nom de/ }), name)
+    await user.type(sirenInput(), VALID_SIREN)
+    await chooseLegalType(user, /^Association$/)
+  }
+
+  /** The visible text of the page, without the legal form options (Radix keeps a hidden native select listing every form). */
+  const textOfPage = () => {
+    const clone = document.body.cloneNode(true) as HTMLElement
+    clone.querySelectorAll('select').forEach((element) => element.remove())
+    return clone.textContent ?? ''
+  }
+
+  it('offers Association once in the legal form list, not as "Association (Association)"', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await user.click(legalTypeTrigger())
+    expect(await screen.findByRole('option', { name: 'Association' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Association \(Association\)/ })).toBeNull()
+    expect(screen.getByRole('option', { name: 'SAS (Société par actions simplifiée)' })).toBeInTheDocument()
+  })
+
+  it('shows the optional RNA field for an association only', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    expect(screen.queryByLabelText(/Numéro RNA/)).toBeNull()
+    await chooseLegalType(user, /^SAS /)
+    expect(screen.queryByLabelText(/Numéro RNA/)).toBeNull()
+    await chooseLegalType(user, /^Association$/)
+    expect(rnaInput()).toHaveAttribute('placeholder', 'ex. W751234567')
+    expect(rnaInput()).toHaveAttribute('autocapitalize', 'characters')
+    expect(screen.getByText('Identité de l\'association')).toBeInTheDocument()
+    await chooseLegalType(user, /^SARL /)
+    expect(screen.queryByLabelText(/Numéro RNA/)).toBeNull()
+  })
+
+  it('refuses a malformed RNA, keeps the step and focuses the field', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    await user.type(rnaInput(), 'W12345678')
+    await user.click(screen.getByRole('button', { name: 'Continuer' }))
+    expect(await screen.findByText('Le numéro RNA commence par W suivi de 9 chiffres.')).toBeInTheDocument()
+    expect(screen.getByText("Identité de l'association")).toBeInTheDocument()
+    expect(rnaInput()).toHaveFocus()
+    expect(rnaInput()).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('words the missing name error for an association', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await chooseLegalType(user, /^Association$/)
+    await user.click(screen.getByRole('button', { name: 'Continuer' }))
+    expect(await screen.findByText("Indiquez le nom de l'association.")).toBeInTheDocument()
+    expect(screen.queryByText('Indiquez le nom de la société.')).toBeNull()
+  })
+
+  it('accepts an empty RNA, and normalizes a typed one on blur', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    await user.type(rnaInput(), 'w123 456 789')
+    await user.tab()
+    expect(rnaInput()).toHaveValue('W123456789')
+    await user.clear(rnaInput())
+    await continueTo(user, 'Premier exercice dans Kledg')
+  })
+
+  it('preselects Association from a 92xx lookup and words the alert for an association', async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({
+        status: 'found',
+        company: {
+          siren: VALID_SIREN,
+          name: 'EBVN',
+          legalType: 'ASSOCIATION',
+          natureJuridique: '9220',
+          activityCode: null,
+          creationDate: '2020-01-01',
+          active: false,
+          headOffice: null,
+        },
+      }),
+    )
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await user.type(sirenInput(), `${VALID_SIREN}{Enter}`)
+    expect(await screen.findByText("Association trouvée dans l'annuaire des entreprises")).toBeInTheDocument()
+    expect(legalTypeTrigger()).toHaveTextContent('Association')
+    expect(screen.getByText(/Le numéro RNA ne vient pas de l'annuaire/)).toBeInTheDocument()
+    expect(screen.getByText('Attention : cette association est indiquée comme cessée.')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Nom de l\'association' })).toHaveValue('EBVN')
+  })
+
+  it('says association when the lookup finds nothing and the form is Association', async () => {
+    fetchMock.mockResolvedValue(Response.json({ status: 'not_found' }))
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await chooseLegalType(user, /^Association$/)
+    await user.type(sirenInput(), VALID_SIREN)
+    await user.click(screen.getByRole('button', { name: 'Rechercher' }))
+    expect(await screen.findByText(/Aucune association publique avec ce SIREN/)).toBeInTheDocument()
+  })
+
+  it('has three steps, without the capital step, and the mobile line follows', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    const items = within(stepsNav()).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual(['1Identité', '2Exercice et TVA', '3Vérifier'])
+    await continueTo(user, 'Premier exercice dans Kledg')
+    expect(within(stepsNav()).getByText('Étape 2 sur 3 : Exercice et TVA')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Continuer' }))
+    expect(await screen.findByText('Vérifier avant de créer')).toBeInTheDocument()
+    expect(screen.queryByText('Capital et associés')).toBeNull()
+    await user.click(screen.getByRole('button', { name: /Retour/ }))
+    expect(await screen.findByText('Premier exercice dans Kledg')).toBeInTheDocument()
+  })
+
+  it('keeps four steps with their labels for another form', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await chooseLegalType(user, /^SAS /)
+    const items = within(stepsNav()).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual(['1Identité', '2Exercice et impôts', '3Capital et associés', '4Vérifier'])
+  })
+
+  it('asks whether the association is liable to VAT (no by default) and shows no corporate tax card', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    await continueTo(user, 'Premier exercice dans Kledg')
+    expect(screen.queryByText('Impôt sur les sociétés')).toBeNull()
+    const group = screen.getByRole('radiogroup', { name: "Assujettissement de l'association à la TVA" })
+    expect(within(group).getByRole('radio', { name: /Non assujettie à la TVA/ })).toBeChecked()
+    expect(screen.queryByRole('radio', { name: /Réel simplifié/ })).toBeNull()
+
+    await user.click(within(group).getByRole('radio', { name: /Assujettie à la TVA/ }))
+    expect(screen.getByRole('heading', { name: 'Régime de TVA' })).toBeInTheDocument()
+    for (const name of [/Réel simplifié/, /Réel normal/, /Franchise en base/]) {
+      expect(screen.getByRole('radio', { name })).not.toBeChecked()
+    }
+    expect(screen.getByText("Une déclaration annuelle (CA12) et deux acomptes dans l'année.")).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Continuer' }))
+    expect(await screen.findByText('Choisissez le régime de TVA.')).toBeInTheDocument()
+    expect(screen.getByText('Premier exercice dans Kledg')).toBeInTheDocument()
+  })
+
+  it('restores the VAT regime chosen before when the association becomes liable again', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    await continueTo(user, 'Premier exercice dans Kledg')
+    await user.click(screen.getByRole('radio', { name: /^Assujettie à la TVA/ }))
+    await user.click(screen.getByRole('radio', { name: /Réel normal/ }))
+    await user.click(screen.getByRole('radio', { name: /Non assujettie à la TVA/ }))
+    expect(screen.queryByRole('radio', { name: /Réel normal/ })).toBeNull()
+    await user.click(screen.getByRole('radio', { name: /^Assujettie à la TVA/ }))
+    expect(screen.getByRole('radio', { name: /Réel normal/ })).toBeChecked()
+  })
+
+  it('creates an association: no IS, no capital, RNA and VAT summary, association toast', async () => {
+    fetchMock.mockResolvedValue(Response.json({ slug: 'ebvn', name: 'EBVN' }, { status: 201 }))
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    // Shares typed under another form are kept in the form but never sent.
+    await fillIdentity(user, 'EBVN')
+    await chooseLegalType(user, /^SAS /)
+    await continueTo(user, 'Premier exercice dans Kledg')
+    await chooseRegimes(user)
+    await continueTo(user, 'Capital et associés')
+    await user.type(screen.getByRole('spinbutton', { name: /Nombre de parts/ }), '1000')
+    await user.click(screen.getByRole('button', { name: 'Ajouter un associé' }))
+    await user.click(screen.getByRole('button', { name: /Retour/ }))
+    await user.click(screen.getByRole('button', { name: /Retour/ }))
+
+    await chooseLegalType(user, /^Association$/)
+    await user.type(rnaInput(), 'W123456789')
+    await continueTo(user, 'Premier exercice dans Kledg')
+    await continueTo(user, 'Vérifier avant de créer')
+
+    expect(summary('Association')).toHaveTextContent('EBVN')
+    expect(summary('Numéro RNA')).toHaveTextContent('W123456789')
+    expect(summary('TVA')).toHaveTextContent('Non assujettie')
+    expect(screen.queryByText('Impôt sur les sociétés', { selector: 'dt' })).toBeNull()
+    expect(screen.queryByText('Capital', { selector: 'dt' })).toBeNull()
+    expect(screen.queryByText('Associés', { selector: 'dt' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: "Créer l'association" }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)
+    expect(body).toMatchObject({
+      legalType: 'ASSOCIATION',
+      rna: 'W123456789',
+      vatRegime: null,
+      corporateTaxRegime: null,
+      totalShares: null,
+      shareNominalValueCents: null,
+      shareholders: [],
+    })
+    expect(toast.success).toHaveBeenCalledWith('Association « EBVN » créée')
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/ebvn'))
+  })
+
+  it('sends the VAT regime chosen by an association liable to VAT, and shows it in the summary', async () => {
+    fetchMock.mockResolvedValue(Response.json({ slug: 'ebvn', name: 'EBVN' }, { status: 201 }))
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    await continueTo(user, 'Premier exercice dans Kledg')
+    await user.click(screen.getByRole('radio', { name: /^Assujettie à la TVA/ }))
+    await user.click(screen.getByRole('radio', { name: /Réel simplifié/ }))
+    await continueTo(user, 'Vérifier avant de créer')
+    expect(summary('TVA')).toHaveTextContent('Assujettie : Réel simplifié')
+    expect(summary('Numéro RNA')).toHaveTextContent('Non renseigné')
+    await user.click(screen.getByRole('button', { name: "Créer l'association" }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)
+    expect(body).toMatchObject({ vatRegime: 'simplified', corporateTaxRegime: null })
+    expect(body).not.toHaveProperty('rna')
+  })
+
+  it('ignores a typed RNA while another form is selected, and gets it back with Association', async () => {
+    fetchMock.mockResolvedValue(Response.json({ slug: 'atelier-lumen', name: 'Atelier Lumen' }))
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillIdentity(user)
+    await chooseLegalType(user, /^Association$/)
+    await user.type(rnaInput(), 'W123456789')
+    await chooseLegalType(user, /^SAS /)
+    expect(screen.queryByLabelText(/Numéro RNA/)).toBeNull()
+    await chooseLegalType(user, /^Association$/)
+    expect(rnaInput()).toHaveValue('W123456789')
+
+    await chooseLegalType(user, /^SAS /)
+    await continueTo(user, 'Premier exercice dans Kledg')
+    await chooseRegimes(user)
+    await continueTo(user, 'Capital et associés')
+    await continueTo(user, 'Vérifier avant de créer')
+    await user.click(screen.getByRole('button', { name: 'Créer la société' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)
+    expect(body.legalType).toBe('SAS')
+    expect(body).not.toHaveProperty('rna')
+  })
+
+  it('brings the corporate tax proposal of the form back when leaving Association', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    await chooseLegalType(user, /^SAS /)
+    await continueTo(user, 'Premier exercice dans Kledg')
+    expect(screen.getByRole('radio', { name: /Régime simplifié d'imposition/ })).toBeChecked()
+  })
+
+  it('says association, never société, on each association step', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    expect(textOfPage().match(/.{0,40}soci[ée]t.{0,40}/gi)).toBeNull()
+    await continueTo(user, 'Premier exercice dans Kledg')
+    expect(textOfPage().match(/.{0,40}soci[ée]t.{0,40}/gi)).toBeNull()
+    expect(screen.getByRole('radio', { name: /L'association vient d'être créée/ })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /L'association existait déjà/ })).toBeInTheDocument()
+    await user.click(screen.getByText('Les règles de durée'))
+    expect(screen.getAllByRole('listitem').filter((li) => /CGI, art\. 209/.test(li.textContent ?? ''))).toHaveLength(0)
+    await continueTo(user, 'Vérifier avant de créer')
+    expect(textOfPage().match(/.{0,40}soci[ée]t.{0,40}/gi)).toBeNull()
+    expect(screen.getByRole('button', { name: "Créer l'association" })).toBeInTheDocument()
+  })
+
+  it('words the failure toasts for an association', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({}))
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    await continueTo(user, 'Premier exercice dans Kledg')
+    await continueTo(user, 'Vérifier avant de créer')
+    await user.click(screen.getByRole('button', { name: "Créer l'association" }))
+    await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith("L'association n'a pas pu être créée. Réessayez."))
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await user.click(screen.getByRole('button', { name: "Créer l'association" }))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenLastCalledWith("L'association n'a pas pu être créée. Vérifiez votre connexion et réessayez."),
+    )
+  })
+
+  it('adds the display mode step after the three association steps', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ slug: 'ebvn', name: 'EBVN' }))
+    const user = userEvent.setup()
+    render(<CompanyWizard askDisplayMode />)
+    expect(within(stepsNav()).getByText(/Étape 1 sur 5/)).toBeInTheDocument()
+    await fillAssociation(user)
+    expect(within(stepsNav()).getByText(/Étape 1 sur 4/)).toBeInTheDocument()
+    await continueTo(user, 'Premier exercice dans Kledg')
+    await continueTo(user, 'Vérifier avant de créer')
+    await user.click(screen.getByRole('button', { name: "Créer l'association" }))
+    // The closed legal form select can leave the page aria-hidden in jsdom: look the heading up by its text.
+    expect(await screen.findByText(/Comment voulez-vous utiliser Kledg/)).toBeInTheDocument()
+    expect(within(stepsNav()).getByText(/Étape 4 sur 4 : Utilisation/)).toBeInTheDocument()
+  })
+})

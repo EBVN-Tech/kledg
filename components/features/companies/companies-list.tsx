@@ -36,6 +36,8 @@ import type { Address } from '@/lib/utils/address'
 import { LEGAL_FORMS, LEGAL_TYPES, companyInitials, isLegalType, type LegalType } from '@/lib/companies/legal-forms'
 import { calendarDayOf, isoDateToLocal, localDateToIso } from '@/lib/utils/date'
 import { CompanyNameWithForm } from './legal-form-tag'
+import { ASSOCIATION_FORM_HELP, RnaField, legalFormOptionLabel } from './association-fields'
+import { refineRna, rnaRequestValue } from './company-informations-schemas'
 
 const companySchema = z.object({
   name: z.string().min(1, 'Le nom est requis'),
@@ -52,9 +54,17 @@ const companySchema = z.object({
   vatExemptReason: z.string().optional(),
   corporateTaxRegime: z.string().optional(),
   legalType: z.enum(LEGAL_TYPES).optional(),
-})
+  rna: z.string().optional(),
+}).superRefine(refineRna)
 
 type CompanyFormData = z.infer<typeof companySchema>
+
+/** The form data as sent to PATCH: the RNA is normalized, and left out for a company that never had one. */
+function withRna(data: CompanyFormData, saved: { legalType?: string | null; rna?: string | null }) {
+  const { rna, ...rest } = data
+  const value = rnaRequestValue({ legalType: data.legalType, rna, saved })
+  return value === undefined ? rest : { ...rest, rna: value }
+}
 
 interface Company {
   id: string
@@ -73,6 +83,7 @@ interface Company {
   vatExemptReason?: string | null
   corporateTaxRegime?: string | null
   legalType?: LegalType | null
+  rna?: string | null
 }
 
 interface CompaniesListProps {
@@ -186,6 +197,7 @@ export function CompaniesList({
       vatExemptReason: company.vatExemptReason || '',
       corporateTaxRegime: company.corporateTaxRegime || '',
       legalType: company.legalType || undefined,
+      rna: company.rna || '',
     })
     setValueEdit('closingMonth', closingMonth)
     setEditOpen(true)
@@ -201,7 +213,7 @@ export function CompaniesList({
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify(withRna(data, editingCompany)),
       })
 
       if (response.ok) {
@@ -521,12 +533,21 @@ export function CompaniesList({
                   <SelectContent>
                     {LEGAL_FORMS.map((form) => (
                       <SelectItem key={form.value} value={form.value}>
-                        {form.tag} ({form.name})
+                        {legalFormOptionLabel(form)}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-muted-foreground text-xs">{ASSOCIATION_FORM_HELP}</p>
               </div>
+              {watchEdit('legalType') === 'ASSOCIATION' ? (
+                <RnaField
+                  id="edit-rna"
+                  registration={registerEdit('rna')}
+                  error={errorsEdit.rna?.message}
+                  onNormalize={(value) => setValueEdit('rna', value, { shouldDirty: true })}
+                />
+              ) : null}
             </div>
             <DialogFooter className="gap-2 sm:justify-between">
               {canManage ? (

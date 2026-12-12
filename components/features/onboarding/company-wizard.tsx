@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Controller, useFieldArray, useForm, type FieldPath } from 'react-hook-form'
+import { Controller, useFieldArray, useForm, type FieldPath, type Resolver } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowLeft, ArrowRight, Check, ExternalLink, Plus, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -20,10 +20,13 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Amount, Field, HelpTip, formatAmount } from '@/components/shared'
 import { CompanyNameWithForm } from '@/components/features/companies/legal-form-tag'
+import { ASSOCIATION_FORM_HELP, RnaField, legalFormOptionLabel } from '@/components/features/companies/association-fields'
 import { cn } from '@/lib/utils'
 import { docsUrl } from '@/lib/docs-links'
 import { formatIsoDateFr, localDateToIso } from '@/lib/utils/date'
-import { LEGAL_FORMS, isLegalType, legalFormName, type LegalType } from '@/lib/companies/legal-forms'
+import { LEGAL_FORMS, isLegalType, legalFormName, legalFormTag, type LegalType } from '@/lib/companies/legal-forms'
+import { normalizeRna } from '@/lib/companies/rna'
+import { termsOf } from '@/lib/companies/vocabulary'
 import { sirenChecksumValid, type SirenLookupResult } from '@/lib/companies/siren-lookup'
 import {
   CreateCompanySchema,
@@ -35,19 +38,35 @@ import {
 } from '@/lib/companies/company-wizard'
 import { DisplayModeStep } from './display-mode-step'
 
-const STEPS = ['Identité', 'Exercice et impôts', 'Capital et associés', 'Vérifier'] as const
+type StepKey = 'identity' | 'fiscal' | 'capital' | 'review'
+
+const COMPANY_STEPS: ReadonlyArray<{ key: StepKey; label: string }> = [
+  { key: 'identity', label: 'Identité' },
+  { key: 'fiscal', label: 'Exercice et impôts' },
+  { key: 'capital', label: 'Capital et associés' },
+  { key: 'review', label: 'Vérifier' },
+]
+/** An association has no capital in shares nor corporate tax: no capital step, and VAT replaces "impôts". */
+const ASSOCIATION_STEPS: ReadonlyArray<{ key: StepKey; label: string }> = [
+  { key: 'identity', label: 'Identité' },
+  { key: 'fiscal', label: 'Exercice et TVA' },
+  { key: 'review', label: 'Vérifier' },
+]
 /** Shown after the creation to a user who never chose a display mode (docs/mode-simple.md). */
 const DISPLAY_MODE_STEP = 'Utilisation'
+
+/** Message of CreateCompanySchema for an empty name, worded for a company. */
+const COMPANY_NAME_REQUIRED = 'Indiquez le nom de la société.'
 
 /** Forms taxed at the income tax of their partners by default (no corporate tax). */
 const INCOME_TAX_FORMS: ReadonlySet<string> = new Set(['SCI', 'SNC', 'EI'])
 
-const STEP_FIELDS: Array<Array<FieldPath<CreateCompanyInput>>> = [
-  ['name', 'siren', 'legalType', 'activityCode', 'foundationDate', 'email', 'phone', 'headOffice'],
-  ['firstFiscalYear', 'vatRegime', 'corporateTaxRegime', 'includeOptionalAccounts'],
-  ['totalShares', 'shareNominalValueCents', 'shareholders'],
-  [],
-]
+const STEP_FIELDS: Record<StepKey, Array<FieldPath<CreateCompanyInput>>> = {
+  identity: ['name', 'siren', 'legalType', 'rna', 'activityCode', 'foundationDate', 'email', 'phone', 'headOffice'],
+  fiscal: ['firstFiscalYear', 'vatRegime', 'corporateTaxRegime', 'includeOptionalAccounts'],
+  capital: ['totalShares', 'shareNominalValueCents', 'shareholders'],
+  review: [],
+}
 
 const VAT_OPTIONS = [
   {
@@ -64,6 +83,23 @@ const VAT_OPTIONS = [
     value: 'franchise',
     label: 'Franchise en base',
     help: 'Pas de TVA facturée ni récupérée, sous un plafond de chiffre d\'affaires. Les factures portent la mention "TVA non applicable, art. 293 B du CGI".',
+  },
+] as const
+
+/** Help of "Réel simplifié" for an association: no "petite société" sentence. */
+const ASSOCIATION_SIMPLIFIED_VAT_HELP = "Une déclaration annuelle (CA12) et deux acomptes dans l'année."
+
+/** Association liable to VAT or not: the question that comes before the regime (BOI-TVA-CHAMP-30-10-30-10). */
+const ASSOCIATION_VAT_LIABILITY_OPTIONS = [
+  {
+    value: 'no',
+    label: 'Non assujettie à la TVA',
+    help: "Aucune déclaration de TVA, les achats sont comptabilisés toutes taxes comprises. C'est le cas habituel.",
+  },
+  {
+    value: 'yes',
+    label: 'Assujettie à la TVA',
+    help: "L'association a une activité lucrative soumise à la TVA\u00a0: vous choisissez ensuite son régime de déclaration.",
   },
 ] as const
 
@@ -84,6 +120,27 @@ const IS_OPTIONS = [
     help: "Le résultat est imposé chez les associés à l'impôt sur le revenu\u00a0: cas habituel d'une SCI, d'une SNC ou d'un entrepreneur individuel.",
   },
 ] as const
+
+/**
+ * What the schema validates: the values the chosen form does not use are left
+ * out here, never lost from the form (they come back if the user comes back to
+ * the form). An association has no corporate tax, no shares and no
+ * shareholders, and is not liable to VAT unless the user says so; any other
+ * form has no RNA.
+ */
+function valuesForLegalType(values: CreateCompanyInput, vatLiable: boolean): CreateCompanyInput {
+  if (values.legalType !== 'ASSOCIATION') return { ...values, rna: undefined }
+  return {
+    ...values,
+    vatRegime: vatLiable ? values.vatRegime : null,
+    corporateTaxRegime: null,
+    totalShares: null,
+    shareNominalValueCents: null,
+    shareholders: [],
+  }
+}
+
+const schemaResolver = zodResolver(CreateCompanySchema)
 
 type LookupState =
   | { status: 'idle' }
@@ -124,7 +181,9 @@ function SummaryRow({ label, children }: { label: string; children: React.ReactN
 /**
  * Company creation in four steps: identity (prefilled from the public
  * company directory by SIREN), first fiscal year and tax regimes, capital
- * and shareholders, then a summary. One schema validates every step here
+ * and shareholders, then a summary. An association has three: no capital step,
+ * the RNA number in the identity, and VAT liability instead of the tax regimes
+ * (docs/associations.md). One schema validates every step here
  * and again on the server (lib/companies/company-wizard.ts); nothing is
  * written before the last step. With `askDisplayMode` (a user who never
  * chose a display mode), a fifth step follows the creation: "Comment
@@ -139,15 +198,26 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
   const [submitting, setSubmitting] = useState(false)
   /** Slug of the company once created, while the display mode step is shown. */
   const [created, setCreated] = useState<string | null>(null)
-  const stepLabels: readonly string[] = askDisplayMode ? [...STEPS, DISPLAY_MODE_STEP] : STEPS
+  /** An association is liable to VAT only when it says so (BOI-TVA-CHAMP-30-10-30-10). */
+  const [vatLiable, setVatLiable] = useState(false)
+  const vatLiableRef = useRef(vatLiable)
+  useEffect(() => {
+    vatLiableRef.current = vatLiable
+  }, [vatLiable])
   const today = useMemo(todayIso, [])
 
   const form = useForm<CreateCompanyInput, unknown, CreateCompanyData>({
-    resolver: zodResolver(CreateCompanySchema),
+    resolver: ((values, context, options) =>
+      schemaResolver(valuesForLegalType(values, vatLiableRef.current), context, options)) as Resolver<
+      CreateCompanyInput,
+      unknown,
+      CreateCompanyData
+    >,
     defaultValues: {
       name: '',
       siren: '',
       legalType: null,
+      rna: '',
       activityCode: '',
       foundationDate: null,
       email: '',
@@ -175,12 +245,18 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
   const values = watch()
   const legalType = values.legalType ?? null
   const isIndividual = legalType === 'EI'
+  const isAssociation = legalType === 'ASSOCIATION'
+  const terms = termsOf(legalType)
+  const steps = isAssociation ? ASSOCIATION_STEPS : COMPANY_STEPS
+  const stepKey: StepKey = steps[step]?.key ?? 'identity'
+  const lastStep = steps.length - 1
+  const stepLabels: readonly string[] = [...steps.map((s) => s.label), ...(askDisplayMode ? [DISPLAY_MODE_STEP] : [])]
   const fiscalYear = values.firstFiscalYear
   const fiscalCheck = checkFirstFiscalYear({
     startDate: fiscalYear.startDate,
     endDate: fiscalYear.endDate,
     isFirst: fiscalYear.isFirst,
-    subjectToCorporateTax: values.corporateTaxRegime !== null,
+    subjectToCorporateTax: !isAssociation && values.corporateTaxRegime !== null,
     foundationDate: values.foundationDate,
   })
   const capitalCents = shareCapitalCents(values.totalShares, values.shareNominalValueCents)
@@ -250,11 +326,11 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
   }
 
   const next = async () => {
-    const fields = STEP_FIELDS[step]
+    const fields = STEP_FIELDS[stepKey]
     const ok = fields.length === 0 || (await trigger(fields, { shouldFocus: true }))
     if (!ok) return
-    if (step === 1 && fiscalCheck.errors.length > 0) return
-    setStep((s) => Math.min(s + 1, STEPS.length - 1))
+    if (stepKey === 'fiscal' && fiscalCheck.errors.length > 0) return
+    setStep((s) => Math.min(s + 1, lastStep))
     window.scrollTo({ top: 0 })
   }
 
@@ -274,16 +350,16 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
         })
         const body = (await response.json().catch(() => ({}))) as { error?: string; slug?: string; name?: string }
         if (!response.ok || !body.slug) {
-          toast.error(body.error || "La société n'a pas pu être créée. Réessayez.")
+          toast.error(body.error || (isAssociation ? "L'association n'a pas pu être créée. Réessayez." : "La société n'a pas pu être créée. Réessayez."))
           setSubmitting(false)
           return
         }
-        toast.success(`Société « ${body.name} » créée`)
+        toast.success(`${terms.entityLabel} « ${body.name} » créée`)
         window.dispatchEvent(new Event('companies:refresh'))
         if (askDisplayMode) {
           // The company exists: the last step chooses how to use Kledg, then opens it
           setCreated(body.slug)
-          setStep(STEPS.length)
+          setStep(steps.length)
           setSubmitting(false)
           window.scrollTo({ top: 0 })
           return
@@ -291,14 +367,18 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
         router.push(`/${body.slug}`)
         router.refresh()
       } catch {
-        toast.error("La société n'a pas pu être créée. Vérifiez votre connexion et réessayez.")
+        toast.error(
+          isAssociation
+            ? "L'association n'a pas pu être créée. Vérifiez votre connexion et réessayez."
+            : "La société n'a pas pu être créée. Vérifiez votre connexion et réessayez.",
+        )
         setSubmitting(false)
       }
     },
     () => {
       toast.error('Certaines informations sont à corriger\u00a0: revenez aux étapes signalées.')
       // Back to the first step with an error
-      const failing = STEP_FIELDS.findIndex((fields) => fields.some((f) => f.split('.')[0] in errors))
+      const failing = steps.findIndex(({ key }) => STEP_FIELDS[key].some((f) => f.split('.')[0] in errors))
       if (failing >= 0) setStep(failing)
     },
   )
@@ -350,17 +430,17 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        if (step < STEPS.length - 1) void next()
+        if (step < lastStep) void next()
         else void submit(event)
       }}
       className="max-w-3xl space-y-6"
     >
       {stepsNav}
 
-      {step === 0 ? (
+      {stepKey === 'identity' ? (
         <Card>
           <CardHeader>
-            <CardTitle>Identité de la société</CardTitle>
+            <CardTitle>{isAssociation ? "Identité de l'association" : 'Identité de la société'}</CardTitle>
             <CardDescription>
               Saisissez le SIREN&nbsp;: Kledg retrouve le nom, l&apos;adresse et la forme juridique dans l&apos;annuaire public
               des entreprises. Tout reste modifiable, et vous pouvez aussi tout saisir vous-même.
@@ -410,7 +490,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
               {lookup.status === 'found' ? (
                 <Alert>
                   <Check aria-hidden />
-                  <AlertTitle className="line-clamp-none">Société trouvée dans l&apos;annuaire des entreprises</AlertTitle>
+                  <AlertTitle className="line-clamp-none">{terms.entityLabel} trouvée dans l&apos;annuaire des entreprises</AlertTitle>
                   <AlertDescription>
                     <p>
                       Les informations ci-dessous sont préremplies&nbsp;: vérifiez-les.
@@ -420,9 +500,10 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                       {lookup.company.natureJuridique === '5499'
                         ? " L'Insee ne distingue pas SARL et EURL\u00a0: choisissez EURL si la société a un associé unique."
                         : null}
+                      {isAssociation ? " Le numéro RNA ne vient pas de l'annuaire\u00a0: saisissez-le si vous l'avez." : null}
                     </p>
                     {!lookup.company.active ? (
-                      <p className="text-destructive">Attention&nbsp;: cette société est indiquée comme cessée.</p>
+                      <p className="text-destructive">Attention&nbsp;: cette {terms.entity} est indiquée comme cessée.</p>
                     ) : null}
                     <a
                       href={`https://annuaire-entreprises.data.gouv.fr/entreprise/${lookup.company.siren}`}
@@ -437,8 +518,9 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 </Alert>
               ) : lookup.status === 'not_found' ? (
                 <p className="text-muted-foreground text-sm">
-                  Aucune société publique avec ce SIREN dans l&apos;annuaire (les sociétés non diffusibles n&apos;y figurent
-                  pas). Saisissez les informations ci-dessous.
+                  {isAssociation
+                    ? "Aucune association publique avec ce SIREN dans l'annuaire (les associations non diffusibles n'y figurent pas). Saisissez les informations ci-dessous."
+                    : "Aucune société publique avec ce SIREN dans l'annuaire (les sociétés non diffusibles n'y figurent pas). Saisissez les informations ci-dessous."}
                 </p>
               ) : lookup.status === 'unavailable' ? (
                 <p className="text-muted-foreground text-sm">
@@ -448,7 +530,16 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
               ) : null}
             </div>
 
-            <Field label="Nom de la société" required error={errors.name?.message} hint="La dénomination sociale, telle qu'elle figure sur le Kbis.">
+            <Field
+              label={isAssociation ? "Nom de l'association" : 'Nom de la société'}
+              required
+              error={isAssociation && errors.name?.message === COMPANY_NAME_REQUIRED ? "Indiquez le nom de l'association." : errors.name?.message}
+              hint={
+                isAssociation
+                  ? "Le nom de l'association, tel qu'il figure dans ses statuts."
+                  : "La dénomination sociale, telle qu'elle figure sur le Kbis."
+              }
+            >
               <Input id="name" placeholder="ex. Atelier Lumen" autoComplete="organization" {...register('name')} />
             </Field>
 
@@ -460,7 +551,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 help={
                   <HelpTip term="Forme juridique">
                     Le type de société (SAS, SARL, SCI...). Il détermine notamment la réserve légale et le régime
-                    d&apos;imposition habituel.
+                    d&apos;imposition habituel. {ASSOCIATION_FORM_HELP}
                   </HelpTip>
                 }
               >
@@ -471,7 +562,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                   <SelectContent>
                     {LEGAL_FORMS.map((form) => (
                       <SelectItem key={form.value} value={form.value}>
-                        {form.tag} ({form.name})
+                        {legalFormOptionLabel(form)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -494,6 +585,16 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 )}
               />
             </div>
+
+            {isAssociation ? (
+              <RnaField
+                id="rna"
+                wizard
+                registration={register('rna')}
+                error={errors.rna?.message}
+                onNormalize={(value) => setValue('rna', value, { shouldDirty: true })}
+              />
+            ) : null}
 
             <Field
               label="Code NAF (APE)"
@@ -528,7 +629,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
             </fieldset>
 
             <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="Email de la société" optional error={errors.email?.message}>
+              <Field label={isAssociation ? "Email de l'association" : 'Email de la société'} optional error={errors.email?.message}>
                 <Input id="email" type="email" autoComplete="email" spellCheck={false} placeholder="ex. contact@atelier-lumen.fr" {...register('email')} />
               </Field>
               <Field label="Téléphone" optional>
@@ -539,7 +640,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
         </Card>
       ) : null}
 
-      {step === 1 ? (
+      {stepKey === 'fiscal' ? (
         <>
           <Card>
             <CardHeader>
@@ -558,7 +659,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                 name="firstFiscalYear.isFirst"
                 render={({ field }) => (
                   <RadioGroup
-                    aria-label="Situation de la société"
+                    aria-label={isAssociation ? "Situation de l'association" : 'Situation de la société'}
                     value={field.value ? 'first' : 'existing'}
                     onValueChange={(value) => {
                       setFiscalTouched(true)
@@ -569,13 +670,13 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                     <ChoiceCard
                       id="fy-first"
                       value="first"
-                      label="La société vient d'être créée"
+                      label={isAssociation ? "L'association vient d'être créée" : "La société vient d'être créée"}
                       help="C'est son premier exercice&nbsp;: il commence à la création et peut durer de quelques mois à 24 mois."
                     />
                     <ChoiceCard
                       id="fy-existing"
                       value="existing"
-                      label="La société existait déjà"
+                      label={isAssociation ? "L'association existait déjà" : 'La société existait déjà'}
                       help="Kledg commence avec l'exercice en cours. Le guide Démarrer vous aidera ensuite à reprendre les soldes de l'exercice précédent."
                     />
                   </RadioGroup>
@@ -651,10 +752,12 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
                     Le premier exercice peut être plus court ou plus long. Aucune durée minimale&nbsp;; 24 mois au plus selon
                     l&apos;usage admis par les greffes.
                   </li>
-                  <li>
-                    Pour une société à l&apos;impôt sur les sociétés, la première période d&apos;imposition se termine au
-                    plus tard le 31 décembre de l&apos;année qui suit la création (CGI, art. 209, I).
-                  </li>
+                  {isAssociation ? null : (
+                    <li>
+                      Pour une société à l&apos;impôt sur les sociétés, la première période d&apos;imposition se termine au
+                      plus tard le 31 décembre de l&apos;année qui suit la création (CGI, art. 209, I).
+                    </li>
+                  )}
                 </ul>
               </details>
             </CardContent>
@@ -664,29 +767,63 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
             <CardHeader>
               <CardTitle>TVA</CardTitle>
               <CardDescription>
-                Comment la société déclare la TVA. En cas de doute, reprenez le choix fait à la création (formulaire M0 ou
-                guichet unique) ou demandez à votre expert-comptable.{' '}
+                {isAssociation
+                  ? 'Une association à gestion désintéressée, dont les activités sont surtout non lucratives, n\u2019est en général pas assujettie à la TVA (BOI-TVA-CHAMP-30-10-30-10). En cas de doute, demandez à votre expert-comptable.'
+                  : 'Comment la société déclare la TVA. En cas de doute, reprenez le choix fait à la création (formulaire M0 ou guichet unique) ou demandez à votre expert-comptable.'}{' '}
                 <a href={docsUrl('vat')} target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">
                   La TVA expliquée
                 </a>
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2">
-              <Controller
-                control={control}
-                name="vatRegime"
-                render={({ field }) => (
-                  <RadioGroup aria-label="Régime de TVA" value={field.value ?? ''} onValueChange={field.onChange} className="gap-2">
-                    {VAT_OPTIONS.map((option) => (
-                      <ChoiceCard key={option.value} id={`vat-${option.value}`} {...option} />
-                    ))}
-                  </RadioGroup>
-                )}
-              />
-              {errors.vatRegime?.message ? <p className="text-destructive text-sm">{errors.vatRegime.message}</p> : null}
+            <CardContent className="space-y-4">
+              {isAssociation ? (
+                <RadioGroup
+                  aria-label="Assujettissement de l'association à la TVA"
+                  value={vatLiable ? 'yes' : 'no'}
+                  onValueChange={(value) => setVatLiable(value === 'yes')}
+                  className="gap-2"
+                >
+                  {ASSOCIATION_VAT_LIABILITY_OPTIONS.map((option) => (
+                    <ChoiceCard key={option.value} id={`vat-liable-${option.value}`} {...option} />
+                  ))}
+                </RadioGroup>
+              ) : null}
+              {!isAssociation || vatLiable ? (
+                <div className="space-y-2">
+                  {isAssociation ? <h3 className="text-sm font-semibold">Régime de TVA</h3> : null}
+                  <Controller
+                    control={control}
+                    name="vatRegime"
+                    render={({ field }) => (
+                      <RadioGroup
+                        aria-label="Régime de TVA"
+                        aria-describedby={errors.vatRegime ? 'vat-regime-error' : undefined}
+                        value={field.value ?? ''}
+                        onValueChange={field.onChange}
+                        className="gap-2"
+                      >
+                        {VAT_OPTIONS.map((option) => (
+                          <ChoiceCard
+                            key={option.value}
+                            id={`vat-${option.value}`}
+                            {...option}
+                            help={isAssociation && option.value === 'simplified' ? ASSOCIATION_SIMPLIFIED_VAT_HELP : option.help}
+                          />
+                        ))}
+                      </RadioGroup>
+                    )}
+                  />
+                  {errors.vatRegime?.message ? (
+                    <p id="vat-regime-error" role="alert" className="text-destructive text-sm">
+                      {errors.vatRegime.message}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 
+          {isAssociation ? null : (
           <Card>
             <CardHeader>
               <CardTitle>Impôt sur les sociétés</CardTitle>
@@ -720,6 +857,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
               {errors.corporateTaxRegime?.message ? <p className="text-destructive text-sm">{errors.corporateTaxRegime.message}</p> : null}
             </CardContent>
           </Card>
+          )}
 
           <Controller
             control={control}
@@ -741,7 +879,7 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
         </>
       ) : null}
 
-      {step === 2 ? (
+      {stepKey === 'capital' ? (
         <Card>
           <CardHeader>
             <CardTitle>Capital et associés</CardTitle>
@@ -883,24 +1021,31 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
         </Card>
       ) : null}
 
-      {step === 3 ? (
+      {stepKey === 'review' ? (
         <Card>
           <CardHeader>
             <CardTitle>Vérifier avant de créer</CardTitle>
             <CardDescription>
-              Kledg crée la société, son premier exercice, le plan comptable général (PCG) et les journaux habituels (achats,
-              ventes, banque, opérations diverses, à-nouveaux).
+              Kledg crée {isAssociation ? "l'association" : 'la société'}, son premier exercice, le plan comptable général
+              (PCG) et les journaux habituels (achats, ventes, banque, opérations diverses, à-nouveaux).
             </CardDescription>
           </CardHeader>
           <CardContent>
             <dl className="divide-y">
-              <SummaryRow label="Société">
+              <SummaryRow label={terms.entityLabel}>
                 <CompanyNameWithForm name={values.name || 'Sans nom'} legalType={legalType} nameClassName="font-medium" />
-                {legalType ? <span className="text-muted-foreground block text-xs">{legalFormName(legalType)}</span> : null}
+                {legalType && legalFormName(legalType) !== legalFormTag(legalType) ? (
+                  <span className="text-muted-foreground block text-xs">{legalFormName(legalType)}</span>
+                ) : null}
               </SummaryRow>
               <SummaryRow label="SIREN">
                 <span className="num font-mono">{sirenValue.replace(/(\d{3})(?=\d)/g, '$1 ')}</span>
               </SummaryRow>
+              {isAssociation ? (
+                <SummaryRow label="Numéro RNA">
+                  {normalizeRna(values.rna ?? '') || <span className="text-muted-foreground">Non renseigné</span>}
+                </SummaryRow>
+              ) : null}
               {values.headOffice?.street || values.headOffice?.city ? (
                 <SummaryRow label="Siège social">
                   {[values.headOffice?.street, values.headOffice?.street2, [values.headOffice?.postalCode, values.headOffice?.city].filter(Boolean).join(' ')]
@@ -910,20 +1055,26 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
               ) : null}
               <SummaryRow label="Premier exercice">
                 Du {formatIsoDateFr(fiscalYear.startDate)} au {formatIsoDateFr(fiscalYear.endDate)} ({fiscalCheck.months} mois)
-                {fiscalYear.isFirst ? ', premier exercice de la société' : ''}
+                {fiscalYear.isFirst ? `, premier exercice de ${isAssociation ? "l'association" : 'la société'}` : ''}
               </SummaryRow>
-              <SummaryRow label="TVA">{VAT_OPTIONS.find((o) => o.value === values.vatRegime)?.label ?? 'À choisir'}</SummaryRow>
-              <SummaryRow label="Impôt sur les sociétés">
-                {values.corporateTaxRegime === null
-                  ? "Pas d'impôt sur les sociétés"
-                  : (IS_OPTIONS.find((o) => o.value === values.corporateTaxRegime)?.label ?? 'À choisir')}
+              <SummaryRow label="TVA">
+                {isAssociation && !vatLiable
+                  ? 'Non assujettie'
+                  : `${isAssociation ? 'Assujettie\u00a0: ' : ''}${VAT_OPTIONS.find((o) => o.value === values.vatRegime)?.label ?? 'À choisir'}`}
               </SummaryRow>
-              {!isIndividual && capitalCents !== null ? (
+              {isAssociation ? null : (
+                <SummaryRow label="Impôt sur les sociétés">
+                  {values.corporateTaxRegime === null
+                    ? "Pas d'impôt sur les sociétés"
+                    : (IS_OPTIONS.find((o) => o.value === values.corporateTaxRegime)?.label ?? 'À choisir')}
+                </SummaryRow>
+              )}
+              {!isIndividual && !isAssociation && capitalCents !== null ? (
                 <SummaryRow label="Capital">
                   {formatAmount(capitalCents / 100)} ({values.totalShares} parts de {formatAmount((values.shareNominalValueCents ?? 0) / 100)})
                 </SummaryRow>
               ) : null}
-              {!isIndividual && (values.shareholders?.length ?? 0) > 0 ? (
+              {!isIndividual && !isAssociation && (values.shareholders?.length ?? 0) > 0 ? (
                 <SummaryRow label="Associés">
                   <ul className="space-y-0.5">
                     {values.shareholders?.map((s, i) => (
@@ -950,15 +1101,15 @@ export function CompanyWizard({ askDisplayMode = false }: { askDisplayMode?: boo
             Retour
           </Button>
         )}
-        {step < STEPS.length - 1 ? (
-          <Button type="submit" disabled={step === 1 && fiscalCheck.errors.length > 0}>
+        {step < lastStep ? (
+          <Button type="submit" disabled={stepKey === 'fiscal' && fiscalCheck.errors.length > 0}>
             Continuer
             <ArrowRight aria-hidden />
           </Button>
         ) : (
           <Button type="submit" loading={submitting}>
             <Check aria-hidden />
-            Créer la société
+            {isAssociation ? "Créer l'association" : 'Créer la société'}
           </Button>
         )}
       </div>

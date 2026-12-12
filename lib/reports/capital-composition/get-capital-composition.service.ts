@@ -14,7 +14,7 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
 import { calendarDayOf } from '@/lib/utils/date'
 import { formatCentsFr, parseCents, toCents } from '@/lib/utils/money'
-import { buildCapitalComposition, type CapitalComposition } from './compute'
+import { buildCapitalComposition, capitalUnsupportedReason, type CapitalComposition } from './compute'
 
 /** ?fiscalYearId= (the latest fiscal year by default). */
 export const CapitalCompositionQuerySchema = z.object({ fiscalYearId: z.string().max(64).optional() })
@@ -25,6 +25,8 @@ export interface CapitalCompositionReport extends CapitalComposition {
   fiscalYear: { id: string; year: number; endDate: string } | null
   /** Credit balance of the 101 accounts at the end of the fiscal year (validated entries, opening included), cents. */
   bookedCapitalCents: number | null
+  /** Set when the legal form has no capital composition (an association): no rows, no checks. */
+  unsupportedReason: string | null
 }
 
 export async function getCapitalComposition(companyId: string, query: CapitalCompositionQuery = {}): Promise<CapitalCompositionReport> {
@@ -33,12 +35,13 @@ export async function getCapitalComposition(companyId: string, query: CapitalCom
     select: { name: true, siren: true, legalType: true, shareCapital: true, totalShares: true, shareNominalValue: true },
   })
   if (!company) throw new NotFoundError('Société introuvable')
+  const unsupportedReason = capitalUnsupportedReason(company.legalType)
   const fiscalYear = query.fiscalYearId
     ? await prisma.fiscalYear.findFirst({ where: { id: query.fiscalYearId, companyId }, select: { id: true, year: true, endDate: true } })
     : await prisma.fiscalYear.findFirst({ where: { companyId }, orderBy: { startDate: 'desc' }, select: { id: true, year: true, endDate: true } })
   if (query.fiscalYearId && !fiscalYear) throw new NotFoundError('Exercice introuvable pour cette société.')
 
-  const shareholders = await prisma.shareholder.findMany({
+  const shareholders = unsupportedReason ? [] : await prisma.shareholder.findMany({
     where: { companyId },
     select: {
       id: true,
@@ -55,7 +58,7 @@ export async function getCapitalComposition(companyId: string, query: CapitalCom
   })
 
   let bookedCapitalCents: number | null = null
-  if (fiscalYear) {
+  if (fiscalYear && !unsupportedReason) {
     const sums = await prisma.entryLine.aggregate({
       where: { accountFiscalYearId: fiscalYear.id, account: { code: { startsWith: '101' } }, accountingEntry: { companyId, fiscalYearId: fiscalYear.id, status: 'validated' } },
       _sum: { debit: true, credit: true },
@@ -84,8 +87,9 @@ export async function getCapitalComposition(companyId: string, query: CapitalCom
       }
     }),
   )
+  if (unsupportedReason) composition.checks.length = 0
   const capital = composition.capital.shareCapitalCents
-  if (fiscalYear && bookedCapitalCents !== null && capital !== null && bookedCapitalCents !== capital) {
+  if (fiscalYear && !unsupportedReason && bookedCapitalCents !== null && capital !== null && bookedCapitalCents !== capital) {
     composition.checks.push(
       `Le capital comptabilisé au compte 101 à la clôture de l'exercice ${fiscalYear.year} (${formatCentsFr(bookedCapitalCents)}) diffère du capital social des informations de la société (${formatCentsFr(capital)}).`,
     )
@@ -95,5 +99,6 @@ export async function getCapitalComposition(companyId: string, query: CapitalCom
     company: { name: company.name, siren: company.siren, legalType: company.legalType },
     fiscalYear: fiscalYear ? { id: fiscalYear.id, year: fiscalYear.year, endDate: calendarDayOf(fiscalYear.endDate) as string } : null,
     bookedCapitalCents,
+    unsupportedReason,
   }
 }

@@ -41,6 +41,11 @@ export function shareWord(legalType: string | null, count = 2): string {
   return Math.abs(count) >= 2 ? words.plural : words.singular
 }
 
+/** Why a legal type has no capital composition, in French (null: it has one). */
+export function capitalUnsupportedReason(legalType: string | null): string | null {
+  return legalType === 'ASSOCIATION' ? "Une association n'a pas de capital social : la composition du capital ne la concerne pas." : null
+}
+
 export interface CapitalCompanyInput {
   legalType: string | null
   shareCapitalCents: number | null

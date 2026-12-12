@@ -37,7 +37,7 @@ export function CapitalCompositionPage({ companyId }: { companyId: string }) {
         description="La répartition du capital entre les associés, avec le nombre de titres, les pourcentages et la valeur nominale, pour l'annexe, l'assemblée générale et la liasse fiscale."
         docsHref={docsUrl('equity')}
         actions={
-          data ? (
+          data && !data.unsupportedReason ? (
             <Button variant="outline" onClick={() => window.print()}>
               <Printer aria-hidden />
               Imprimer
@@ -45,12 +45,17 @@ export function CapitalCompositionPage({ companyId }: { companyId: string }) {
           ) : null
         }
       />
-      <FiscalYearSelector id="capital-fiscal-year" companyId={companyId} value={fiscalYearId} onValueChange={setFiscalYearId} showLabel={false} showPeriod={false} className="w-48" />
+      {/* Mounted until the report is known: it picks the fiscal year that loads it. Nothing to select for an association. */}
+      {data?.unsupportedReason ? null : (
+        <FiscalYearSelector id="capital-fiscal-year" companyId={companyId} value={fiscalYearId} onValueChange={setFiscalYearId} showLabel={false} showPeriod={false} className="w-48" />
+      )}
 
       {error ? (
         <EmptyState bordered title="La composition du capital ne s'est pas chargée" description={error} action={<Button size="sm" onClick={reload}>Réessayer</Button>} />
       ) : !data ? (
         <Skeleton className="h-64 w-full rounded-lg" aria-busy />
+      ) : data.unsupportedReason ? (
+        <EmptyState bordered icon={PieChart} title="Composition du capital non applicable" description={data.unsupportedReason} />
       ) : data.rows.length === 0 ? (
         <EmptyState
           bordered

@@ -304,6 +304,11 @@ function joinLabels(label: string, details: string): string {
   return `${a} ${b}`
 }
 
+/** The preset's issuer pattern applied to a credit label: the trimmed first capture group, or nothing. */
+function issuerFromLabel(pattern: RegExp | undefined, label: string): string | undefined {
+  return pattern?.exec(label)?.[1]?.trim() || undefined
+}
+
 export interface TabularParse {
   transactions: ParsedTransaction[]
   errors: RowError[]
@@ -447,7 +452,7 @@ export function parseTabular(rows: Cell[][], options: TabularOptions = {}, extra
       label: labelText || reference || '(sans libellé)',
       reference,
       bankReference: transactionId,
-      counterparty: cellText(get(row, 'counterparty')) || undefined,
+      counterparty: cellText(get(row, 'counterparty')) || (amountCents > 0 ? issuerFromLabel(preset?.counterpartyFromLabel, labelText) : undefined),
       line,
     })
   })

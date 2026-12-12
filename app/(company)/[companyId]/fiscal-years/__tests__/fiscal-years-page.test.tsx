@@ -169,3 +169,108 @@ describe('fiscal years page: result allocation of an association', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/result-allocation'))).toBe(false)
   })
 })
+
+describe('fiscal years page: closing of an association (ANC 2018-06 art. 131-3: excédent, déficit)', () => {
+  const plain = (text: string | null | undefined) => (text ?? '').replace(/[  ]/g, ' ')
+  const simulation = (amount: number, accountCode: string) => ({
+    warnings: [],
+    nextFiscalYear: { year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' },
+    // The service still returns the PCG label (bénéfice, perte): the page words it for an association
+    closingEntries: {
+      result: { amount, accountCode, accountLabel: accountCode === '129' ? "Résultat de l'exercice - perte" : "Résultat de l'exercice - bénéfice" },
+      incomeStatement: { accountsToClose: 3 },
+    },
+    accountsToCreate: 0,
+    accountsPreview: [],
+    openingEntries: { entryCount: 1, totalLines: 2, accountsWithBalance: 2, totalDebit: 100, totalCredit: 100, preview: [] },
+  })
+
+  async function closeWith(amount: number, accountCode: string) {
+    company = { name: 'Les Amis du Quai', legalType: 'ASSOCIATION', closingDay: 31, closingMonth: 12, foundationDate: null, fiscalYears: [fy2025] }
+    replies['GET /api/companies/c1/fiscal-years/fy-2025/close/simulate'] = { body: simulation(amount, accountCode) }
+    replies['POST /api/companies/c1/fiscal-years/fy-2025/close'] = { body: { result: amount } }
+    const user = userEvent.setup()
+    render(<FiscalYearsPage />)
+    await user.click((await screen.findAllByRole('button', { name: 'Clôturer' }))[0])
+    const dialog = await screen.findByRole('alertdialog')
+    await within(dialog).findByText(/en attente d.affectation/)
+    return { user, dialog }
+  }
+
+  const confirm = async ({ user, dialog }: Awaited<ReturnType<typeof closeWith>>) => {
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmer la clôture' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    return plain(vi.mocked(toast.success).mock.calls.at(-1)?.[0] as string)
+  }
+
+  it('says excédent in the simulation and the toast for a surplus', async () => {
+    const flow = await closeWith(1200, '120')
+    expect(within(flow.dialog).getByRole('heading', { name: "Excédent de l'exercice" })).toBeInTheDocument()
+    expect(plain(within(flow.dialog).getByText(/porté au compte/).textContent)).toBe(
+      "1 200,00 € porté au compte 120 (Résultat de l'exercice - excédent), en attente d'affectation par l'assemblée générale.",
+    )
+    expect(await confirm(flow)).toBe('Exercice clôturé : excédent de 1 200,00 €')
+  })
+
+  it('says déficit in the simulation and the toast for a deficit, the amount without sign', async () => {
+    const flow = await closeWith(-300, '129')
+    expect(within(flow.dialog).getByRole('heading', { name: "Déficit de l'exercice" })).toBeInTheDocument()
+    expect(plain(within(flow.dialog).getByText(/porté au compte/).textContent)).toBe(
+      "300,00 € porté au compte 129 (Résultat de l'exercice - déficit), en attente d'affectation par l'assemblée générale.",
+    )
+    expect(await confirm(flow)).toBe('Exercice clôturé : déficit de 300,00 €')
+  })
+
+  it('says excédent ou déficit for a zero result', async () => {
+    const flow = await closeWith(0, '120')
+    expect(within(flow.dialog).getByRole('heading', { name: "Excédent ou déficit de l'exercice" })).toBeInTheDocument()
+    expect(await confirm(flow)).toBe('Exercice clôturé : excédent ou déficit nul')
+  })
+
+  it('describes the closing in the association words and never says bénéfice, perte or associés', async () => {
+    const { dialog } = await closeWith(1200, '120')
+    expect(plain(dialog.textContent)).toContain("La clôture solde les comptes de charges et de produits dans l'excédent ou le déficit (compte 120 ou 129, journal CL)")
+    expect(plain(document.body.textContent)).not.toMatch(/bénéfice|perte|associés/i)
+  })
+
+  it('keeps the company words on the closing of a company', async () => {
+    company = { name: 'Atelier', closingDay: 31, closingMonth: 12, foundationDate: null, fiscalYears: [fy2025] }
+    replies['GET /api/companies/c1/fiscal-years/fy-2025/close/simulate'] = { body: simulation(1500, '120') }
+    const user = userEvent.setup()
+    render(<FiscalYearsPage />)
+    await user.click((await screen.findAllByRole('button', { name: 'Clôturer' }))[0])
+    const dialog = await screen.findByRole('alertdialog')
+    expect(await within(dialog).findByRole('heading', { name: "Résultat de l'exercice" })).toBeInTheDocument()
+    expect(plain(dialog.textContent)).toContain('en attente d\'affectation par les associés.')
+    expect(plain(dialog.textContent)).toContain('dans le résultat (compte 120 ou 129, journal CL)')
+  })
+})
+
+describe('fiscal years page: nouns of the page', () => {
+  it('says association where the page says société for a company', async () => {
+    company = { name: 'Les Amis du Quai', legalType: 'ASSOCIATION', closingDay: 31, closingMonth: 12, foundationDate: null, fiscalYears: [] }
+    render(<FiscalYearsPage />)
+    expect(await screen.findByText(/sur laquelle l'association arrête ses comptes/)).toBeInTheDocument()
+    expect(screen.getByText('Aucun exercice pour cette association')).toBeInTheDocument()
+    expect(screen.getByText(/Pour une association créée en cours d'année/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/société/)
+  })
+
+  it('keeps société for a company', async () => {
+    company = { name: 'Atelier', closingDay: 31, closingMonth: 12, foundationDate: null, fiscalYears: [] }
+    render(<FiscalYearsPage />)
+    expect(await screen.findByText(/sur laquelle la société arrête ses comptes/)).toBeInTheDocument()
+    expect(screen.getByText('Aucun exercice pour cette société')).toBeInTheDocument()
+    expect(screen.getByText(/Pour une société créée en cours d'année/)).toBeInTheDocument()
+  })
+
+  it('says l\'association in the form hint and the dialog of a new fiscal year', async () => {
+    company = { name: '', legalType: 'ASSOCIATION', closingDay: 31, closingMonth: 12, foundationDate: '2020-05-01T00:00:00.000Z', fiscalYears: [] }
+    const user = userEvent.setup()
+    render(<FiscalYearsPage />)
+    await user.click((await screen.findAllByRole('button', { name: /Ajouter un exercice/ }))[0])
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/pour l'association\s*$/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/la date de création de l'association est utilisée automatiquement/)).toBeInTheDocument()
+  })
+})

@@ -17,7 +17,7 @@ assujettie à la TVA), la deuxième suit la fonction `payrollTax` (mêmes
 conditions, y compris pour une association non assujettie à la TVA, qui garde
 la taxe sur les salaires, CGI art. 231), la troisième pour un organisme de
 formation (`lib/companies/nav-features.ts`) ; toutes restent accessibles par
-leur adresse. Code : `lib/vat-deduction`,
+leur adresse. Le menu d'une association suit les mêmes fonctions : voir [associations.md](associations.md). Code : `lib/vat-deduction`,
 `lib/training-report`, `lib/payroll-tax`, `lib/invoices/vat-exemptions.ts`.
 
 ## Déclaration d'activité

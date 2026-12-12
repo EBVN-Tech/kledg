@@ -39,7 +39,8 @@ lisent `ProfitTaxationKind` traitent `not-subject` à part : pas de règle des
 repas de l'exploitant, et une cession d'immobilisation donne la plus ou
 moins-value comptable sans séparer le court et le long terme. Limite connue :
 une association qui a un secteur lucratif imposé à l'IS n'est pas traitée,
-ni les revenus patrimoniaux (CGI, art. 206, 5).
+ni les revenus patrimoniaux (CGI, art. 206, 5). Vue d'ensemble du support des
+associations : [associations.md](associations.md).
 
 **SCS.** La part des bénéfices des commanditaires est soumise à l'IS de
 plein droit (CGI, art. 206, 4), celle des commandités à l'impôt sur le

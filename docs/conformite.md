@@ -32,7 +32,7 @@ Kledg est un logiciel de comptabilité. Il n'est ni un logiciel de caisse, ni un
 
 ## Bilan et compte de résultat
 
-États, Bilan et Compte de résultat ; code : `lib/reports/statements`. Deux présentations, chacune calquée sur les formulaires de la liasse fiscale du millésime 2026 (règlement ANC n° 2022-06 appliqué) : le système de base, sur les formulaires 2050-SD à 2053-SD (PCG art. 821-1 et 821-3), et le système simplifié, sur les formulaires 2033-A-SD et 2033-B-SD.
+États, Bilan et Compte de résultat ; code : `lib/reports/statements`. Deux présentations, chacune calquée sur les formulaires de la liasse fiscale du millésime 2026 (règlement ANC n° 2022-06 appliqué) : le système de base, sur les formulaires 2050-SD à 2053-SD (PCG art. 821-1 et 821-3), et le système simplifié, sur les formulaires 2033-A-SD et 2033-B-SD. Une association a sa propre présentation, celle du règlement ANC n° 2018-06 (voir [Associations](#associations-règlement-anc-n-2018-06)) : ce qui suit concerne les sociétés.
 
 - **Chaque compte du plan de Kledg a sa case** dans chaque présentation, en solde débiteur comme en solde créditeur. La table complète est `lib/reports/statements/__tests__/fixtures/pcg-account-boxes.ts`, revue compte par compte et vérifiée par les tests : aucun compte sans case, aucun compte sur deux lignes, aucune case qui n'existe pas sur le formulaire de 2026.
 - **Soldes selon leur sens** : les soldes débiteurs vont à l'actif et les soldes créditeurs au passif. Une banque créditrice (512) est un concours bancaire, en 2051 DU ou en 2033-A 156. Un fournisseur débiteur (401) est une autre créance (BZ, 072) et un client créditeur une autre dette (EA, 175). Les avances versées (4091) et reçues (4191) ont leurs lignes (BV, DW ; 064, 164).
@@ -61,6 +61,18 @@ Là où les formulaires et leurs notices de 2026 n'ont pas de case dédiée, Kle
 | Dotations aux dépréciations et provisions d'exploitation (6815, 6816, 6817) | GB, GC, GD | 256 | Ligne 256 « Dotations aux dépréciations » en 2026 ; la ligne 254 ne garde que les amortissements (notice). |
 | Opérations faites en commun (655, 755) | GI, GH | Autres charges (262), Autres produits (230) | La 2033-B n'a pas de ligne pour elles (cadre 2033-E de la notice : 755 et 655 sont des produits et charges de gestion courante, exclus de la seule valeur ajoutée). |
 | Participation des salariés (691) | HJ | Impôt sur les bénéfices (306) | La 2033-B n'a pas de case pour la participation (pas d'équivalent de HJ ni de WU) ; la classe 69 « Participation des salariés, impôts sur les bénéfices » est reportée ensemble, le résultat (310) reste exact. |
+
+## Associations (règlement ANC n° 2018-06)
+
+Une association loi 1901 tient ses comptes selon le règlement ANC n° 2018-06, dans la version consolidée du Recueil des normes comptables, secteur non lucratif, du 1er janvier 2026. Le détail technique est dans [associations.md](associations.md).
+
+| Exigence | Texte | Ce que fait Kledg |
+| --- | --- | --- |
+| Plan de comptes : le PCG, sauf les comptes propres aux associations | ANC 2018-06 art. 111-2, 320-1 et 320-2 | Le plan d'une association est le PCG complété et renommé par les 117 entrées de l'article 320-2 (`lib/accounting/anc-2018-06-overrides.ts`) : 102, 455, 754, 756 portent le libellé du règlement, et 4681, 75411, 75412 et les classes 19, 689, 789, 86 et 87 existent toujours, même sans les comptes facultatifs. Chaque entrée cite son article. Une société garde le plan du PCG. |
+| Résultat : excédent et déficit | ANC 2018-06 art. 131-3 | Comptes 120 « Résultat de l'exercice - excédent » et 129 « Résultat de l'exercice - déficit » ; les états, la clôture et la fenêtre d'affectation disent « excédent » et « déficit ». |
+| Bilan | ANC 2018-06 art. 421-1 (subdivisions : art. 410-2) | Modèle du règlement, lignes dans son ordre et avec ses libellés, avec la colonne de l'exercice précédent (Net seul à l'actif) ; une seule disposition pour les variantes complète et simplifiée. Chaque ligne cite l'article. Aucun code de formulaire n'est imprimé. |
+| Compte de résultat | ANC 2018-06 art. 422-1 (subdivisions : art. 410-2) | Modèle du règlement avec la colonne de l'exercice précédent, même principe. Le bloc « Contributions volontaires en nature » n'est pas encore construit. |
+| Affectation du résultat | ANC 2018-06 art. 331-3 ; loi du 1er juillet 1901, art. 1 | Un excédent va aux réserves pour projet de l'entité (1068) et au report à nouveau (110), sans réserve légale ni dividendes ; un déficit va au report à nouveau débiteur (119). L'approbation des comptes d'une association n'est pas gérée. |
 
 ## Modèle de description des procédures comptables
 

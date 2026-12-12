@@ -51,6 +51,14 @@ Il existe des fichiers de configuration par défaut pour le **Bilan** et le **Co
    - Utilisé par : `create-default-pcg-config.service.ts` pour la variante `simplified`
    - **Note** : Utilise encore l'ancien format `linePath` mais avec le suffixe `-2026` pour cohérence
 
+3. **`default-anc-2018-06-config-2026.ts`** ✅
+   - Format : Nouveau (structure nested avec `children`)
+   - Modèle : compte de résultat d'une **association** (règlement ANC 2018-06, art. 422-1), une seule mise en page pour les variantes `complete` et `simplified`, sans le cas « travaux avec les biens » du secteur construction
+   - Choisi par : `create-default-pcg-config.service.ts` quand `statementModelOf(legalType)` vaut `'anc-2018-06'` ; toute autre forme garde les fichiers PCG
+   - Lignes et libellés de l'art. 422-1, de « PRODUITS D'EXPLOITATION » à « EXCEDENT OU DEFICIT » ; les lignes « dont » (dons en nature, parrainages) sont des sous-lignes d'une somme avec une sous-ligne « Autres », pour ne rien compter deux fois (art. 410-2) ; le bloc « Contributions volontaires en nature » n'est pas construit (lot 6) ; chaque ligne cite sa source dans `notes`
+   - Comptes : ceux du fichier PCG complet pour les lignes communes, ceux de l'art. 320-2 pour les lignes associatives ; codes de case uniquement sur les totaux et résultats intermédiaires (FR, GF, GG, GP, GU, GV, GW, HD, HH, HI, HJ, HK, HL, HM, HN), pour que les formules de `income-statement.ts` s'appliquent sans changement
+   - Reconnu comme mise en page « par défaut » par `classifyLayout` ; `defaultIncomeStatementRules(variant, worksAsGoods, model)` en donne les règles sans base de données
+
 ## 🔍 Où trouver les fichiers
 
 ### Bilan
@@ -65,7 +73,8 @@ lib/reports/balance-sheet/config/
 ```
 lib/reports/income-statement/config/
 ├── default-pcg-config-complete-2026.ts      ✅ Utilisé (complete)
-└── default-pcg-config-simplified-2026.ts    ✅ Utilisé (simplified)
+├── default-pcg-config-simplified-2026.ts    ✅ Utilisé (simplified)
+└── default-anc-2018-06-config-2026.ts       ✅ Utilisé (association, complete et simplified)
 ```
 
 ## 🔧 Service de création
@@ -74,6 +83,7 @@ Les services `create-default-pcg-config.service.ts` déterminent quel fichier ut
 
 - **Bilan** : Utilise toujours les fichiers `-2026.ts` (nouveau format) : le fichier ANC 2018-06 pour une association, les fichiers PCG pour les autres formes juridiques
 - **Compte de Résultat** :
+  - association → `default-anc-2018-06-config-2026.ts` (les deux variantes)
   - `complete` → `default-pcg-config-complete-2026.ts` (nouveau format)
   - `simplified` → `default-pcg-config-simplified-2026.ts` (ancien format avec `linePath`, converti en `parentId`)
 

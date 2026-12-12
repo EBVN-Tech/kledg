@@ -107,11 +107,6 @@ const ART_422_1_OUTLINE = [
 
 describe.each(VARIANTS)('the ANC 2018-06 income statement (%s)', (variant) => {
   const rules = defaultIncomeStatementRules(variant, false, 'anc-2018-06')
-  const lineOf = (label: string) => {
-    const found = rules.filter((r) => r.lineLabel === label)
-    expect(found, label).toHaveLength(1)
-    return found[0]
-  }
   const place = (code: string, side: 'debit' | 'credit' = 'credit') => {
     const { allocations } = allocateAccounts(
       rules,
@@ -240,7 +235,7 @@ describe.each(VARIANTS)('the ANC 2018-06 income statement (%s)', (variant) => {
 
   it('gives the same result as the ANC balance sheet', () => {
     const accounts: AccountTotals[] = [
-      account('512', 9_000_00),
+      account('512', 8_800_00),
       account('1021', 0, 1_000_00),
       account('75411', 0, 7_500_00),
       account('7543', 0, 1_000_00),

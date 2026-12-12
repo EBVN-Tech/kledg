@@ -37,7 +37,7 @@ export interface PcgChartCompletion {
 
 /**
  * Accounts of an association that already existed in a chart under their PCG
- * label: result of the year (art. 131-3, 331-3) and réserves pour projet
+ * label: result of the year (art. 131-3) and réserves pour projet
  * (art. 320-2). Their label is replaced only while it is still the PCG one.
  */
 const ANC_RELABELED_CODES = ['120', '129', '1068']

@@ -108,10 +108,10 @@ function donationOf(source: string | null, counterpartyName: string | null): Rul
   return { source, issuer };
 }
 
-/** Line description of a donation whose rule line has none (the bank line keeps the transaction label). */
+/** Line description of a donation whose rule line has none (the bank line keeps the transaction label). A no-break space precedes the colon, like every French text. */
 function donationLineDescription({ source, issuer }: RuleDonation): string {
   if (source === 'helloasso') return 'Don HelloAsso';
-  return issuer ? `Don par virement : ${issuer}` : 'Don par virement';
+  return issuer ? `Don par virement\u00a0: ${issuer}` : 'Don par virement';
 }
 
 /**
@@ -202,7 +202,7 @@ export async function prepareRuleEntry(
   // (the matcher skips it already; this protects a rule applied by hand)
   const donation = donationOf(rule.donationSource, transaction.counterpartyName);
   if (donation && normalizeSide(transaction.side) === 'debit') {
-    return fail(`La règle « ${rule.name} » est une règle de don : elle ne s'applique qu'à un crédit.`);
+    return fail(`La règle « ${rule.name} » est une règle de don\u00a0: elle ne s'applique qu'à un crédit.`);
   }
 
   // Entries go in the fiscal year of the transaction date, which must be open

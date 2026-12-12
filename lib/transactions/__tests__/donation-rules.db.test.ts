@@ -151,7 +151,7 @@ describe.skipIf(!available)('donation rules (PostgreSQL)', () => {
       const entry = await entryOf(result.entryId!)
       expect([entry.donationSource, entry.donationIssuer]).toEqual(['transfer', 'M DUPONT'])
       expect(entry.lines.map((l) => [l.account.code, l.description])).toEqual([
-        ['75411', 'Don par virement : M DUPONT'],
+        ['75411', 'Don par virement\u00a0: M DUPONT'],
         ['512000', LABEL],
       ])
     })
@@ -248,7 +248,7 @@ describe.skipIf(!available)('donation rules (PostgreSQL)', () => {
 
       const report = await ledger.getLedger({ companyId: ids.association, fiscalYearId: ids.fy, withLines: true })
       const donations = report.accounts.find((a) => a.account.code === '75411')!
-      expect(donations.lines.map((l) => [l.entryId, l.description, l.credit])).toEqual([[entryId, 'Don par virement : M DUPONT', 50]])
+      expect(donations.lines.map((l) => [l.entryId, l.description, l.credit])).toEqual([[entryId, 'Don par virement\u00a0: M DUPONT', 50]])
     })
 
     it('refuses to change the donation source or the issuer of a validated entry', async () => {

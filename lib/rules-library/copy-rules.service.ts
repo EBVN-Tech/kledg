@@ -27,6 +27,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/accounting
 import { withUserContext } from '@/lib/rls/context'
 import type { GroupAccess } from '@/lib/management-fees/access'
 import { createRule, listRules, type RuleWithDetails } from '@/lib/transactions/manage-rules.service'
+import { isDonationSource } from '@/lib/transactions/types'
 import { mapLines, mapRuleAccounts, resolvedCode } from './account-mapping'
 import { duplicateStatus } from './duplicates'
 import { NO_FISCAL_YEAR_MESSAGE, PCG_LABELS, createProposedAccounts, loadActiveChart } from './manage-rule-templates.service'
@@ -164,7 +165,13 @@ export async function copyRulesFromCompany(access: GroupAccess, targetCompanyId:
   })
   if (source.rules.length !== ruleIds.length) throw new NotFoundError('Règle introuvable')
 
-  const [targetRules, { fiscalYear, chart }] = await Promise.all([listRules(targetCompanyId), loadActiveChart(targetCompanyId)])
+  const [targetRules, { fiscalYear, chart }, target] = await Promise.all([
+    listRules(targetCompanyId),
+    loadActiveChart(targetCompanyId),
+    prisma.company.findUnique({ where: { id: targetCompanyId }, select: { legalType: true } }),
+  ])
+  // A donation source only exists on the rules of an association: another company gets the rule without it
+  const keepsDonationSource = target?.legalType === 'ASSOCIATION'
   if (!fiscalYear) throw new ValidationError(NO_FISCAL_YEAR_MESSAGE)
   // Labels of the accounts to create: the source's own label for its subdivisions, else the PCG label.
   const labels = new Map(PCG_LABELS)
@@ -204,6 +211,7 @@ export async function copyRulesFromCompany(access: GroupAccess, targetCompanyId:
       journalCode: rule.journalCode,
       defaultVatAccountCode: rule.defaultVatAccountCode ? resolvedCode(mapping, { code: rule.defaultVatAccountCode, kind: 'exact' }, created) : null,
       autoCreate: rule.autoCreate,
+      donationSource: keepsDonationSource && isDonationSource(rule.donationSource) ? rule.donationSource : null,
       conditions: rule.conditions.map((c) => ({ conditionType: c.conditionType, operator: c.operator, value: c.value, value2: c.value2 })),
       entryLines: mapped.map(({ line, accountCode, vatAccountCode, vatAccount2Code }) => ({
         accountCode: accountCode as string,

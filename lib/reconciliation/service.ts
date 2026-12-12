@@ -12,6 +12,7 @@
 
 import { foreignCurrencyMessage, isPostableTransaction, notPostableMessage, NOT_POSTABLE_STATUSES } from '@/lib/banking/postable'
 import { applyRuleAnalyticsInTx } from '@/lib/analytics/rule-analytics'
+import { donationLineDescription, donationOf } from '@/lib/transactions/rule-executor'
 import { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
@@ -218,12 +219,21 @@ export const reconcileWithEntrySchema = z.object({
     .max(100),
   /**
    * The rule whose suggestion the entry keeps (#197): its analytic tags or
-   * keys go on the class 6 and 7 lines. Sent by the dialog only while the
-   * suggested lines are unchanged; a rule of another company does nothing.
+   * keys go on the class 6 and 7 lines, and a donation rule gives the entry
+   * its donation source and issuer, like applyRule. Sent by the dialog only
+   * while the suggested lines are unchanged; a rule of another company does
+   * nothing.
    */
   ruleId: z.string().min(1).max(64).nullish(),
 })
 export type ReconcileWithEntryInput = z.infer<typeof reconcileWithEntrySchema>
+
+/** The donation of the rule the dialog was prefilled with: none without a rule, with a rule of another company or with a rule that is not a donation rule. */
+async function donationOfRule(companyId: string, ruleId: string | null | undefined, counterpartyName: string | null) {
+  if (!ruleId) return null
+  const rule = await prisma.transactionRule.findFirst({ where: { id: ruleId, companyId }, select: { donationSource: true } })
+  return donationOf(rule?.donationSource ?? null, counterpartyName)
+}
 
 /**
  * Reconciles a transaction with a new entry: the locked bank line (built here,
@@ -286,6 +296,8 @@ export async function reconcileWithNewEntry(companyId: string, transactionId: st
   if (!bank) throw new ValidationError(bankAccountMissingMessage(fiscalYear.year))
 
   const description = input.description?.trim() || transaction.label || 'Transaction bancaire'
+  // A donation is money received (ANC 2018-06, art. 320-2): a debit never gets a donation source
+  const donation = normalizeSide(transaction.side) === 'debit' ? null : await donationOfRule(companyId, input.ruleId, transaction.counterpartyName)
   const entry = await createEntryAndReconcile({
     companyId,
     transactionId,
@@ -300,10 +312,18 @@ export async function reconcileWithNewEntry(companyId: string, transactionId: st
         accountId: line.accountId,
         debitCents: line.debit ?? 0,
         creditCents: line.credit ?? 0,
-        description: line.description?.trim() || description,
+        description: line.description?.trim() || (donation && (line.credit ?? 0) > 0 ? donationLineDescription(donation) : description),
       })),
     ],
-    ...(input.ruleId && { afterCreate: async (db, entryId) => void (await applyRuleAnalyticsInTx(db, companyId, input.ruleId!, entryId)) }),
+    ...(input.ruleId && {
+      afterCreate: async (db, entryId) => {
+        await applyRuleAnalyticsInTx(db, companyId, input.ruleId!, entryId)
+        // The donation source and issuer, on the draft: locked once the entry is validated
+        if (donation) {
+          await db.accountingEntry.update({ where: { id: entryId }, data: { donationSource: donation.source, donationIssuer: donation.issuer } })
+        }
+      },
+    }),
   })
 
   await writeAuditLog('info', `Bank transaction reconciled with a new entry: ${description}`, {

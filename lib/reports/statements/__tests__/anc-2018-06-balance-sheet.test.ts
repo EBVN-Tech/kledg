@@ -216,6 +216,18 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
     expect(place('12')).toBe("Excédent ou déficit de l'exercice")
   })
 
+  it('puts 10232 on the complementary funds and 1021, 1022, 10231 on the statutory ones (art. 320-2)', () => {
+    const parentLabel = (code: string) => {
+      const { allocations } = allocateAccounts(rules, [account(code, 0, 100)], 'balance-sheet')
+      const line = rules.find((r) => r.id === allocations[0].lineId)!
+      return `${rules.find((r) => r.id === line.parentId)!.lineLabel} / ${line.lineLabel}`
+    }
+    expect(parentLabel('10232')).toBe('Fonds propres sans droit de reprise / Fonds propres complémentaires')
+    for (const code of ['1021', '1022', '10231']) {
+      expect(parentLabel(code), code).toBe('Fonds propres sans droit de reprise / Fonds propres statutaires')
+    }
+  })
+
   it('deducts the depreciation of donated assets from their line', () => {
     const place = (code: string) =>
       allocateAccounts(rules, [account(code, 0, 100)], 'balance-sheet').allocations[0]

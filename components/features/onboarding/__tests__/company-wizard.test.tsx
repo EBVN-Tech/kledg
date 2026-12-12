@@ -616,6 +616,44 @@ describe('CompanyWizard, association (loi 1901)', () => {
     await continueTo(user, 'Premier exercice dans Kledg')
   })
 
+  async function setDate(user: UserEvent, name: RegExp, value: string) {
+    const input = screen.getByRole('textbox', { name })
+    await user.clear(input)
+    await user.type(input, value)
+    await user.tab()
+  }
+
+  it('words the short first exercice warning for an association and lets the step go on', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    await continueTo(user, 'Premier exercice dans Kledg')
+    await user.click(document.getElementById('fy-first') as HTMLElement)
+    await setDate(user, /Début de l'exercice/, '14/03/2026')
+    await setDate(user, /Date de clôture/, '13/09/2026')
+    expect(
+      await screen.findByText(
+        "Premier exercice court (6 mois)\u00a0: c'est possible, il n'existe pas de durée minimale. L'association établira ses premiers comptes annuels plus tôt.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/La société établira/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Continuer' })).toBeEnabled()
+  })
+
+  it('words the start before creation date error for an association and blocks the step', async () => {
+    const user = userEvent.setup()
+    render(<CompanyWizard />)
+    await fillAssociation(user)
+    await setDate(user, /Date de création/, '01/11/2025')
+    await continueTo(user, 'Premier exercice dans Kledg')
+    await setDate(user, /Début de l'exercice/, '01/10/2025')
+    expect(
+      await screen.findByText("Le premier exercice ne peut pas commencer avant la date de création de l'association."),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/date de création de la société/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Continuer' })).toBeDisabled()
+  })
+
   it('preselects Association from a 92xx lookup and words the alert for an association', async () => {
     fetchMock.mockResolvedValue(
       Response.json({

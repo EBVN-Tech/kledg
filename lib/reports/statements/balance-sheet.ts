@@ -327,6 +327,7 @@ export function buildBalanceSheet(input: BuildBalanceSheetInput): BalanceSheetDa
     imbalance: imbalanceCents !== 0 ? fromCents(imbalanceCents) : undefined,
     diagnostic,
     netResult: fromCents(yearResult),
+    resultLineId: resultRule?.id,
     warnings,
     notices,
     generatedAt: new Date(),

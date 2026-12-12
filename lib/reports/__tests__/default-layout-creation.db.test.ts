@@ -27,6 +27,8 @@ import { generateBalanceSheetComparison } from '@/lib/reports/balance-sheet/gene
 import { generateIncomeStatement } from '@/lib/reports/income-statement/generate-income-statement.service'
 import { createDefaultBalanceSheetConfig } from '@/lib/reports/balance-sheet/config/create-default-pcg-config.service'
 import { createDefaultIncomeStatementConfig, ensureIncomeStatementLayout } from '@/lib/reports/income-statement/config/create-default-pcg-config.service'
+import { resetBalanceSheetLayout } from '@/lib/reports/config/manage-layouts.service'
+import { classifyLayout } from '@/lib/reports/statements/layout-upgrade'
 
 const available = await testDatabaseAvailable()
 
@@ -34,10 +36,10 @@ let prisma: typeof import('@/lib/prisma').prisma
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`)
 let counter = 0
 
-async function freshCompany() {
+async function freshCompany(legalType?: 'ASSOCIATION' | 'SAS') {
   counter += 1
   const company = await prisma.company.create({
-    data: { name: `Société ${counter}`, slug: `societe-${counter}`, siren: String(100000000 + counter) },
+    data: { name: `Société ${counter}`, slug: `societe-${counter}`, siren: String(100000000 + counter), legalType },
   })
   const fy2024 = await prisma.fiscalYear.create({ data: { companyId: company.id, year: 2024, startDate: day('2024-01-01'), endDate: day('2024-12-31') } })
   const fy2025 = await prisma.fiscalYear.create({ data: { companyId: company.id, year: 2025, startDate: day('2025-01-01'), endDate: day('2025-12-31') } })
@@ -111,5 +113,49 @@ describe.skipIf(!available)('creation of the default statement layouts', () => {
     // Nothing left running in the background: no layout appears afterwards.
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(await balanceSheetRows(companyId, 'complete')).toBe(0)
+  })
+
+  describe.each(['complete', 'simplified'] as const)('balance sheet layout by legal form (%s)', (variant) => {
+    const storedLabels = async (companyId: string) =>
+      (await prisma.balanceSheetLineConfig.findMany({ where: { companyId, reportVariant: variant } })).map((row) => row.lineLabel)
+
+    it('gives an association the layout of art. 421-1 of règlement ANC 2018-06, recognised as the default', async () => {
+      const { companyId } = await freshCompany('ASSOCIATION')
+      await createDefaultBalanceSheetConfig(companyId, variant)
+      const rows = await prisma.balanceSheetLineConfig.findMany({ where: { companyId, reportVariant: variant } })
+      const labels = rows.map((row) => row.lineLabel)
+      expect(labels).toContain('FONDS REPORTES ET DEDIES')
+      expect(labels).toContain("Réserves pour projet de l'entité")
+      expect(labels).not.toContain('Capitaux propres')
+      expect(rows.every((row) => row.notes?.includes('ANC 2018-06 art. 421-1'))).toBe(true)
+      expect(classifyLayout('balance-sheet', variant, rows)).toBe('default')
+    })
+
+    it('keeps the PCG layout for a company', async () => {
+      const { companyId } = await freshCompany('SAS')
+      await createDefaultBalanceSheetConfig(companyId, variant)
+      const labels = await storedLabels(companyId)
+      expect(labels).toContain('Capitaux propres')
+      expect(labels).not.toContain('FONDS REPORTES ET DEDIES')
+    })
+
+    it('resets the layout of an association to the ANC one', async () => {
+      const { companyId } = await freshCompany('ASSOCIATION')
+      await prisma.balanceSheetLineConfig.create({
+        data: { companyId, reportVariant: variant, lineLabel: 'Capitaux propres', lineType: 'line', accountCodes: ['10'], balanceType: 'credit', displayType: 'net', order: 1, section: 'passif' },
+      })
+      await resetBalanceSheetLayout(companyId, variant)
+      const labels = await storedLabels(companyId)
+      expect(labels).toContain('FONDS REPORTES ET DEDIES')
+      expect(labels).not.toContain('Capitaux propres')
+    })
+
+    it('generates the balance sheet of a new association with the ANC lines and the result line', async () => {
+      const { companyId, fy2025 } = await freshCompany('ASSOCIATION')
+      const sheet = await generateBalanceSheet(companyId, fy2025, variant)
+      expect(sheet.layoutStatus).toBe('default')
+      expect(sheet.passif.lines.map((line) => line.lineLabel)).toContain('FONDS REPORTES ET DEDIES')
+      expect(sheet.resultLineId).toBeDefined()
+    })
   })
 })

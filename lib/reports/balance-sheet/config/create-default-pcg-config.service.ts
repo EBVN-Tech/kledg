@@ -1,11 +1,13 @@
 /**
- * Creates default PCG 2026 compliant balance sheet configurations
+ * Creates default balance sheet configurations: the PCG 2026 layout, or the
+ * layout of règlement ANC 2018-06 (art. 421-1) for an association.
  */
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { COMPLETE_BALANCE_SHEET_CONFIG_2026, type DefaultBalanceSheetConfigEntry } from './default-pcg-config-complete-2026'
-import { SIMPLIFIED_BALANCE_SHEET_CONFIG_2026 } from './default-pcg-config-simplified-2026'
+import type { DefaultBalanceSheetConfigEntry } from './default-pcg-config-complete-2026'
+import { defaultBalanceSheetEntries } from '../../statements/default-rules'
+import { statementModelOf } from '../../statements/statement-model'
 import type { BalanceSheetConfig, BalanceSheetLineConfig } from '../types'
 import { LAYOUT_TRANSACTION_OPTIONS, lockLayout } from '../../statements/layout-lock'
 
@@ -83,7 +85,8 @@ async function createConfigRecursive(
 }
 
 /**
- * Creates default balance sheet configuration for a company
+ * Creates default balance sheet configuration for a company: the layout of
+ * its statement model (statementModelOf its legal type).
  * 
  * @param companyId - Company ID
  * @param reportVariant - 'complete' | 'simplified'
@@ -93,13 +96,10 @@ export async function createDefaultBalanceSheetConfig(
   companyId: string,
   reportVariant: 'complete' | 'simplified' = 'complete',
   /** Pass a transaction client to create the layout inside a transaction. */
-  client: Pick<Prisma.TransactionClient, 'balanceSheetLineConfig'> = prisma
+  client: Pick<Prisma.TransactionClient, 'balanceSheetLineConfig' | 'company'> = prisma
 ): Promise<BalanceSheetConfig> {
-  // Get the appropriate default config
-  // Use the new 2026 configs with nested structure
-  const defaultConfigs = reportVariant === 'simplified'
-    ? SIMPLIFIED_BALANCE_SHEET_CONFIG_2026
-    : COMPLETE_BALANCE_SHEET_CONFIG_2026
+  const company = await client.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+  const defaultConfigs = defaultBalanceSheetEntries(reportVariant, statementModelOf(company?.legalType))
 
   // The default layouts are nested (children arrays): created top down.
   const rootConfigs: BalanceSheetLineConfig[] = []

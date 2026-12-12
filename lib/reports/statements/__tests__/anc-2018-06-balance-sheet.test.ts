@@ -210,6 +210,9 @@ describe.each(VARIANTS)('ANC 2018-06 balance sheet layout (%s)', (variant) => {
     expect(place('24', 'debit')).toBe('Biens reçus par legs ou donations destinés à être cédés')
     expect(place('204', 'debit')).toBe("Donations temporaires d'usufruit")
     expect(place('163')).toBe('Emprunts obligataires et assimilés')
+    // 1671 and its sub-accounts are the non-repayable funds; 1673 stays a conditional advance
+    for (const code of ['1671', '16711', '16712']) expect(place(code), code).toBe('Fonds non remboursables')
+    expect(place('1673')).toBe('Avances conditionnées')
     expect(place('12')).toBe("Excédent ou déficit de l'exercice")
   })
 

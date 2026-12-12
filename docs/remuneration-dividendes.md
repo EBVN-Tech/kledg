@@ -243,6 +243,11 @@ le détail. Mêmes chiffres que la page experte (même route, même calcul).
 Rien pour une société à l'impôt sur le revenu ou d'une forme non couverte
 ([mode simple](mode-simple.md)).
 
+Une association n'est pas couverte : `loadRemuneration` répond `unsupported-form`
+avec la raison « La rémunération et les dividendes ne sont pas gérés pour les
+associations dans Kledg. » avant de regarder le régime d'impôt sur les
+sociétés, et la page affiche cette raison (« Forme juridique non couverte »).
+
 ## API et MCP
 
 | Route | Droit | Effet |

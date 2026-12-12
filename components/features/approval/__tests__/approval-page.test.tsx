@@ -57,4 +57,15 @@ describe('ApprovalPage', () => {
       expect(new Set(deadlines).size, `${legalType} deadlines`).toBe(deadlines.length)
     }
   })
+
+  it('refuses an association with the exact reason and produces no figure, export or deadline', () => {
+    state.view = viewFor('ASSOCIATION')
+    render(<ApprovalPage companyId="amis-du-quai" />)
+
+    expect(screen.getByText('Forme juridique non prise en charge')).toBeInTheDocument()
+    expect(screen.getByText("L'approbation des comptes n'est pas encore gérée pour les associations dans Kledg.")).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Informations de la société' })).toHaveAttribute('href', '/amis-du-quai/informations')
+    expect(screen.queryByText("Résultat de l'exercice")).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Exporter|Télécharger/ })).not.toBeInTheDocument()
+  })
 })

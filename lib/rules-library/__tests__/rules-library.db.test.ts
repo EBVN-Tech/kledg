@@ -84,10 +84,10 @@ const CHART_B: Array<[string, string, boolean]> = [
   ['651100', 'Logiciels SaaS', false],
 ]
 
-const SIRENS: Record<string, string> = { a: '123456782', b: '222222222', c: '333333333' }
+const SIRENS: Record<string, string> = { a: '123456782', b: '222222222', c: '333333333', d: '444444444' }
 
-async function seedCompany(prefix: string, members: Array<[string, string]>, chart: Array<[string, string, boolean]>) {
-  const company = await prisma.company.create({ data: { name: `Société ${prefix.toUpperCase()}`, slug: `societe-${prefix}`, siren: SIRENS[prefix] } })
+async function seedCompany(prefix: string, members: Array<[string, string]>, chart: Array<[string, string, boolean]>, legalType?: 'ASSOCIATION') {
+  const company = await prisma.company.create({ data: { name: `Société ${prefix.toUpperCase()}`, slug: `societe-${prefix}`, siren: SIRENS[prefix], legalType } })
   await prisma.organization.create({ data: { id: `org-${prefix}`, name: company.name, slug: `org-${prefix}`, createdAt: new Date(), companyId: company.id } })
   for (const [userId, role] of members) {
     await prisma.member.create({ data: { id: `m-${prefix}-${userId}`, userId, organizationId: `org-${prefix}`, role, createdAt: new Date() } })
@@ -132,6 +132,8 @@ async function seed() {
     // In B the owner is only a viewer: may read its rules, not write there
     await seedCompany('b', [[OWNER.id, 'viewer']], CHART_B)
     await seedCompany('c', [[STRANGER.id, 'companyAdmin']], CHART_B)
+    // D is an association: it may keep the donation source of a copied rule
+    await seedCompany('d', [[OWNER.id, 'companyAdmin']], CHART_B, 'ASSOCIATION')
     // A: three Orange debits, two OVH, one Qonto covered by a rule, one URSSAF, an SFR older than 12 months, an Orange credit
     let n = 0
     for (const date of ['2026-01-05', '2026-02-05', '2026-03-05']) await transaction('a', n++, date, 'PRLV SEPA ORANGE SA')
@@ -316,6 +318,29 @@ describe.skipIf(!available)('rules library', () => {
       expect(figma.entryLines[0].accountCode).toBe('651100')
       // The source is untouched
       expect(await prisma.transactionRule.count({ where: { companyId: ids.bCompany } })).toBe(3)
+    })
+
+    it('keeps the donation source of a rule copied into an association, and copies it without the source into another company', async () => {
+      const donation = await prisma.transactionRule.create({
+        data: {
+          companyId: ids.bCompany,
+          name: 'Dons par virement',
+          donationSource: 'transfer',
+          conditions: { create: [{ conditionType: 'label', operator: 'contains', value: 'virement de' }] },
+          entryLines: { create: [{ accountCode: '6132', lineType: 'credit', amountType: 'full', order: 0 }] },
+        },
+      })
+      const access = userGroupAccess({ ...OWNER })
+
+      const intoAssociation = await asOwner(() => copy.copyRulesFromCompany(access, ids.dCompany, { sourceCompanyId: ids.bCompany, ruleIds: [donation.id] }))
+      const intoCompany = await asOwner(() => copy.copyRulesFromCompany(access, ids.aCompany, { sourceCompanyId: ids.bCompany, ruleIds: [donation.id], createMissingAccounts: true }))
+
+      expect(intoAssociation.copied.map((c) => c.name)).toEqual(['Dons par virement'])
+      expect(intoCompany.copied.map((c) => c.name)).toEqual(['Dons par virement'])
+      const kept = await prisma.transactionRule.findFirstOrThrow({ where: { companyId: ids.dCompany, name: 'Dons par virement' } })
+      const dropped = await prisma.transactionRule.findFirstOrThrow({ where: { companyId: ids.aCompany, name: 'Dons par virement' } })
+      expect(kept.donationSource).toBe('transfer')
+      expect(dropped.donationSource).toBeNull()
     })
 
     it('never reads a company the user is not a member of, nor writes where the role does not allow it', async () => {

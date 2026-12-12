@@ -15,6 +15,7 @@ import { createDefaultIncomeStatementConfig } from '../income-statement/config/c
 import { defaultBalanceSheetRules, defaultIncomeStatementRules } from './default-rules'
 import { layoutFingerprint, type LayoutRow } from './layout-fingerprint'
 import { LAYOUT_TRANSACTION_OPTIONS, lockLayout, type LayoutKind } from './layout-lock'
+import type { StatementModel } from './statement-model'
 
 export type { LayoutKind }
 type Variant = 'complete' | 'simplified'
@@ -67,11 +68,15 @@ export const PREVIOUS_DEFAULT_FINGERPRINTS: Record<`${LayoutKind}:${Variant}`, s
 
 const currentFingerprints = new Map<string, string>()
 
-/** Fingerprint of the current default layout (works with the goods: the construction variant of the income statement). */
-function currentDefaultFingerprint(kind: LayoutKind, variant: Variant, worksAsGoods = false): string {
-  const key = `${kind}:${variant}:${worksAsGoods}`
+/**
+ * Fingerprint of the current default layout (works with the goods: the
+ * construction variant of the income statement; `model`: the statement model
+ * of an association, balance sheet only for now).
+ */
+function currentDefaultFingerprint(kind: LayoutKind, variant: Variant, worksAsGoods = false, model: StatementModel = 'pcg'): string {
+  const key = `${kind}:${variant}:${worksAsGoods}:${model}`
   if (!currentFingerprints.has(key)) {
-    const rules = kind === 'balance-sheet' ? defaultBalanceSheetRules(variant) : defaultIncomeStatementRules(variant, worksAsGoods)
+    const rules = kind === 'balance-sheet' ? defaultBalanceSheetRules(variant, model) : defaultIncomeStatementRules(variant, worksAsGoods)
     currentFingerprints.set(key, layoutFingerprint(rules))
   }
   return currentFingerprints.get(key)!
@@ -95,6 +100,8 @@ export function classifyLayout(
   const fingerprint = layoutFingerprint(rows)
   if (fingerprint === currentDefaultFingerprint(kind, variant)) return 'default'
   if (kind === 'income-statement' && fingerprint === currentDefaultFingerprint(kind, variant, true)) return 'default'
+  // The default of an association (règlement ANC 2018-06)
+  if (kind === 'balance-sheet' && fingerprint === currentDefaultFingerprint(kind, variant, false, 'anc-2018-06')) return 'default'
   if (PREVIOUS_DEFAULT_FINGERPRINTS[`${kind}:${variant}`].includes(fingerprint)) return 'previous-default'
   return 'customized'
 }

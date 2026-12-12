@@ -5,6 +5,6 @@
 
 export type StatementModel = 'pcg' | 'anc-2018-06'
 
-export function statementModelOf(_legalType: string | null | undefined): StatementModel {
-  return 'pcg'
+export function statementModelOf(legalType: string | null | undefined): StatementModel {
+  return legalType === 'ASSOCIATION' ? 'anc-2018-06' : 'pcg'
 }

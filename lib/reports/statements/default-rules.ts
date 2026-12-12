@@ -6,6 +6,10 @@
  */
 
 import {
+  COMPLETE_ANC_2018_06_BALANCE_SHEET_CONFIG_2026,
+  SIMPLIFIED_ANC_2018_06_BALANCE_SHEET_CONFIG_2026,
+} from '../balance-sheet/config/default-anc-2018-06-config-2026'
+import {
   COMPLETE_BALANCE_SHEET_CONFIG_2026,
   type DefaultBalanceSheetConfigEntry,
 } from '../balance-sheet/config/default-pcg-config-complete-2026'
@@ -28,11 +32,16 @@ function lineTypeOf(entry: { lineType?: string; balanceType?: string; accountCod
   return (entry.accountCodes?.length ?? 0) === 0 ? 'group' : 'line'
 }
 
-export function defaultBalanceSheetRules(variant: Variant, _model: StatementModel = 'pcg'): BalanceSheetRule[] {
-  return balanceSheetRulesFrom(
-    variant === 'complete' ? COMPLETE_BALANCE_SHEET_CONFIG_2026 : SIMPLIFIED_BALANCE_SHEET_CONFIG_2026,
-    variant
-  )
+export function defaultBalanceSheetRules(variant: Variant, model: StatementModel = 'pcg'): BalanceSheetRule[] {
+  return balanceSheetRulesFrom(defaultBalanceSheetEntries(variant, model), variant)
+}
+
+/** The default balance sheet entries of a variant and statement model (one ANC layout for both variants). */
+export function defaultBalanceSheetEntries(variant: Variant, model: StatementModel = 'pcg'): DefaultBalanceSheetConfigEntry[] {
+  if (model === 'anc-2018-06') {
+    return variant === 'complete' ? COMPLETE_ANC_2018_06_BALANCE_SHEET_CONFIG_2026 : SIMPLIFIED_ANC_2018_06_BALANCE_SHEET_CONFIG_2026
+  }
+  return variant === 'complete' ? COMPLETE_BALANCE_SHEET_CONFIG_2026 : SIMPLIFIED_BALANCE_SHEET_CONFIG_2026
 }
 
 /** Rules as createDefaultBalanceSheetConfig stores the given entries. */
@@ -56,6 +65,7 @@ function balanceSheetRulesFrom(entries: DefaultBalanceSheetConfigEntry[], varian
       filterType: entry.filterType ?? null,
       balanceType: entry.balanceType ?? 'debit',
       displayType: entry.displayType ?? ((entry.amortissementAccountCodes?.length ?? 0) > 0 ? 'brut_amort_net' : 'net'),
+      notes: entry.notes ?? null,
       order: entry.order,
     })
     for (const child of entry.children ?? []) visit(child, id, section ?? null)

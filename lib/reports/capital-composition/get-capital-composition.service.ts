@@ -87,7 +87,7 @@ export async function getCapitalComposition(companyId: string, query: CapitalCom
       }
     }),
   )
-  if (unsupportedReason) composition.checks.length = 0
+  if (unsupportedReason) composition.checks = []
   const capital = composition.capital.shareCapitalCents
   if (fiscalYear && !unsupportedReason && bookedCapitalCents !== null && capital !== null && bookedCapitalCents !== capital) {
     composition.checks.push(

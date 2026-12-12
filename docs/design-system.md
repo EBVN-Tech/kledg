@@ -293,6 +293,14 @@ the update steps and the migration list, which read better on longer lines.
   and Amortissement move under the label on narrow tables. The two sides
   stand next to each other only when each keeps a readable label, and
   "Masquer les lignes à zéro" is on by default (remembered per user).
+  An association's statements (règlement ANC 2018-06, art. 421-1 and 422-1)
+  add an N-1 column after the N columns: Net only on the actif, collapsing
+  under the label before Net N does (after Brut and Amortissement). The page
+  names N and N-1 above the tables (year and period, `aria-describedby` on
+  each table) and an empty N-1 column, on a first fiscal year, says why. An
+  N-1 that cannot be loaded leaves N displayed, with an alert and a
+  "Réessayer" that replays only the N-1 request. They have no variant
+  selector and print no form code.
 
 ## Amounts and dates
 

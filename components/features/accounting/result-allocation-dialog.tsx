@@ -86,12 +86,16 @@ export function ResultAllocationDialog({ companyId, legalType, fiscalYear, open,
     if (open && fiscalYear && formEnabled) setDate(`${fiscalYear.startDate.slice(0, 4)}-06-30`)
   }, [open, fiscalYear, formEnabled])
 
+  // A déficit is carried to 119, never put in reserve: the field is disabled and counts as zero
+  const deficit = association && plan !== null && plan.result < 0
+  const reserves = deficit ? 0 : otherReserves
+
   useEffect(() => {
     if (!open || !fiscalYear || !formEnabled) return
     const controller = new AbortController()
     const params = new URLSearchParams()
     if (!association) params.set('dividends', String((dividends ?? 0) / 100))
-    params.set('otherReserves', String((otherReserves ?? 0) / 100))
+    params.set('otherReserves', String((reserves ?? 0) / 100))
     setLoading(true)
     setPlanFailed(false)
     fetch(`/api/companies/${companyId}/fiscal-years/${fiscalYear.id}/result-allocation?${params}`, {
@@ -112,13 +116,7 @@ export function ResultAllocationDialog({ companyId, legalType, fiscalYear, open,
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [open, fiscalYear, formEnabled, association, companyId, dividends, otherReserves, attempt])
-
-  const deficit = association && plan !== null && plan.result < 0
-  // A déficit is carried to 119, never put in reserve: the field is disabled at zero
-  useEffect(() => {
-    if (deficit && otherReserves !== 0) setOtherReserves(0)
-  }, [deficit, otherReserves])
+  }, [open, fiscalYear, formEnabled, association, companyId, dividends, reserves, attempt])
 
   const submit = async () => {
     if (!fiscalYear) return
@@ -129,8 +127,8 @@ export function ResultAllocationDialog({ companyId, legalType, fiscalYear, open,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           association
-            ? { date, otherReserves: (otherReserves ?? 0) / 100 }
-            : { date, dividends: (dividends ?? 0) / 100, otherReserves: (otherReserves ?? 0) / 100 }
+            ? { date, otherReserves: (reserves ?? 0) / 100 }
+            : { date, dividends: (dividends ?? 0) / 100, otherReserves: (reserves ?? 0) / 100 }
         ),
       })
       const data = await response.json().catch(() => ({}))
@@ -214,7 +212,7 @@ export function ResultAllocationDialog({ companyId, legalType, fiscalYear, open,
               <Label htmlFor="allocation-reserves">{reservesLabel}</Label>
               <AmountInput
                 id="allocation-reserves"
-                value={otherReserves}
+                value={reserves}
                 onValueChange={setOtherReserves}
                 disabled={deficit}
                 aria-describedby={association ? 'allocation-reserves-hint' : undefined}
@@ -286,7 +284,7 @@ export function ResultAllocationDialog({ companyId, legalType, fiscalYear, open,
           <Button
             onClick={submit}
             disabled={
-              saving || loading || planFailed || !plan || plan.errors.length > 0 || !date || dividends === null || otherReserves === null
+              saving || loading || planFailed || !plan || plan.errors.length > 0 || !date || dividends === null || reserves === null
             }
           >
             {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}

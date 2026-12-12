@@ -18,6 +18,7 @@ import { SIMPLIFIED_INCOME_STATEMENT_CONFIG_2026 } from '../income-statement/con
 import { withWorksAsGoods } from '../income-statement/config/works-as-goods'
 import type { BalanceSheetRule } from './balance-sheet'
 import type { IncomeStatementRule } from './income-statement'
+import type { StatementModel } from './statement-model'
 
 type Variant = 'complete' | 'simplified'
 
@@ -27,7 +28,7 @@ function lineTypeOf(entry: { lineType?: string; balanceType?: string; accountCod
   return (entry.accountCodes?.length ?? 0) === 0 ? 'group' : 'line'
 }
 
-export function defaultBalanceSheetRules(variant: Variant): BalanceSheetRule[] {
+export function defaultBalanceSheetRules(variant: Variant, _model: StatementModel = 'pcg'): BalanceSheetRule[] {
   return balanceSheetRulesFrom(
     variant === 'complete' ? COMPLETE_BALANCE_SHEET_CONFIG_2026 : SIMPLIFIED_BALANCE_SHEET_CONFIG_2026,
     variant

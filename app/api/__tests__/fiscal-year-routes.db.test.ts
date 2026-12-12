@@ -220,4 +220,19 @@ describe.skipIf(!available)('fiscal year routes', () => {
     const thirdDecimal = await call(r.allocation.POST, 'POST', `${base()}/${ids.fy}/result-allocation`, { date: '2025-03-01', otherReserves: '1.005' }, yearParams(ids.fy))
     expect(thirdDecimal.status).toBe(400)
   })
+
+  it('no longer refuses the result allocation of an association: it plans and answers the nothing-to-allocate conflict', async () => {
+    await prisma.company.update({ where: { id: ids.company }, data: { legalType: 'ASSOCIATION' } })
+
+    const preview = await call(r.allocation.GET, 'GET', `${base()}/${ids.fy}/result-allocation?otherReserves=10`, undefined, yearParams(ids.fy))
+    expect(preview.status).toBe(200)
+    const plan = (await json(preview)).plan as { legalReserveRequired: boolean; errors: string[] }
+    expect(plan.legalReserveRequired).toBe(false)
+    expect(plan.errors[0]).toMatch(/déjà été affecté/)
+
+    // 120 and 129 are at zero: the booking answers the 409 of a result already allocated, not the old 400 refusal
+    const booked = await call(r.allocation.POST, 'POST', `${base()}/${ids.fy}/result-allocation`, { date: '2025-03-01' }, yearParams(ids.fy))
+    expect(booked.status).toBe(409)
+    expect((await json(booked)).error).toMatch(/déjà été affecté/)
+  })
 })

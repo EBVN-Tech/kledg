@@ -13,10 +13,18 @@
  *   (457 Associés - Dividendes à payer) cannot exceed it.
  * - PCG accounts: 120 / 129 (result), 1061 (réserve légale), 1068 (autres
  *   réserves), 110 / 119 (report à nouveau créditeur / débiteur).
+ * - Association (loi du 1er juillet 1901): règlement ANC 2018-06 art. 331-3
+ *   (1068, renamed « Réserves pour projet de l'entité », receives the
+ *   allocations to free reserves) and art. 131-3 (excédent, déficit); loi du
+ *   1er juillet 1901 art. 1 (an association does not share profits: no
+ *   dividends, no legal reserve); PCG art. 941-12 (110, 119, 120, 129). Owner
+ *   decision of 2026-12-11: a déficit goes to 119 only.
  *
  * A profit goes, in this order, to the legal reserve, the dividends, the
  * other reserves, then to clear a debit report à nouveau (119), the rest to
- * 110. A loss goes to 119.
+ * 110. A loss goes to 119. An association skips the legal reserve and the
+ * dividends: its excédent goes to the reserves for the entity project (1068),
+ * clears 119, the rest to 110.
  */
 
 export interface AllocationBalances {
@@ -65,10 +73,15 @@ export function legalReserveApplies(legalType: string | null | undefined): boole
   return ['SARL', 'EURL', 'SELARL', 'SA', 'SAS', 'SASU', 'SELAS', 'SCA'].includes(legalType ?? '')
 }
 
-/** Why a legal type cannot allocate its result in Kledg yet, in French (null: it can). */
-export function allocationUnsupportedReason(legalType: string | null | undefined): string | null {
-  return legalType === 'ASSOCIATION' ? "L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg." : null
+/** Whether the allocation follows the rules of an association (loi 1901) rather than a company's. */
+export function allocatesAsAssociation(legalType: string | null | undefined): boolean {
+  return legalType === 'ASSOCIATION'
 }
+
+const NOTHING_TO_ALLOCATE = "Aucun résultat à affecter\u00a0: les comptes 120 et 129 sont soldés (le résultat a peut-être déjà été affecté)."
+
+export const ASSOCIATION_NO_DIVIDENDS =
+  'Une association ne distribue pas de résultat\u00a0: pas de dividendes (loi du 1er juillet 1901, art. 1).'
 
 /** Legal reserve to set aside: 5 % of the profit less prior losses, up to 10 % of the capital. */
 export function legalReserveFor(balances: AllocationBalances): number {
@@ -83,8 +96,9 @@ const euros = (cents: number) =>
 export function planAllocation(
   balances: AllocationBalances,
   choice: AllocationChoice,
-  options: { legalReserveRequired: boolean }
+  options: { legalReserveRequired: boolean; association?: boolean }
 ): AllocationPlan {
+  if (options.association) return planAssociationAllocation(balances, choice)
   const errors: string[] = []
   const lines: AllocationPlan['lines'] = []
   const plan: AllocationPlan = {
@@ -104,7 +118,7 @@ export function planAllocation(
     return plan
   }
   if (balances.resultCents === 0) {
-    errors.push("Aucun résultat à affecter : les comptes 120 et 129 sont soldés (le résultat a peut-être déjà été affecté).")
+    errors.push(NOTHING_TO_ALLOCATE)
     return plan
   }
 
@@ -166,6 +180,69 @@ export function planAllocation(
   if (choice.otherReservesCents > 0) lines.push({ code: '1068', debitCents: 0, creditCents: choice.otherReservesCents })
   if (interim > 0) lines.push({ code: '1209', debitCents: 0, creditCents: interim })
   if (choice.dividendsCents - interim > 0) lines.push({ code: '457', debitCents: 0, creditCents: choice.dividendsCents - interim })
+  if (cleared > 0) lines.push({ code: '119', debitCents: 0, creditCents: cleared })
+  if (rest > 0) lines.push({ code: '110', debitCents: 0, creditCents: rest })
+  return plan
+}
+
+/**
+ * The allocation of an association: an excédent goes to the reserves for the
+ * entity project (1068, ANC 2018-06 art. 331-3), clears the prior déficit
+ * (119), the rest to 110; a déficit goes to 119 only. Never dividends (loi du
+ * 1er juillet 1901, art. 1), never a legal reserve.
+ */
+function planAssociationAllocation(balances: AllocationBalances, choice: AllocationChoice): AllocationPlan {
+  const errors: string[] = []
+  const lines: AllocationPlan['lines'] = []
+  const plan: AllocationPlan = {
+    resultCents: balances.resultCents,
+    legalReserveRequired: false,
+    legalReserveCents: 0,
+    distributableCents: 0,
+    dividendsCents: 0,
+    otherReservesCents: 0,
+    priorLossesClearedCents: 0,
+    retainedEarningsCents: 0,
+    lines,
+    errors,
+  }
+  if (choice.dividendsCents < 0 || choice.otherReservesCents < 0) {
+    errors.push('Les montants affectés ne peuvent pas être négatifs.')
+    return plan
+  }
+  if (balances.resultCents === 0) {
+    errors.push(NOTHING_TO_ALLOCATE)
+    return plan
+  }
+  if (choice.dividendsCents > 0) errors.push(ASSOCIATION_NO_DIVIDENDS)
+
+  if (balances.resultCents < 0) {
+    const deficit = -balances.resultCents
+    if (choice.otherReservesCents > 0) {
+      errors.push('Un déficit ne peut pas être mis en réserve\u00a0: il est reporté à nouveau (compte 119).')
+    }
+    plan.retainedEarningsCents = balances.resultCents
+    if (errors.length > 0) return plan
+    lines.push({ code: '119', debitCents: deficit, creditCents: 0 }, { code: '129', debitCents: 0, creditCents: deficit })
+    return plan
+  }
+
+  plan.otherReservesCents = choice.otherReservesCents
+  if (choice.otherReservesCents > balances.resultCents) {
+    errors.push(
+      `Les réserves pour projet de l'entité (${euros(choice.otherReservesCents)}) dépassent l'excédent de l'exercice (${euros(balances.resultCents)}).`
+    )
+  }
+  if (errors.length > 0) return plan
+
+  let rest = balances.resultCents - choice.otherReservesCents
+  const cleared = Math.min(rest, balances.priorLossesCents)
+  rest -= cleared
+  plan.priorLossesClearedCents = cleared
+  plan.retainedEarningsCents = rest
+
+  lines.push({ code: '120', debitCents: balances.resultCents, creditCents: 0 })
+  if (choice.otherReservesCents > 0) lines.push({ code: '1068', debitCents: 0, creditCents: choice.otherReservesCents })
   if (cleared > 0) lines.push({ code: '119', debitCents: 0, creditCents: cleared })
   if (rest > 0) lines.push({ code: '110', debitCents: 0, creditCents: rest })
   return plan

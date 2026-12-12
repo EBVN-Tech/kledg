@@ -225,6 +225,18 @@ describe('registerKledgTools', () => {
     }
   })
 
+  it('describes the allocation of an association and its refusal of dividends in allocate_result', () => {
+    const admin = fakeServer()
+    registerKledgTools(admin as never, { user, canWrite: true, canAdmin: true, caller, executionMode: 'validation' })
+    const config = admin.tools.get('allocate_result')!
+    expect(config.description).toContain('association')
+    expect(config.description).toContain('1068')
+    expect(config.description).toContain('Réserves pour projet de l\'entité')
+    expect(config.description).toContain('never dividends')
+    expect(config.description).toContain('loi du 1er juillet 1901')
+    expect(config.description).toContain('déficit')
+  })
+
   it('in automatic mode, runs high-impact tools at once with an optional dry run', () => {
     const admin = fakeServer()
     registerKledgTools(admin as never, { user, canWrite: true, canAdmin: true, caller, executionMode: 'automatic' })

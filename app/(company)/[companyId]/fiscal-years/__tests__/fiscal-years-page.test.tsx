@@ -23,6 +23,7 @@ interface Company {
   closingDay: number | null
   closingMonth: number | null
   foundationDate: string | null
+  legalType?: string
   fiscalYears: Array<{ id: string; year: number; startDate: string; endDate: string; isClosed: boolean; closingDay: number | null; closingMonth: number | null }>
 }
 
@@ -151,5 +152,20 @@ describe('fiscal years page: closing', () => {
     expect(within(dialog).getByText('Le compte 471 a un solde')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Confirmer la clôture' })).toBeDisabled()
     expect(fetchMock.mock.calls.some(([u, init]) => String(u).endsWith('/close') && init?.method === 'POST')).toBe(false)
+  })
+})
+
+describe('fiscal years page: result allocation of an association', () => {
+  it('keeps the allocation action and opens the dialog with the refusal', async () => {
+    company = { name: 'Les Amis du Quai', legalType: 'ASSOCIATION', closingDay: 31, closingMonth: 12, foundationDate: '2020-05-01T00:00:00.000Z', fiscalYears: [fy2025] }
+    const user = userEvent.setup()
+    render(<FiscalYearsPage />)
+
+    const action = (await screen.findAllByRole('button', { name: 'Affecter le résultat 2024' }))[0]
+    await user.click(action)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('alert')).toHaveTextContent("L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg.")
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/result-allocation'))).toBe(false)
   })
 })

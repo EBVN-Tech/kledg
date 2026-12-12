@@ -19,6 +19,7 @@ import { createValidatedEntry, ensureAccounts, ensureJournal } from '../fiscal-y
 import { lockFiscalYearRow } from '../fiscal-year-closure/lock'
 import {
   allocationAccountLabels,
+  allocationUnsupportedReason,
   legalReserveApplies,
   planAllocation,
   type AllocationBalances,
@@ -93,6 +94,12 @@ async function auditedAllocatedYear(db: Db, companyId: string, openStart: Date):
   return (approval?.details as Record<string, unknown> | null)?.hasAuditor === true
 }
 
+/** Refuses an association before any computation: its allocation is not handled yet. */
+function assertAllocationSupported(legalType: string | null): void {
+  const reason = allocationUnsupportedReason(legalType)
+  if (reason) throw new ValidationError(reason)
+}
+
 export interface AllocationPreview {
   fiscalYear: { id: string; year: number; startDate: Date; endDate: Date }
   balances: AllocationBalances
@@ -110,9 +117,10 @@ export async function previewResultAllocation(
   choice: AllocationChoice & { date?: string } = { dividendsCents: 0, otherReservesCents: 0 },
   db: Db = prisma
 ): Promise<AllocationPreview> {
+  const company = await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { legalType: true } })
+  assertAllocationSupported(company.legalType)
   const fiscalYear = await db.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId } })
   if (!fiscalYear) throw new NotFoundError('Exercice comptable introuvable')
-  const company = await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { legalType: true } })
   const balances = await allocationBalances(db, companyId, fiscalYearId)
   const asOf = calendarDayOf(choice.date) ?? parisIsoDay(new Date())
   const plan = planAllocation(balances, choice, { legalReserveRequired: legalReserveApplies(company.legalType, asOf), asOf })
@@ -132,6 +140,8 @@ export async function allocateResult(
   if (!day) throw new ValidationError("Date de l'assemblée invalide : utilisez le format AAAA-MM-JJ")
   return prisma.$transaction(
     async (tx) => {
+      const { legalType } = await tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { legalType: true } })
+      assertAllocationSupported(legalType)
       const fiscalYear = await lockFiscalYearRow(tx, fiscalYearId, companyId)
       if (!fiscalYear) throw new NotFoundError('Exercice comptable introuvable')
       assertEntryWritableInFiscalYear(fiscalYear, day, 'create')

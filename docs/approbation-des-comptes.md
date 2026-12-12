@@ -32,6 +32,7 @@ Chaque article est cité avec un lien vers une version datée (identifiant LEGIA
 - **Quorum des statuts pour les décisions extraordinaires** : la décision sur la dissolution anticipée (capitaux propres inférieurs à la moitié du capital) se prend aux conditions des modifications statutaires, avec un quorum du quart sur première convocation et du cinquième sur deuxième convocation. Les statuts d'une SA (L225-96, al. 2) et d'une SARL soumise à la règle de 2005 (L223-30, al. 3) peuvent prévoir des quorums plus élevés : le champ « Quorum des statuts pour les décisions extraordinaires » (un par convocation, `extraordinaryStatutoryQuorum`) les reçoit, refuse une valeur inférieure au quorum légal, et le procès-verbal nomme le quorum des statuts quand c'est lui qui n'est pas atteint. La majorité plus élevée que les statuts d'une SARL peuvent prévoir (même alinéa) n'est pas saisie.
 - Dépôt valant approbation : dans une EURL dont l'associé unique est le seul gérant, et dans une SASU dont l'associé unique, personne physique, est le président, le dépôt au greffe de l'inventaire et des comptes annuels signés dans les six mois vaut approbation, sans inscrire le récépissé au registre (L223-31, L227-9). La décision d'affectation du résultat reste à déposer (L232-22, L232-23) : Kledg prépare la décision de l'associé unique dans tous les cas.
 - SNC, SCS, SCA et entrepreneur individuel ne sont pas pris en charge : la page le dit au lieu de deviner.
+- Une association (loi 1901) n'est pas prise en charge non plus : la page affiche « L'approbation des comptes n'est pas encore gérée pour les associations dans Kledg. » (`unsupportedReason`), sans document ni échéance d'approbation ou de dépôt. Pour la même raison, la comptabilisation de l'affectation du résultat (page Exercices, `POST .../result-allocation`, outil MCP `allocate_result`) est refusée avec une erreur 400 « L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg. » et n'écrit aucune écriture : la fenêtre d'affectation affiche ce message à la place du formulaire. La page Composition du capital dit qu'une association n'a pas de capital social et ne liste aucun associé (`unsupportedReason` du rapport). L'affectation du résultat par l'assemblée générale d'une association relève d'un lot ultérieur.
 
 ## Les documents
 
@@ -125,5 +126,5 @@ Quand la décision de ne pas dissoudre est datée, Kledg rédige l'avis à publi
 ## Ce que Kledg ne fait pas
 
 - Le tableau des délais de paiement du rapport de gestion d'une société dont les comptes sont certifiés (L441-14, D441-6), le rapport sur le gouvernement d'entreprise d'une SA, les comptes consolidés.
-- Les SA à directoire, les SNC, SCS et SCA, les assemblées extraordinaires.
+- Les SA à directoire, les SNC, SCS et SCA, les associations loi 1901, les assemblées extraordinaires.
 - La signature électronique et le dépôt lui-même sur le guichet unique.

@@ -158,6 +158,11 @@ export function legalReserveApplies(legalType: string | null | undefined, asOf: 
   return law.required
 }
 
+/** Why a legal type cannot allocate its result in Kledg yet, in French (null: it can). */
+export function allocationUnsupportedReason(legalType: string | null | undefined): string | null {
+  return legalType === 'ASSOCIATION' ? "L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg." : null
+}
+
 /** Accounts of the allocation entry (PCG art. 1211-10, 1211-11, 1211-12, 1214-45), from @kledg/law. */
 function allocationAccounts() {
   const profit = resultAllocationAccounts({ form: 'company', profit: true })

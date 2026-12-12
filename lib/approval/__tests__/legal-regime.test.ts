@@ -93,6 +93,11 @@ describe('approval regime per legal form', () => {
     expect(unsupportedReason('SNC')).toMatch(/SNC/)
     expect(unsupportedReason('SARL')).toBeNull()
   })
+
+  it('refuses an association with its own reason and no regime', () => {
+    expect(approvalRegime('ASSOCIATION', '2026-06-30')).toBeNull()
+    expect(unsupportedReason('ASSOCIATION')).toBe("L'approbation des comptes n'est pas encore gérée pour les associations dans Kledg.")
+  })
 })
 
 describe('who decides, from accountsApprovalRegime of @kledg/law (C. com. L223-26, L223-31, L225-100, L227-9)', () => {

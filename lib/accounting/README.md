@@ -41,11 +41,12 @@ on balance.
 | Module | Role |
 |---|---|
 | `pcg-data.ts`, `pcg-utils.ts` | The PCG 2026 chart and lookups on it. |
+| `anc-2018-06-overrides.ts` | The accounts of règlement ANC n° 2018-06, art. 320-2, applied on the PCG to build the chart of an association (`chartAccountsFor`, `isOptionalChartAccount`). |
 | `pcg-compliance-checker.ts` | Checks a company chart against the PCG (minimal chart, structure). |
 | `create-account.service.ts` | Subdivision of an existing account (PCG art. 932-1). |
 | `manage-accounts.service.ts` | Chart of a fiscal year: list, lookup by number, edit (a PCG account keeps its number), ledger of one account. |
 | `delete-accounts.service.ts` | Deletes an account with its sub-accounts, or the non PCG accounts of a chart, never a PCG account nor one holding entries. |
-| `pcg-chart.service.ts` | Seeds the PCG accounts in a chart and completes a chart with the missing ones. |
+| `pcg-chart.service.ts` | Seeds the chart of the company's legal form (PCG, plus art. 320-2 for an association) and completes a chart with the missing accounts. |
 | `create-journal.service.ts`, `manage-journals.service.ts`, `default-journals.ts` | Journals of a company (create, list, edit, delete one without entries) and the standard set every company starts with. |
 
 ## Errors

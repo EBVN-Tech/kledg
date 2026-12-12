@@ -104,6 +104,8 @@ export interface BalanceSheetData {
   diagnostic?: ImbalanceDiagnostic
   /** Result of the year (classes 6 and 7, closing entries excluded), included in the "Résultat de l'exercice" line */
   netResult?: number
+  /** Id of the line that receives the result of the year ("Résultat de l'exercice", "Excédent ou déficit de l'exercice"); absent when the layout has none */
+  resultLineId?: string
   /** Problems the user must see: unmapped accounts, balances outside the statements */
   warnings?: string[]
   /** Stored layout: current default, just upgraded from a previous default, or customized (see lib/reports/statements/layout-upgrade.ts) */

@@ -69,10 +69,10 @@ function ledger(overrides: Partial<LedgerData> = {}, summaryOverrides: Partial<L
   }
 }
 
-function renderKpi(Component: ComponentType<WidgetProps>, id: string) {
+function renderKpi(Component: ComponentType<WidgetProps>, id: string, legalType?: string | null) {
   const widget = getWidget(id) as WidgetDefinition
   return render(
-    <DashboardDataProvider companyId="c1" fiscalYearId="fy-2026" onboarding={onboarding}>
+    <DashboardDataProvider companyId="c1" fiscalYearId="fy-2026" legalType={legalType} onboarding={onboarding}>
       <Component widget={widget} size="S" editing={false} />
     </DashboardDataProvider>,
   )
@@ -133,6 +133,42 @@ describe('ledger KPI tiles', () => {
     await waitFor(() => expect(value().textContent).toMatch(eur('^-1 500,00 €$')))
     expect(value()).toHaveClass('text-destructive')
     expect(screen.getByText('Perte').closest('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'danger')
+  })
+
+  it('calls the result of an association an excédent or a déficit', async () => {
+    serve(ledger())
+    const { unmount } = renderKpi(ResultatKpi, 'kpi-resultat', 'ASSOCIATION')
+    await waitFor(() => expect(value().textContent).toMatch(eur('^51 234,57 €$')))
+    expect(screen.getByText('Excédent').closest('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'success')
+    expect(screen.queryByText('Bénéfice')).toBeNull()
+    unmount()
+
+    serve(ledger({}, { resultatCents: -150_000 }))
+    renderKpi(ResultatKpi, 'kpi-resultat', 'ASSOCIATION')
+    await waitFor(() => expect(value().textContent).toMatch(eur('^-1 500,00 €$')))
+    expect(screen.getByText('Déficit').closest('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'danger')
+    expect(screen.queryByText('Perte')).toBeNull()
+  })
+
+  it('keeps bénéfice and perte for a company whose legal type is null or not an association', async () => {
+    serve(ledger())
+    const { unmount } = renderKpi(ResultatKpi, 'kpi-resultat', null)
+    await waitFor(() => expect(value().textContent).toMatch(eur('^51 234,57 €$')))
+    expect(screen.getByText('Bénéfice')).toBeInTheDocument()
+    unmount()
+
+    serve(ledger({}, { resultatCents: -150_000 }))
+    renderKpi(ResultatKpi, 'kpi-resultat', 'SAS')
+    await waitFor(() => expect(value().textContent).toMatch(eur('^-1 500,00 €$')))
+    expect(screen.getByText('Perte')).toBeInTheDocument()
+  })
+
+  it('shows no badge for a zero result of an association', async () => {
+    serve(ledger({}, { resultatCents: 0 }))
+    renderKpi(ResultatKpi, 'kpi-resultat', 'ASSOCIATION')
+    await waitFor(() => expect(value().textContent).toMatch(eur('^0,00 €$')))
+    expect(screen.queryByText('Excédent')).toBeNull()
+    expect(screen.queryByText('Déficit')).toBeNull()
   })
 
   it('calls a zero result neither a profit nor a loss', async () => {

@@ -10,7 +10,7 @@ import { HelpTip, StatCard, StatusBadge, formatAmount, formatDisplayDate } from 
 import { docsUrl } from '@/lib/docs-links'
 import { pluralWord } from '@/lib/utils/plural'
 import type { LedgerData } from '@/lib/dashboard/load-widget-data.service'
-import { useWidgetSource } from '../dashboard-data'
+import { useDashboardTerms, useWidgetSource } from '../dashboard-data'
 import { KpiCents } from '../kpi-amount'
 import { WidgetError } from '../widget-frame'
 import type { WidgetProps } from './types'
@@ -119,6 +119,7 @@ export function ChargesKpi(props: WidgetProps) {
 }
 
 export function ResultatKpi(props: WidgetProps) {
+  const terms = useDashboardTerms()
   return (
     <LedgerKpi
       {...props}
@@ -128,7 +129,7 @@ export function ResultatKpi(props: WidgetProps) {
           value: <KpiCents cents={cents} />,
           valueClassName: cents < 0 ? 'text-destructive' : undefined,
           // Nothing recorded yet is neither a profit nor a loss
-          aside: cents === 0 ? undefined : <StatusBadge tone={cents > 0 ? 'success' : 'danger'}>{cents > 0 ? 'Bénéfice' : 'Perte'}</StatusBadge>,
+          aside: cents === 0 ? undefined : <StatusBadge tone={cents > 0 ? 'success' : 'danger'}>{cents > 0 ? terms.profit : terms.loss}</StatusBadge>,
           hint: previousHint(d, (p) => p.resultatCents),
         }
       }}

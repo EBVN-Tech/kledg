@@ -48,6 +48,11 @@ de Standard tant qu'elle n'est pas ajoutée à la liste.
 | États | Bilan, Compte de résultat, Échéances, Déclarations de TVA, Impôt sur les sociétés |
 | Société | Informations, Membres |
 
+Pour une association, le groupe `societe` s'intitule « Association » (menu et
+éditeur) : seul le libellé change, l'identifiant reste `societe`, donc les
+préférences enregistrées s'appliquent toujours (`termsOf`,
+`lib/companies/vocabulary.ts`).
+
 « Mes notes de frais » suit le menu expert, qui la montre à chaque membre.
 Dans l'espace groupe, Standard garde les pages expertes avec un menu réduit
 (`STANDARD_GROUP_NAV_URLS`, `components/layout/group-nav-config.ts`) :

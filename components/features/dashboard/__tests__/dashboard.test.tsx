@@ -18,8 +18,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 // The grid and its widgets have their own tests: here they only show which
 // items the dashboard gives them, and the fiscal year it passes down.
 vi.mock('../dashboard-data', () => ({
-  DashboardDataProvider: ({ fiscalYearId, children }: { fiscalYearId: string; children: React.ReactNode }) => (
-    <div data-testid="data" data-fiscal-year={fiscalYearId}>
+  DashboardDataProvider: ({ fiscalYearId, legalType, children }: { fiscalYearId: string; legalType?: string | null; children: React.ReactNode }) => (
+    <div data-testid="data" data-fiscal-year={fiscalYearId} data-legal-type={legalType ?? ''}>
       {children}
     </div>
   ),
@@ -292,6 +292,26 @@ describe('Dashboard', () => {
     expect(screen.getByRole('link', { name: 'Créer un exercice' })).toHaveAttribute('href', '/c1/fiscal-years')
     expect(screen.queryByRole('button', { name: 'Personnaliser' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Exercice' })).not.toBeInTheDocument()
+  })
+
+  it('names the association in the notice that asks for a fiscal year', async () => {
+    route({ fiscalYears: [] })
+    render(<Dashboard companyId="c1" legalType="ASSOCIATION" />)
+    expect(await screen.findByText('Aucun exercice pour cette association')).toBeInTheDocument()
+    expect(screen.queryByText('Aucun exercice pour cette société')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Créer un exercice' })).toHaveAttribute('href', '/c1/fiscal-years')
+  })
+
+  it('names the company for any other legal type', async () => {
+    route({ fiscalYears: [] })
+    render(<Dashboard companyId="c1" legalType="SARL" />)
+    expect(await screen.findByText('Aucun exercice pour cette société')).toBeInTheDocument()
+  })
+
+  it('gives the legal type to the widgets data', async () => {
+    route({})
+    render(<Dashboard companyId="c1" legalType="ASSOCIATION" />)
+    await waitFor(() => expect(screen.getByTestId('data')).toHaveAttribute('data-legal-type', 'ASSOCIATION'))
   })
 
   it('keeps the getting started guide above the fiscal year notice while the guide is open', async () => {

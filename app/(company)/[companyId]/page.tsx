@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 
 import { Dashboard } from '@/components/features/dashboard/dashboard'
 import { getCurrentUser } from '@/lib/session'
+import { prisma } from '@/lib/prisma'
 import { displayModeForUser } from '@/lib/appearance/display-mode.service'
 import { companyHomePath } from '@/lib/appearance/display-mode'
 
@@ -23,5 +24,7 @@ export default async function HomePage({
   const user = await getCurrentUser()
   const { mode } = await displayModeForUser(user?.id)
   if (mode === 'simple' && Object.keys(query).length === 0) redirect(companyHomePath(companyId, mode))
-  return <Dashboard key={companyId} companyId={companyId} />
+  // The words of the dashboard follow the kind of entity (association or société)
+  const company = await prisma.company.findFirst({ where: { OR: [{ slug: companyId }, { id: companyId }] }, select: { legalType: true } })
+  return <Dashboard key={companyId} companyId={companyId} legalType={company?.legalType ?? null} />
 }

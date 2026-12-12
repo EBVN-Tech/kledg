@@ -2,12 +2,14 @@
  * PCG accounts of a fiscal year chart: seeding the nomenclature and
  * completing a chart against it (missing accounts added, parent links of
  * PCG accounts put back as in the nomenclature). Optional accounts (class 8
- * and numbers of more than 4 digits) are only added on request.
+ * and numbers of more than 4 digits) are only added on request. The
+ * nomenclature of an association is the PCG with the accounts of règlement
+ * ANC n° 2018-06, art. 320-2 (lib/accounting/anc-2018-06-overrides.ts).
  */
 
 import { prisma } from '@/lib/prisma'
 import { NotFoundError } from '@/lib/accounting/errors'
-import { PCG_ACCOUNTS, isOptionalPcgAccount } from '@/lib/accounting/pcg-data'
+import { chartAccountsFor, isOptionalChartAccount } from '@/lib/accounting/anc-2018-06-overrides'
 import { logger } from '@/lib/logger'
 import { targetChartFiscalYearId } from '@/lib/accounting/manage-accounts.service'
 import { seedPCG } from '@/prisma/seeds/pcg'
@@ -47,9 +49,12 @@ export async function completePcgChart(
   })
   const existingCodes = new Set(existingAccounts.map((a) => a.code))
 
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+  const legalType = company?.legalType
+  const chart = chartAccountsFor(legalType)
   const requiredAccounts = options.includeOptionalAccounts
-    ? PCG_ACCOUNTS
-    : PCG_ACCOUNTS.filter((account) => !isOptionalPcgAccount(account.code))
+    ? chart
+    : chart.filter((account) => !isOptionalChartAccount(account.code, legalType))
   const parentCodeOf = new Map(requiredAccounts.map((a) => [a.code, a.parentCode ?? null]))
   const idByCode = new Map(existingAccounts.map((a) => [a.code, a.id]))
   const codeById = new Map(existingAccounts.map((a) => [a.id, a.code]))

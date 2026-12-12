@@ -12,7 +12,10 @@
  * Exit entry (OD journal, dated the day of exit):
  *   debit 28x  accumulated depreciation of the asset
  *   debit 657  "Valeurs comptables des immobilisations incorporelles et
- *              corporelles cédées", the net book value
+ *              corporelles cédées", the net book value (652 for an
+ *              association: in the 2026 consolidation of règlement ANC
+ *              n° 2018-06, art. 320-2, 657 is "Aides financières" and the
+ *              book value of the assets sold is 652)
  *   credit 2x  gross value
  * and, for a sale whose price is not booked yet (no sale invoice):
  *   debit 462  "Créances sur cessions d'immobilisations"
@@ -85,6 +88,8 @@ const financial = disposalEntryAccounts({ asset: 'financial' })
 /** Accounts of the exit entry of an intangible or tangible asset (PCG art. 1214-46, 1221-65, 1222-75: `disposalEntryAccounts` of @kledg/law). */
 export const DISPOSAL_ACCOUNTS = {
   bookValue: chartAccount(intangibleOrTangible.exit),
+  /** Same label, number of an association (règlement ANC n° 2018-06, art. 320-2, consolidated 1 January 2026). */
+  associationBookValue: { code: '652', label: 'Valeurs comptables des immobilisations incorporelles et corporelles cédées' },
   proceeds: chartAccount(intangibleOrTangible.price),
   receivable: chartAccount(intangibleOrTangible.receivable),
 } as const
@@ -251,6 +256,8 @@ export interface DisposalLine {
 /**
  * Lines of the exit entry. `withPrice`: the price is not booked yet (no
  * sale invoice crediting 757), the entry records the receivable.
+ * `legalType`: the book value goes to 652 for an association, to 657 for any
+ * other form.
  */
 export function disposalEntryLines(input: {
   asset: { code: string; label: string }
@@ -263,6 +270,7 @@ export function disposalEntryLines(input: {
   participation?: boolean
   /** Destruction or theft: the price is the insurance indemnity (757, PCG art. 1222-75). */
   kind?: DisposalKind
+  legalType?: string | null
 }): DisposalLine[] {
   const insurance = !input.participation && (input.kind === 'destruction' || input.kind === 'theft')
   const accounts = input.participation
@@ -271,6 +279,8 @@ export function disposalEntryLines(input: {
       ? { ...DISPOSAL_ACCOUNTS, proceeds: INSURANCE_TOTAL_LOSS_ACCOUNT, receivable: INSURANCE_RECEIVABLE }
       : DISPOSAL_ACCOUNTS
   const lines: DisposalLine[] = []
+  // An association exits its intangible and tangible assets on 652; titres de participation keep 6671
+  const bookValueAccount = input.legalType === 'ASSOCIATION' && !input.participation ? DISPOSAL_ACCOUNTS.associationBookValue : accounts.bookValue
   // Gross value less depreciation (PCG art. 1221-65, `disposedAssetBookValue`); titres de participation have none
   const bookValue = input.participation
     ? input.grossCents - input.depreciationCents
@@ -278,7 +288,7 @@ export function disposalEntryLines(input: {
   if (input.depreciationCents > 0 && input.depreciation) {
     lines.push({ ...input.depreciation, debitCents: input.depreciationCents, creditCents: 0 })
   }
-  if (bookValue > 0) lines.push({ ...accounts.bookValue, debitCents: bookValue, creditCents: 0 })
+  if (bookValue > 0) lines.push({ ...bookValueAccount, debitCents: bookValue, creditCents: 0 })
   lines.push({ ...input.asset, debitCents: 0, creditCents: input.grossCents })
   if (input.withPrice && input.priceCents > 0) {
     lines.push({ ...accounts.receivable, debitCents: input.priceCents, creditCents: 0 })

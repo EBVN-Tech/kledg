@@ -37,6 +37,8 @@ export type RuleWithConditions = TransactionRule & {
  * (a template of the rules library, lib/rules-library).
  */
 export type MatchableRule = Pick<TransactionRule, 'id' | 'name' | 'priority' | 'autoCreate'> & {
+  /** Set on a donation rule of an association: it only matches a credit. */
+  donationSource?: TransactionRule['donationSource'];
   conditions: MatchableCondition[];
 };
 
@@ -92,8 +94,12 @@ function matchRule(
   transaction: MatchableTransaction,
   budget: RegexBudget
 ): TransactionMatchResult {
+  // A donation is money received: a rule with a donation source never matches a debit,
+  // whatever its conditions (a fee or refund labelled "HELLOASSO" is not a donation)
+  const donationWithoutCredit = Boolean(rule.donationSource) && transaction.side?.toLowerCase() !== 'credit';
+
   // If no conditions, the rule doesn't match
-  if (rule.conditions.length === 0) {
+  if (rule.conditions.length === 0 || donationWithoutCredit) {
     return {
       ruleId: rule.id,
       ruleName: rule.name,

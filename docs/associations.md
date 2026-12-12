@@ -72,6 +72,20 @@ Le moteur d'échéances (`lib/deadlines/engine.ts`) ne crée pour une associatio
 
 Une association reçoit le plan comptable général complété et renommé par le règlement ANC n° 2018-06 (art. 320-2) : `chartAccountsFor` et `isOptionalChartAccount` (`lib/accounting/anc-2018-06-overrides.ts`) ; la cession d'immobilisation d'une association passe par le compte 652 (`lib/fixed-assets/disposal.ts`). Le détail de ce support relève de la documentation de l'epic « ANC 2018-06 », pas de cette page.
 
+## Dons
+
+Un don est un crédit en 75411 « Dons manuels » (ANC 2018-06, art. 320-2). Une règle d'affectation peut marquer les écritures qu'elle crée comme des dons, avec une source.
+
+- **Source** : `TransactionRule.donationSource`, `transfer` (virement reçu d'un donateur), `helloasso` (versement HelloAsso, un virement qui groupe plusieurs dons en ligne) ou nulle (règle ordinaire). Valeurs et type : `DONATION_SOURCES` et `DonationSource` (`lib/transactions/types.ts`). Colonne et contrainte `CHECK` ajoutées par la migration `20270123090000_donation_source`.
+- **Écriture** : `AccountingEntry.donationSource` et `donationIssuer` (émetteur, 255 caractères au plus), nuls pour toute écriture qui ne vient pas d'une règle de don (saisie à la main, import, autre service). C'est l'écriture qui porte la source, pas la ligne : une écriture de règle a une seule ligne de produit, et l'epic des dons liste des écritures. `applyRule` (`lib/transactions/rule-executor.ts`) les écrit sur le brouillon, dans la transaction qui crée l'écriture : la source de la règle, et pour `transfer` le `counterpartyName` de la transaction bancaire comme émetteur (nul s'il n'y en a pas, sans erreur). Un versement `helloasso` donne une seule écriture, sans émetteur, même si la transaction a une contrepartie.
+- **Libellé de la ligne** : quand la ligne de la règle n'a pas de description, la ligne de crédit reçoit `Don par virement : <émetteur>` (`Don par virement` sans émetteur) ou `Don HelloAsso`, et le grand livre de 75411 le restitue (`lib/reports/ledger/ledger.service.ts`, description de la ligne). La ligne de banque garde le libellé de la transaction.
+- **Immuabilité** : une fois l'écriture validée, ni la source ni l'émetteur ne changent (déclencheur `kledg_guard_accounting_entry`, migration `20270123100000_donation_source_immutable`, erreur `KLEDG_IMMUTABLE_ENTRY`). Le hash de contenu ne les couvre pas : il porte sur les champs du FEC, et en ajouter un invaliderait les hash enregistrés.
+- **Règle** : `donationSource` ne se pose que sur une règle d'une association (`createRule`, `updateRule` dans `lib/transactions/manage-rules.service.ts`, refus en français sinon, et pour toute valeur autre que les deux sources). Une mise à jour qui ne l'envoie pas garde la valeur, `duplicateRule` la copie. Les règles des sociétés ne changent pas.
+- **Crédits seulement** : une règle avec une source ne correspond jamais à un débit, quelles que soient ses conditions (`lib/transactions/rule-matcher.ts`), et `prepareRuleEntry` la refuse encore sur un débit appliqué à la main : un débit « VIREMENT ... HELLOASSO » (frais, remboursement) n'est jamais comptabilisé en 75411 par elle.
+- **Pas de tiers** : appliquer une règle de don ne crée ni ne lie aucun tiers ; les donateurs ne deviennent pas des tiers.
+
+Limites : le formulaire de règle ne montre pas encore la source ; il ne l'efface pas non plus (le champ absent garde la valeur). Seule l'application de la règle (`applyRule`, bouton « Appliquer », rafraîchissement, `run_rules`) écrit la source sur l'écriture : une écriture créée depuis la fenêtre de rapprochement avec les lignes suggérées par la règle n'en porte pas.
+
 ## Limites connues
 
 - Association qui a un secteur lucratif imposé à l'impôt sur les sociétés : non gérée, l'IS dit « non soumise » pour toute association (BOI-IS-CHAMP-10-50-10-10).
@@ -89,7 +103,7 @@ Une association reçoit le plan comptable général complété et renommé par l
 - BOI-IS-CHAMP-10-50-10-10 : non-assujettissement à l'IS des organismes sans but lucratif.
 - BOI-IS-CHAMP-30-70 et CGI art. 206, 5 : revenus patrimoniaux (hors périmètre).
 - CGI art. 231 : taxe sur les salaires.
-- Règlement ANC n° 2018-06, art. 320-2 : plan de comptes des associations.
+- Règlement ANC n° 2018-06, art. 320-2 : plan de comptes des associations, compte 75411 « Dons manuels ».
 
 ## Tests
 
@@ -97,4 +111,5 @@ Une association reçoit le plan comptable général complété et renommé par l
 - `lib/companies/__tests__/legal-forms.test.ts`, `rna.test.ts`, `company-wizard.test.ts`, `vocabulary.test.ts`, `nav-features.test.ts`, `profit-taxation.test.ts`.
 - `app/api/__tests__/companies.db.test.ts` : création, unicité du SIREN, mise à jour du RNA (base de données).
 - `components/layout/__tests__/association-navigation.test.tsx`, `association-vocabulary.test.tsx`.
+- `lib/transactions/__tests__/donation-rules.db.test.ts` (règles de don, écriture, grand livre, immuabilité : base de données), `manage-rules-schema.test.ts` et le bloc `donation rules` de `rule-matcher-conditions.test.ts`.
 - `lib/corporate-tax/__tests__/association-not-subject.test.ts`, `lib/approval/__tests__/legal-regime.test.ts`, `lib/remuneration/__tests__/load-remuneration.test.ts`, `lib/deadlines/__tests__/engine.test.ts`.

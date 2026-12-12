@@ -27,9 +27,25 @@ import { LayoutNotice } from '@/components/features/reports/layout-notice'
 import { HideZeroLinesToggle } from '@/components/features/reports/hide-zero-lines-toggle'
 import { StatementTable, formatStatementAmount, type StatementColumn } from '@/components/features/reports/statement-table'
 import { flattenStatementLines, isZeroAmount } from '@/components/features/reports/statement-rows'
+import { PreviousYearAlert } from '@/components/features/reports/previous-year-alert'
+import {
+  indexLines,
+  isAssociationTotalLabel,
+  periodsSentence,
+  previousFiscalYear,
+  resultWord,
+} from '@/components/features/reports/statement-comparison'
+import { useCompanyLegalType } from '@/hooks/use-company-legal-type'
 import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
+import { usePreviousStatement } from '@/hooks/use-previous-statement'
+import { statementModelOf } from '@/lib/reports/statements/statement-model'
 
 const AMOUNT_COLUMNS: StatementColumn[] = [{ key: 'montant', label: 'Montant' }]
+// An association's income statement shows N and N-1 (ANC 2018-06 art. 422-1)
+const ASSOCIATION_COLUMNS: StatementColumn[] = [
+  { key: 'montant', label: 'Exercice N' },
+  { key: 'previous', label: 'Exercice N-1', previous: true },
+]
 
 interface FiscalYear {
   id: string
@@ -43,11 +59,15 @@ export default function IncomeStatementPage() {
   const companyId = params?.companyId as string
   const [incomeStatement, setIncomeStatement] = useState<IncomeStatementData | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const [loading, setLoading] = useState(true)
+  // The request the income statement in state answers: loading is "no answer to the current request yet"
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  const [yearsLoaded, setYearsLoaded] = useState(false)
   const [selectedFiscalYearId, setSelectedFiscalYearId] = useState<string>('')
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([])
   const [variant, setVariant] = useState<'complete' | 'simplified'>('complete')
   const [hideZeroLines, setHideZeroLines] = useHideZeroLines()
+  const { settled: legalTypeSettled, legalType } = useCompanyLegalType(companyId)
+  const isAssociation = statementModelOf(legalType) === 'anc-2018-06'
 
   useEffect(() => {
     async function loadFiscalYears() {
@@ -65,6 +85,8 @@ export default function IncomeStatementPage() {
         }
       } catch (error) {
         logger.error('Error loading fiscal years:', error)
+      } finally {
+        setYearsLoaded(true)
       }
     }
 
@@ -73,11 +95,13 @@ export default function IncomeStatementPage() {
     }
   }, [companyId])
 
+  const requestKey = `${selectedFiscalYearId}|${variant}|${reloadKey}`
+
   useEffect(() => {
+    let cancelled = false
     async function loadIncomeStatement() {
       if (!companyId || !selectedFiscalYearId) return
 
-      setLoading(true)
       try {
         const params = new URLSearchParams({
           fiscalYearId: selectedFiscalYearId,
@@ -87,17 +111,33 @@ export default function IncomeStatementPage() {
         
         if (response.ok) {
           const data: IncomeStatementData = await response.json()
-          setIncomeStatement(data)
+          if (!cancelled) setIncomeStatement(data)
         }
       } catch (error) {
         logger.error('Error loading income statement:', error)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoadedKey(requestKey)
       }
     }
 
     loadIncomeStatement()
-  }, [companyId, selectedFiscalYearId, variant, reloadKey])
+    return () => {
+      cancelled = true
+    }
+  }, [companyId, selectedFiscalYearId, variant, reloadKey, requestKey])
+
+  // N-1 of an association: the same statement for the fiscal year just before the one shown
+  const previousYear = isAssociation ? previousFiscalYear(fiscalYears, selectedFiscalYearId) : null
+  const previousUrl = previousYear
+    ? `/api/companies/${companyId}/income-statement?${new URLSearchParams({ fiscalYearId: previousYear.id, variant })}`
+    : null
+  const previous = usePreviousStatement<IncomeStatementData>(previousUrl, reloadKey)
+  const selectedYearRecord = fiscalYears.find((fy) => fy.id === selectedFiscalYearId)
+  const loading =
+    !legalTypeSettled ||
+    !yearsLoaded ||
+    (selectedFiscalYearId !== '' && loadedKey !== requestKey) ||
+    previous.status === 'loading'
 
   const handleExport = async (format: 'pdf' | 'excel') => {
     if (!companyId || !selectedFiscalYearId) return
@@ -135,28 +175,41 @@ export default function IncomeStatementPage() {
     }
   }
 
-  const flatten = (lines: IncomeStatementLine[]) =>
+  // N-1 of an association, line by line (same layout, same ids): empty while there is no N-1 year or it failed
+  const previousIndex = (section: 'produits' | 'charges') =>
+    previous.status === 'ready' ? indexLines(previous.data[section].lines) : null
+
+  const flatten = (lines: IncomeStatementLine[], previousLines: Map<string, IncomeStatementLine> | null) =>
     flattenStatementLines(lines, {
       hideZeroLines,
-      isZero: (line) => isZeroAmount(line.value),
+      // A line at zero in N and not in N-1 stays: the hidden count is lines at zero in both years
+      isZero: (line) => isZeroAmount(line.value) && isZeroAmount(previousLines?.get(line.id)?.value),
       toRow: (line, level) => ({
         id: line.id,
         level,
         label: line.lineLabel,
         hideLabel: line.hideLabel,
-        formCode: line.formCode,
+        // Form codes are not printed for an association
+        formCode: isAssociation ? undefined : line.formCode,
         // Totals and the intermediate results of the model (résultat d'exploitation...)
         kind:
-          /RÉSULTAT|BÉNÉFICE/.test(line.lineLabel) || line.lineLabel.toLowerCase().includes('total')
+          (isAssociation ? isAssociationTotalLabel(line.lineLabel) : /RÉSULTAT|BÉNÉFICE/.test(line.lineLabel) || line.lineLabel.toLowerCase().includes('total'))
             ? 'total'
             : line.children && line.children.length > 0
               ? 'section'
               : 'line',
-        values: { montant: line.value },
+        // A line that exists now but not in N-1 shows "-"; without N-1 the cell stays empty
+        values:
+          isAssociation && previousLines
+            ? { montant: line.value, previous: previousLines.get(line.id)?.value ?? null }
+            : { montant: line.value },
       }),
     })
-  const produits = incomeStatement ? flatten(incomeStatement.produits.lines) : null
-  const charges = incomeStatement ? flatten(incomeStatement.charges.lines) : null
+  const produits = incomeStatement ? flatten(incomeStatement.produits.lines, previousIndex('produits')) : null
+  const charges = incomeStatement ? flatten(incomeStatement.charges.lines, previousIndex('charges')) : null
+  const columns = isAssociation ? ASSOCIATION_COLUMNS : AMOUNT_COLUMNS
+  const previousTotal = (total: number | undefined): Record<string, number> =>
+    isAssociation && previous.status === 'ready' && total !== undefined ? { previous: total } : {}
   const hiddenCount = (produits?.hiddenCount ?? 0) + (charges?.hiddenCount ?? 0)
 
   if (!companyId) {
@@ -171,7 +224,13 @@ export default function IncomeStatementPage() {
     <div className="space-y-6">
       <PageHeader
         title="Compte de résultat"
-        description="Les produits et les charges de l'exercice, et le résultat qui en découle."
+        description={
+          legalTypeSettled
+            ? isAssociation
+              ? "Les produits et les charges de l'exercice, et l'excédent ou le déficit qui en découle."
+              : "Les produits et les charges de l'exercice, et le résultat qui en découle."
+            : undefined
+        }
         docsHref={docsUrl('incomeStatement')}
         actions={
           <>
@@ -222,18 +281,21 @@ export default function IncomeStatementPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div>
-              <Label htmlFor="is-variant" className="mb-2 block">Variante</Label>
-              <Select value={variant} onValueChange={(v) => setVariant(v as 'complete' | 'simplified')}>
-                <SelectTrigger id="is-variant">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="complete">Complète</SelectItem>
-                  <SelectItem value="simplified">Simplifiée</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            {/* ANC 2018-06 has a single model per statement: an association has no variant to choose */}
+            {legalTypeSettled && !isAssociation && (
+              <div>
+                <Label htmlFor="is-variant" className="mb-2 block">Variante</Label>
+                <Select value={variant} onValueChange={(v) => setVariant(v as 'complete' | 'simplified')}>
+                  <SelectTrigger id="is-variant">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="complete">Complète</SelectItem>
+                    <SelectItem value="simplified">Simplifiée</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
           <div className="mt-4">
             <HideZeroLinesToggle
@@ -244,9 +306,23 @@ export default function IncomeStatementPage() {
             />
           </div>
           <Separator className="my-4" />
+          {isAssociation && selectedYearRecord && (
+            <p id="is-periods" className="mb-4 text-xs text-muted-foreground">
+              {periodsSentence(selectedYearRecord, previousYear)}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
-            Le compte de résultat est établi avant l&apos;écriture de clôture (journal CL)&nbsp;: un exercice clôturé
-            présente son résultat réel.
+            {isAssociation ? (
+              <>
+                Le compte de résultat est établi avant l&apos;écriture de clôture (journal CL)&nbsp;: un exercice clôturé
+                présente son excédent ou son déficit réel.
+              </>
+            ) : (
+              <>
+                Le compte de résultat est établi avant l&apos;écriture de clôture (journal CL)&nbsp;: un exercice clôturé
+                présente son résultat réel.
+              </>
+            )}
           </p>
         </CardContent>
       </Card>
@@ -274,8 +350,10 @@ export default function IncomeStatementPage() {
         </Alert>
       )}
 
+      {previous.status === 'error' && <PreviousYearAlert retrying={previous.retrying} onRetry={previous.retry} />}
+
       {loading ? (
-        <Card>
+        <Card aria-busy="true" aria-label="Chargement du compte de résultat">
           <CardContent className="pt-6">
             <Skeleton className="h-96" />
           </CardContent>
@@ -293,9 +371,16 @@ export default function IncomeStatementPage() {
               <CardContent>
                 <StatementTable
                   label="Produits"
-                  columns={AMOUNT_COLUMNS}
+                  columns={columns}
                   rows={produits.rows}
-                  footer={{ label: 'Total produits', values: { montant: incomeStatement.totalProduits } }}
+                  describedBy={isAssociation ? 'is-periods' : undefined}
+                  footer={{
+                    label: 'Total produits',
+                    values: {
+                      montant: incomeStatement.totalProduits,
+                      ...previousTotal(previous.status === 'ready' ? previous.data.totalProduits : undefined),
+                    },
+                  }}
                 />
               </CardContent>
             </Card>
@@ -306,9 +391,16 @@ export default function IncomeStatementPage() {
               <CardContent>
                 <StatementTable
                   label="Charges"
-                  columns={AMOUNT_COLUMNS}
+                  columns={columns}
                   rows={charges.rows}
-                  footer={{ label: 'Total charges', values: { montant: incomeStatement.totalCharges } }}
+                  describedBy={isAssociation ? 'is-periods' : undefined}
+                  footer={{
+                    label: 'Total charges',
+                    values: {
+                      montant: incomeStatement.totalCharges,
+                      ...previousTotal(previous.status === 'ready' ? previous.data.totalCharges : undefined),
+                    },
+                  }}
                 />
               </CardContent>
             </Card>
@@ -316,7 +408,29 @@ export default function IncomeStatementPage() {
         </div>
       ) : null}
 
-      {incomeStatement && (
+      {!loading && incomeStatement && isAssociation ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Excédent ou déficit</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-6 sm:grid-cols-2">
+            <ResultFigure
+              label="Exercice N"
+              amount={incomeStatement.netResult}
+              word={resultWord(incomeStatement.netResult, legalType)}
+            />
+            {previous.status === 'ready' ? (
+              <ResultFigure
+                label="Exercice N-1"
+                amount={previous.data.netResult}
+                word={resultWord(previous.data.netResult, legalType)}
+              />
+            ) : (
+              <ResultFigure label="Exercice N-1" empty={previous.status === 'none' ? 'Aucun exercice précédent' : ''} />
+            )}
+          </CardContent>
+        </Card>
+      ) : incomeStatement && legalTypeSettled && !isAssociation ? (
         <Card>
           <CardHeader>
             <CardTitle>Résultat net</CardTitle>
@@ -325,6 +439,23 @@ export default function IncomeStatementPage() {
             <p className="text-2xl font-semibold num">{formatStatementAmount(incomeStatement.netResult)}</p>
           </CardContent>
         </Card>
+      ) : null}
+    </div>
+  )
+}
+
+/** One year of the result card: its amount and, under a non-zero amount, the word that carries the sign. */
+function ResultFigure({ label, amount, word, empty }: { label: string; amount?: number; word?: string | null; empty?: string }) {
+  return (
+    <div>
+      <p className="text-sm text-muted-foreground">{label}</p>
+      {amount === undefined ? (
+        <p className="text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <>
+          <p className="text-2xl font-semibold num">{formatStatementAmount(amount)}</p>
+          {word && <p className="text-sm">{word}</p>}
+        </>
       )}
     </div>
   )

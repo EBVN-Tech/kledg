@@ -64,12 +64,12 @@ describe('CSV presets', () => {
 describe('La Banque Postale: transfer issuer read from the label', () => {
   // Label forms come from the owner's real PDF statement (names and references replaced, shape kept);
   // no CSV sample exists yet, so the PDF's two lines are assumed joined by a space or cut after the first.
-  // The delimiter is forced: delimiter auto-detection picks "," on a real-size LBP export (decimal commas
-  // outnumber the ";" rows), a limit of splitCsv outside this issue.
-  const parseTransfers = () => parse('la-banque-postale-transfers.csv', { delimiter: ';' })
+  // The delimiter is detected, not forced: the decimal commas of a real LBP export must not win over ";".
+  const parseTransfers = () => parse('la-banque-postale-transfers.csv')
   const issuerOf = async () => {
     const result = await parseTransfers()
     expect(result.errors).toEqual([])
+    expect(result.tabular).toMatchObject({ delimiter: ';' })
     expect(result.tabular?.preset?.id).toBe('la-banque-postale')
     return new Map(result.transactions.map((t) => [t.label, t]))
   }
@@ -120,6 +120,45 @@ describe('La Banque Postale: transfer issuer read from the label', () => {
     const result = await parseStatementFile(new TextEncoder().encode(csv), {})
     expect(result.tabular?.preset?.id).toBe('credit-mutuel-cic-montant')
     expect(result.transactions[0]).toMatchObject({ label: 'VIREMENT DE M DUPONT', counterparty: undefined })
+  })
+})
+
+describe('CSV delimiter detection', () => {
+  const encode = (text: string) => new TextEncoder().encode(text)
+  const lbpPreamble = 'Numéro Compte ;0123456A020\nType ;CCP\nCompte tenu en ;euros\nDate ;06/03/2026\nSolde (EUROS) ;2 345,67\nSolde (FRANCS) ;15 386,98\n\n'
+
+  /** A La Banque Postale statement of `count` operations: ";" separated, decimal commas, no comma in a label. */
+  const lbpStatement = (count: number) => {
+    const rows = Array.from({ length: count }, (_, i) => {
+      const day = String((i % 28) + 1).padStart(2, '0')
+      const amount = i % 3 === 0 ? `-${10 + i},${String(i % 100).padStart(2, '0')}` : `${100 + i},50`
+      return `${day}/11/2026;"OPERATION ${i + 1}";${amount}`
+    })
+    return `${lbpPreamble}Date;Libellé;Montant(EUROS)\n${rows.join('\n')}\n`
+  }
+
+  it('reads a La Banque Postale statement of 150 operations with ";" and the preset', async () => {
+    const result = await parseStatementFile(encode(lbpStatement(150)), {})
+    expect(result.errors).toEqual([])
+    expect(result.tabular).toMatchObject({ delimiter: ';', headerRow: 7, decimalSeparator: ',' })
+    expect(result.tabular?.preset?.id).toBe('la-banque-postale')
+    expect(result.transactions).toHaveLength(150)
+    expect(result.transactions[1]).toMatchObject({ amountCents: 10150, label: 'OPERATION 2' })
+  })
+
+  it('still reads a comma separated file with decimal points with ","', async () => {
+    const csv = 'Date,Libelle,Montant\n' + Array.from({ length: 30 }, (_, i) => `05/03/2026,Operation ${i + 1},${i + 1}.25`).join('\n') + '\n'
+    const result = await parseStatementFile(encode(csv), {})
+    expect(result.errors).toEqual([])
+    expect(result.tabular).toMatchObject({ delimiter: ',', headerRow: 0, decimalSeparator: '.' })
+    expect(result.transactions).toHaveLength(30)
+    expect(result.transactions[0].amountCents).toBe(125)
+  })
+
+  it('lets a forced delimiter win over the detection', async () => {
+    const result = await parse('la-banque-postale-transfers.csv', { delimiter: ',' })
+    expect(result.tabular?.delimiter).toBe(',')
+    expect(result.transactions).toEqual([])
   })
 })
 

@@ -182,24 +182,37 @@ function isComplete(mapping: ColumnMapping): boolean {
   return mapping.date !== undefined && hasAmount(mapping)
 }
 
-/** Splits CSV text with the delimiter that gives the most rows of the same width. */
+const CSV_DELIMITERS = [';', '\t', ',', '|']
+
+/** Rows of the same width under a delimiter: the size of the biggest group of rows at least 2 cells wide. */
+function widthScore(rows: string[][]): number {
+  const widths = new Map<number, number>()
+  for (const row of rows.slice(0, 200)) widths.set(row.length, (widths.get(row.length) ?? 0) + 1)
+  let score = 0
+  for (const [width, count] of widths) if (width >= 2 && count > score) score = count
+  return score
+}
+
+/**
+ * Splits CSV text. A forced delimiter wins. Otherwise the delimiter under which a header row is recognized wins
+ * (decimal commas must not outvote the ";" of a real statement); only when no delimiter or several give a header
+ * does the delimiter with the most rows of the same width decide.
+ */
 export function splitCsv(text: string, forced?: string): { delimiter: string; rows: string[][] } {
   // Before Papa Parse builds every row in memory: the statement row limit, and a cell budget
   assertCsvWithinLimits(text, STATEMENT_MAX_ROWS)
-  const candidates = forced ? [forced] : [';', '\t', ',', '|']
-  const sample = text.slice(0, 64 * 1024)
-  let best = candidates[0]
-  let bestScore = -1
-  for (const delimiter of candidates) {
-    const { data } = Papa.parse<string[]>(sample, { delimiter, skipEmptyLines: true })
-    const widths = new Map<number, number>()
-    for (const row of data.slice(0, 200)) widths.set(row.length, (widths.get(row.length) ?? 0) + 1)
-    let score = 0
-    for (const [width, count] of widths) if (width >= 2 && count > score) score = count
-    if (score > bestScore) {
-      best = delimiter
-      bestScore = score
-    }
+  let best = forced ?? CSV_DELIMITERS[0]
+  if (!forced) {
+    const sample = text.slice(0, 64 * 1024)
+    const candidates = CSV_DELIMITERS.map((delimiter) => {
+      // Empty lines stay in the sample so the header is searched on the same row numbers as in the file
+      const { data } = Papa.parse<string[]>(sample, { delimiter, skipEmptyLines: false })
+      const rows = data.map((row) => row.map((cell) => cell ?? ''))
+      return { delimiter, rows, header: findHeaderRow(rows) >= 0, score: widthScore(rows.filter((row) => row.length > 1 || row[0] !== '')) }
+    })
+    const withHeader = candidates.filter((c) => c.header)
+    const pool = withHeader.length === 1 ? withHeader : candidates
+    best = pool.reduce((a, b) => (b.score > a.score ? b : a)).delimiter
   }
   // Empty lines are kept (and skipped later) so row numbers stay file line numbers
   const { data } = Papa.parse<string[]>(text, { delimiter: best, skipEmptyLines: false })

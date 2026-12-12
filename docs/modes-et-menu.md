@@ -39,6 +39,17 @@ est dans la liste, dans l'ordre du menu expert, filtrées comme lui (entrées
 `holdingOnly` et `feature`). Une page ajoutée au menu expert reste donc hors
 de Standard tant qu'elle n'est pas ajoutée à la liste.
 
+Les entrées suivent aussi la forme juridique (`lib/companies/nav-features.ts`,
+`feature` de `nav-config.ts`) : pour une association, le menu ne liste ni
+Composition du capital, ni Rémunération et dividendes, ni Impôt sur les
+sociétés, ni Liasse fiscale (`shareholders`, `corporateTax`, `liasse`), et,
+si elle n'est pas assujettie à la TVA, ni Déclarations de TVA (`vat`) ni
+Coefficient de déduction de TVA (`vatCoefficient`) ; Taxe sur les salaires
+(`payrollTax`) reste listée. Le menu d'une société ne change pas. Les pages
+masquées de cette façon restent accessibles par leur adresse, gardent leur
+titre dans le fil d'Ariane, ne portent pas « Page masquée du menu » et
+n'ont pas de case dans « Personnaliser le menu ».
+
 | Groupe | Entrées |
 |---|---|
 | | Tableau de bord |

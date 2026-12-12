@@ -89,7 +89,7 @@ describe('standard navigation', () => {
   })
 
   it('keeps the holding and feature filters: no holding or feature page in standard, even for a holding', () => {
-    inSidebar(<NavMain groups={standardNavGroups} titleGroups={navGroups} holdingRefs={['alpha']} featureRefs={{ training: ['alpha'], vatCoefficient: ['alpha'] }} />)
+    inSidebar(<NavMain groups={standardNavGroups} titleGroups={navGroups} holdingRefs={['alpha']} featureRefs={{ training: ['alpha'], vatCoefficient: ['alpha'], shareholders: ['alpha'], corporateTax: ['alpha'], liasse: ['alpha'], vat: ['alpha'], payrollTax: ['alpha'] }} />)
     expect(screen.queryByRole('link', { name: 'Frais de gestion' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Vue groupe' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Coefficient de déduction de TVA' })).toBeNull()

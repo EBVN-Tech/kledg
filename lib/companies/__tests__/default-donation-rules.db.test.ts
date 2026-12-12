@@ -9,7 +9,7 @@
 
 import { readFileSync } from 'fs'
 import path from 'path'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 await (async () => {
   const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
@@ -45,6 +45,8 @@ async function newCompany(legalType: 'ASSOCIATION' | 'SAS') {
     }),
   )
 }
+
+const LINE = { accountCode: '75411', lineType: 'auto', amountType: 'full' }
 
 const rulesOf = (companyId: string) =>
   prisma.transactionRule.findMany({ where: { companyId }, include: { conditions: true, entryLines: true }, orderBy: { name: 'asc' } })
@@ -95,6 +97,18 @@ describe.skipIf(!available)('default donation rules of a new association (Postgr
     expect(await prisma.transactionRule.count({ where: { companyId: id } })).toBe(0)
   })
 
+  it('still creates the association when the rules cannot be seeded: the failure is logged, not fatal', async () => {
+    const failing = vi.spyOn(prisma.transactionRule, 'findMany').mockRejectedValueOnce(new Error('database unavailable'))
+
+    const { id } = await newCompany('ASSOCIATION')
+
+    expect(failing).toHaveBeenCalled()
+    failing.mockRestore()
+    expect((await prisma.company.findUniqueOrThrow({ where: { id } })).legalType).toBe('ASSOCIATION')
+    expect(await prisma.transactionRule.count({ where: { companyId: id } })).toBe(0)
+    expect(await defaults.ensureDefaultDonationRules(id)).toEqual(['Dons par virement', 'Versements HelloAsso'])
+  })
+
   it('does not duplicate the rules when the seeding runs twice, and brings back one that was deleted', async () => {
     const { id } = await newCompany('ASSOCIATION')
 
@@ -122,9 +136,9 @@ describe.skipIf(!available)('default donation rules of a new association (Postgr
     const { id } = await newCompany('ASSOCIATION')
     const [first, second] = await rulesOf(id)
 
-    const disabled = await rules.updateRule(id, first.id, { name: first.name, enabled: false, conditions: first.conditions, entryLines: first.entryLines })
+    const disabled = await rules.updateRule(id, first.id, { name: first.name, enabled: false, conditions: first.conditions, entryLines: [LINE] })
     expect(disabled.enabled).toBe(false)
-    const renamed = await rules.updateRule(id, first.id, { name: 'Dons reçus', conditions: first.conditions, entryLines: first.entryLines })
+    const renamed = await rules.updateRule(id, first.id, { name: 'Dons reçus', conditions: first.conditions, entryLines: [LINE] })
     expect(renamed.name).toBe('Dons reçus')
     await rules.deleteRule(id, second.id)
     expect(await prisma.transactionRule.count({ where: { companyId: id } })).toBe(1)
@@ -161,7 +175,7 @@ describe.skipIf(!available)('default donation rules of a new association (Postgr
     expect([entry.donationSource, entry.donationIssuer]).toEqual(['transfer', 'M MARTIN'])
     const amounts = entry.lines.map((l) => [l.account.code, Number(l.debit), Number(l.credit)]).sort()
     expect(amounts).toEqual([
-      ['512000', 250, 0],
+      ['5121', 250, 0],
       ['75411', 0, 250],
     ])
   })

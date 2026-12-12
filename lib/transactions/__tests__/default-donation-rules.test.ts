@@ -24,7 +24,7 @@ const rules: MatchableRule[] = DEFAULT_DONATION_RULES.map((rule, index) => ({
   priority: rule.priority ?? 0,
   autoCreate: rule.autoCreate ?? false,
   donationSource: rule.donationSource,
-  conditions: rule.conditions ?? [],
+  conditions: (rule.conditions ?? []).map((c) => ({ conditionType: c.conditionType, operator: c.operator, value: c.value ?? null, value2: c.value2 ?? null })),
 }))
 
 function tx(label: string, side: 'credit' | 'debit'): MatchableTransaction {

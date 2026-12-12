@@ -23,7 +23,7 @@ Textes vérifiés le 4 octobre 2026 sur la version consolidée du Code de commer
 - Dans une SARL, les associés qui participent à distance ne sont pas comptés pour l'approbation des comptes (L223-27) : la page le rappelle quand un associé est noté « à distance ».
 - Dépôt valant approbation : dans une EURL dont l'associé unique est le seul gérant, et dans une SASU dont l'associé unique, personne physique, est le président, le dépôt au greffe de l'inventaire et des comptes annuels signés dans les six mois vaut approbation, sans inscrire le récépissé au registre (L223-31, L227-9). La décision d'affectation du résultat reste à déposer (L232-22, L232-23) : Kledg prépare la décision de l'associé unique dans tous les cas.
 - SNC, SCS, SCA et entrepreneur individuel ne sont pas pris en charge : la page le dit au lieu de deviner.
-- Une association (loi 1901) n'est pas prise en charge non plus : la page affiche « L'approbation des comptes n'est pas encore gérée pour les associations dans Kledg. » (`unsupportedReason`), sans document ni échéance d'approbation ou de dépôt. Pour la même raison, la comptabilisation de l'affectation du résultat (page Exercices, `POST .../result-allocation`, outil MCP `allocate_result`) est refusée avec une erreur 400 « L'affectation du résultat n'est pas encore gérée pour les associations dans Kledg. » et n'écrit aucune écriture : la fenêtre d'affectation affiche ce message à la place du formulaire. La page Composition du capital dit qu'une association n'a pas de capital social et ne liste aucun associé (`unsupportedReason` du rapport). L'affectation du résultat par l'assemblée générale d'une association relève d'un lot ultérieur.
+- Une association (loi 1901) n'est pas prise en charge non plus : la page affiche « L'approbation des comptes n'est pas encore gérée pour les associations dans Kledg. » (`unsupportedReason`), sans document ni échéance d'approbation ou de dépôt. La comptabilisation de l'affectation du résultat, elle, est prise en charge pour une association : voir la section « Affectation du résultat d'une association » plus bas (page Exercices, `POST .../result-allocation`, outil MCP `allocate_result`). La page Composition du capital dit qu'une association n'a pas de capital social et ne liste aucun associé (`unsupportedReason` du rapport).
 
 ## Les documents
 
@@ -106,3 +106,14 @@ Le calendrier des échéances ajoute ces deux dates dès que la date d'approbati
 - Les SA à directoire, les SNC, SCS et SCA, les associations loi 1901, les assemblées extraordinaires.
 - La signature électronique et le dépôt lui-même sur le guichet unique.
 - La mention de l'éligibilité des dividendes antérieurs à l'abattement de 40 % (CGI art. 243 bis) : à compléter dans le texte Markdown si nécessaire.
+
+## Affectation du résultat d'une association
+
+Code : `lib/accounting/result-allocation` (`planAllocation` avec l'option `association`, `allocateResult`), fenêtre « Affecter le résultat » de la page Exercices. L'approbation des comptes d'une association reste « non gérée » (ci-dessus) : seule l'écriture d'affectation votée par l'assemblée générale est comptabilisée.
+
+- Sources : règlement ANC 2018-06, art. 331-3 (le compte 1068, « Réserves pour projet de l'entité », reçoit les affectations aux réserves libres) et art. 131-3 (excédent, déficit) ; loi du 1er juillet 1901, art. 1 (une association ne partage pas ses bénéfices) ; PCG art. 941-12 (110, 119, 120, 129) ; décision du propriétaire du 2026-12-11 : un déficit va au report à nouveau débiteur (119) seul.
+- Un excédent est débité du 120 ; le trésorier choisit la part mise en réserve pour projet (crédit du 1068) ; le report à nouveau débiteur antérieur (119) est apuré, le reste va au 110. Pas de réserve légale, pas de dividendes (le compte 457 n'est jamais crédité).
+- Un déficit est reporté : débit du 119, crédit du 129. Aucune réserve n'est acceptée.
+- Refus (400, aucune écriture) : un dividende supérieur à 0 (« Une association ne distribue pas de résultat : pas de dividendes (loi du 1er juillet 1901, art. 1). »), des réserves supérieures à l'excédent, des réserves sur un déficit. Résultat déjà affecté : 409, comme pour une société.
+- Les comptes créés par l'écriture portent les libellés de l'association : « Résultat de l'exercice - excédent » (120), « Résultat de l'exercice - déficit » (129), « Réserves pour projet de l'entité » (1068).
+- La fenêtre affiche « Excédent à affecter (120) » ou « Déficit à reporter (129) », le champ « Réserves pour projet de l'entité (1068) » (désactivé pour un déficit), sans champ dividendes ni réserve légale. Pour une société comme pour une association, une requête du plan en échec affiche une alerte avec « Réessayer » et bloque l'enregistrement.

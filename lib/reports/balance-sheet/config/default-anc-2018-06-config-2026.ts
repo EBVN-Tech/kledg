@@ -47,7 +47,6 @@ function buildAncBalanceSheetConfig(variant: Variant): DefaultBalanceSheetConfig
   const order = () => ++n
   const row = (label: string, options: Omit<Options, 'order' | 'notes'>, notes = SOURCE) =>
     createConfig(variant, label, { ...options, order: order(), notes })
-  const subdivision = (label: string, options: Omit<Options, 'order' | 'notes'>) => row(label, options, SUBDIVISION)
 
   /** A row with account codes on the actif side, shown with its depreciation. */
   const asset = (

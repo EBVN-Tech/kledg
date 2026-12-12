@@ -25,8 +25,21 @@ la société ou de l'historique des régimes, comme pour le calendrier des
 | --- | --- | --- |
 | Réel simplifié | 2065-SD et liasse 2033-SD | 2033-B-SD, lignes 312 à 372 |
 | Réel normal | 2065-SD et liasse 2050 | 2058-A-SD, lignes WA à XO |
+| Association (loi 1901), quel que soit le régime enregistré | Aucun | La page dit que l'association n'est pas soumise à l'IS |
 | Micro, ou forme à l'impôt sur le revenu sans régime d'IS (EI, SCI, SNC) | Aucun | La page dit qu'il n'y a rien à calculer |
 | Non renseigné (une autre forme, dont la SCS) | Aucun | La page demande de renseigner le régime |
+
+**Association.** Une association à but non lucratif n'est pas soumise à
+l'IS, qu'elle soit assujettie à la TVA ou non (BOI-IS-CHAMP-10-50-10-10) :
+la forme juridique décide avant le régime enregistré (`profitTaxationOf`,
+`corporateTaxStatusOf`). La vue porte `status: 'not-subject'` et
+`notSubjectReason: 'association'` (`'income-tax'` pour l'impôt sur le revenu),
+même sans exercice ; l'estimation du mode simple est nulle. Les règles qui
+lisent `ProfitTaxationKind` traitent `not-subject` à part : pas de règle des
+repas de l'exploitant, et une cession d'immobilisation donne la plus ou
+moins-value comptable sans séparer le court et le long terme. Limite connue :
+une association qui a un secteur lucratif imposé à l'IS n'est pas traitée,
+ni les revenus patrimoniaux (CGI, art. 206, 5).
 
 **SCS.** La part des bénéfices des commanditaires est soumise à l'IS de
 plein droit (CGI, art. 206, 4), celle des commandités à l'impôt sur le
@@ -326,6 +339,9 @@ ne paie.
   accueil du mode simple, routes pour chaque rôle, contraintes de la base,
   fonds commercial, provision non déductible et société patrimoniale, SNC
   passée à l'IS sans acompte de référence.
+- `lib/corporate-tax/__tests__/association-not-subject.test.ts` : une
+  association n'est pas soumise à l'IS (avec ou sans exercice, régime
+  enregistré ou non, estimation nulle), motif `income-tax` conservé pour l'IR.
 - `lib/corporate-tax/__tests__/profit-rules.test.ts` : taxe sur les actifs
   non professionnels (seuils, revenus passifs, contrôle, réintégration),
   fonds commercial, provisions non déductibles, SCS.
@@ -336,6 +352,7 @@ ne paie.
 
 ## Sources
 
+- BOI-IS-CHAMP-10-50-10-10 (BOFiP, organismes sans but lucratif non soumis à l'IS)
 - [CGI, art. 219](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000046868562) (taux) et [BOI-IS-LIQ-20-10](https://bofip.impots.gouv.fr/bofip/2062-PGP.html/identifiant=BOI-IS-LIQ-20-10-20230621) (taux réduit des PME)
 - [CGI, art. 209](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042909650/) (déficits) et [BOI-IS-DEF-10-30](https://bofip.impots.gouv.fr/bofip/2103-PGP.html/identifiant=BOI-IS-DEF-10-30-20130410)
 - [CGI, art. 213](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006303491) (impôt et taxes sur les véhicules non déductibles), [art. 39](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000053542680) (2 : sanctions et pénalités ; 4 : dépenses somptuaires), art. 223 quater (approbation des dépenses somptuaires)

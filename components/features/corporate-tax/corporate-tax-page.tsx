@@ -660,6 +660,10 @@ function PageSkeleton() {
   )
 }
 
+const ASSOCIATION_DESCRIPTION = 'Une association n’est pas soumise à l’impôt sur les sociétés : il n’y a rien à calculer ici.'
+const ASSOCIATION_NOT_SUBJECT =
+  'Une association loi 1901 à but non lucratif n’est pas soumise à l’impôt sur les sociétés, qu’elle soit assujettie à la TVA ou non (BOI-IS-CHAMP-10-50-10-10). Si elle a une activité lucrative imposée à l’impôt sur les sociétés, Kledg ne sait pas encore la traiter.'
+
 /**
  * Impôt sur les sociétés (docs/impot-societes.md): the tax result of a
  * fiscal year from its validated entries, the IS at 15 % and 25 %, the
@@ -687,7 +691,9 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
     router.replace(`${pathname}?${params.toString()}`)
   }
 
-  const view = data && (!fiscalYearId || data.fiscalYear?.id === fiscalYearId) ? data : null
+  // A not-subject view has no fiscal year (an association): it answers whatever the URL asks for
+  const view = data && (!fiscalYearId || data.status === 'not-subject' || data.fiscalYear?.id === fiscalYearId) ? data : null
+  const association = view?.status === 'not-subject' && view.notSubjectReason === 'association'
   const c = view?.computation
   const fy = view?.fiscalYear
   const exportUrl = (format: 'pdf' | 'csv') => `${base}/export?${new URLSearchParams({ ...(fy ? { fiscalYearId: fy.id } : {}), format })}`
@@ -697,7 +703,11 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Impôt sur les sociétés"
-        description="Kledg prépare le résultat fiscal, l’impôt, les acomptes et le solde de chaque exercice à partir des écritures validées. Vous vérifiez, puis vous déclarez et payez sur impots.gouv.fr."
+        description={
+          association
+            ? ASSOCIATION_DESCRIPTION
+            : 'Kledg prépare le résultat fiscal, l’impôt, les acomptes et le solde de chaque exercice à partir des écritures validées. Vous vérifiez, puis vous déclarez et payez sur impots.gouv.fr.'
+        }
         docsHref={docsUrl('fiscalYear')}
         actions={
           canExport && view?.status === 'ready' ? (
@@ -735,6 +745,8 @@ export function CorporateTaxPage({ companyId }: { companyId: string }) {
             </Button>
           }
         />
+      ) : association ? (
+        <EmptyState bordered icon={Scale} title="Association non soumise à l’impôt sur les sociétés" description={ASSOCIATION_NOT_SUBJECT} />
       ) : view.status === 'not-subject' ? (
         <EmptyState
           bordered

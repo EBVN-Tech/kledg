@@ -163,8 +163,12 @@ export function disposalReport(register: readonly RegisterAsset[], inYear: (day:
   const sum = (pick: (r: DisposalRow) => number) => rows.reduce((t, r) => t + pick(r), 0)
   const known = rows.every((r) => r.shortTermCents !== null)
   const sumKnown = (pick: (r: DisposalRow) => number | null) => (known ? rows.reduce((t, r) => t + (pick(r) ?? 0), 0) : null)
-  const unknownNote = known ? undefined : "Le régime d'imposition des bénéfices n'est pas renseigné : Kledg ne sépare pas le court et le long terme."
   const taxations = new Set(rows.map((r) => register.find((a) => a.id === r.fixedAssetId)?.disposal?.taxation))
+  const unknownNote = known
+    ? undefined
+    : taxations.has('not-subject') && !taxations.has('unknown')
+      ? "Association non soumise à l'impôt sur les sociétés (BOI-IS-CHAMP-10-50-10-10) : pas de plus ou moins-values à court ou à long terme."
+      : "Le régime d'imposition des bénéfices n'est pas renseigné : Kledg ne sépare pas le court et le long terme."
   const income = taxations.has('IR')
   const shortTerm = sumKnown((r) => r.shortTermCents)
   const longTerm = sumKnown((r) => r.longTermCents)

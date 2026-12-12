@@ -138,14 +138,23 @@ export interface DraftEntryState {
   entryNumber: string | null
 }
 
+export type NotSubjectReason = 'association' | 'income-tax'
+
 export interface CorporateTaxView {
   today: string
   /**
    * ready: a worksheet computed; not-subject: the company is not subject to
-   * IS (impôt sur le revenu: EI, SCI, SNC...), nothing to compute;
+   * IS (association, or impôt sur le revenu: EI, SCI, SNC...), nothing to
+   * compute (see notSubjectReason);
    * missing-regime: the IS regime is not set; no-fiscal-year: no exercice.
    */
   status: 'ready' | 'not-subject' | 'missing-regime' | 'no-fiscal-year'
+  /**
+   * Why the company is not subject to IS (status not-subject only):
+   * association (BOI-IS-CHAMP-10-50-10-10) or income-tax (EI, SCI, SNC,
+   * micro regime or impôt sur le revenu recorded). Null otherwise.
+   */
+  notSubjectReason: NotSubjectReason | null
   fiscalYears: FiscalYearOption[]
   fiscalYear: FiscalYearOption | null
   regime: CorporateTaxRegime | null
@@ -224,14 +233,24 @@ function filingOf(row: ReturnRow | undefined): CorporateTaxFiling | null {
 
 type Fy = CompanyContext['fiscalYears'][number]
 
-/** Whether the company is subject to IS for a fiscal year, and at which regime. */
+/**
+ * Whether the company is subject to IS for a fiscal year, and at which
+ * regime. An association is never subject, whatever regime is recorded: the
+ * legal form decides first (BOI-IS-CHAMP-10-50-10-10).
+ */
 export function corporateTaxStatusOf(company: CompanyContext['company'], fy: Pick<Fy, 'endDate'>): { status: 'ready'; regime: CorporateTaxRegime } | { status: 'not-subject' | 'missing-regime' } {
+  if (company.legalType === 'ASSOCIATION') return { status: 'not-subject' }
   const regime = corporateTaxRegimeAt(company, fy.endDate)
   if (regime) return { status: 'ready', regime }
   // Micro regime, or the impôt sur le revenu recorded (lib/companies/profit-taxation.ts), or a form at IR by default
   const value = corporateTaxRegimeValueAt(company, fy.endDate)
   if (value === 'micro' || value === INCOME_TAX_REGIME || (company.legalType && INCOME_TAX_FORMS.has(company.legalType))) return { status: 'not-subject' }
   return { status: 'missing-regime' }
+}
+
+/** The reason of a not-subject answer: the legal form first, else the impôt sur le revenu. */
+function notSubjectReasonOf(company: CompanyContext['company']): NotSubjectReason {
+  return company.legalType === 'ASSOCIATION' ? 'association' : 'income-tax'
 }
 
 /** The first exercice of the company (no acompte, CGI art. 1668), by the engine's rule. */
@@ -379,6 +398,7 @@ function emptyView(today: string, status: CorporateTaxView['status'], years: Fis
   return {
     today,
     status,
+    notSubjectReason: null,
     fiscalYears: years,
     fiscalYear,
     regime: null,
@@ -412,6 +432,8 @@ export interface BuiltCorporateTax {
 export async function buildCorporateTax(companyId: string, query: CorporateTaxQuery, options: BuildOptions = {}): Promise<BuiltCorporateTax> {
   const context = await loadDeadlineContext(companyId)
   const today = day(todayUtc(options.now))
+  // Before the empty-year return: an association has nothing to compute, with or without an exercice
+  if (context.company.legalType === 'ASSOCIATION') return { view: { ...emptyView(today, 'not-subject'), notSubjectReason: 'association' }, fiscalYear: null, nextFiscalYear: null }
   if (context.fiscalYears.length === 0) return { view: emptyView(today, 'no-fiscal-year'), fiscalYear: null, nextFiscalYear: null }
 
   const fy = chooseFiscalYear(context, query, today)
@@ -438,7 +460,10 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
     .reverse()
   const option = years.find((y) => y.id === fy.id) as FiscalYearOption
   const subject = corporateTaxStatusOf(context.company, fy)
-  if (subject.status !== 'ready') return { view: emptyView(today, subject.status, years, option), fiscalYear: fy, nextFiscalYear: null }
+  if (subject.status !== 'ready') {
+    const view = { ...emptyView(today, subject.status, years, option), notSubjectReason: subject.status === 'not-subject' ? notSubjectReasonOf(context.company) : null }
+    return { view, fiscalYear: fy, nextFiscalYear: null }
+  }
   const regime = subject.regime
   const duration = durationOf(fy.startDate, fy.endDate)
   const row = rowOf.get(fy.id)
@@ -616,6 +641,7 @@ export async function buildCorporateTax(companyId: string, query: CorporateTaxQu
   const view: CorporateTaxView = {
     today,
     status: 'ready',
+    notSubjectReason: null,
     fiscalYears: years,
     fiscalYear: option,
     regime,

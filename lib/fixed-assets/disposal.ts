@@ -66,7 +66,7 @@ export function isDisposableAssetAccount(code: string): boolean {
   return /^2[0-3]/.test(code)
 }
 
-export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
+export type ProfitTaxationKind = 'IS' | 'IR' | 'not-subject' | 'unknown'
 
 export interface DisposalInput {
   grossCents: number
@@ -86,7 +86,7 @@ export interface DisposalResult {
   gainCents: number
   /** Held two years or more on the day of exit (CGI art. 39 duodecies). */
   heldTwoYears: boolean
-  /** Short-term and long-term parts (signed); null when the taxation is unknown. */
+  /** Short-term and long-term parts (signed); null when the taxation is unknown or the company is not subject to tax on its profits (association). */
   shortTermCents: number | null
   longTermCents: number | null
   /** Why the split is what it is (French, for the page and the tool). */
@@ -131,6 +131,14 @@ export function computeDisposal(input: DisposalInput): DisposalResult {
       shortTermCents,
       longTermCents: gainCents - shortTermCents,
       explanation: 'Bien amortissable détenu au moins deux ans : la plus-value est à court terme à hauteur des amortissements déduits, à long terme au-delà (CGI art. 39 duodecies, 2-a et 3).',
+    }
+  }
+  if (input.taxation === 'not-subject') {
+    return {
+      ...base,
+      shortTermCents: null,
+      longTermCents: null,
+      explanation: `Association non soumise à l'impôt sur les sociétés (BOI-IS-CHAMP-10-50-10-10) : la ${euroWord(gainCents)} reste dans le résultat comptable, sans distinction du court et du long terme.`,
     }
   }
   return {

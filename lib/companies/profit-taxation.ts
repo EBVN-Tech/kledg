@@ -13,6 +13,10 @@
  * or the MCP created the company, but also "not set" for older companies:
  * it is never read as IR on its own. In order:
  *
+ * 0. an association (loi 1901) is not subject to IS whatever the recorded
+ *    regime (BOI-IS-CHAMP-10-50-10-10, organismes sans but lucratif): the
+ *    legal form decides first. A lucrative sector taxed at IS and the
+ *    patrimonial income (CGI art. 206, 5) are not handled;
  * 1. the regime of the day (history row covering it, else the company
  *    field): normal or simplified: IS; income_tax: IR; micro: IR under the
  *    micro regime (the profit is a flat share of the turnover, real
@@ -38,7 +42,7 @@
  * 3. no legal form: unknown.
  */
 
-export type ProfitTaxationKind = 'IS' | 'IR' | 'unknown'
+export type ProfitTaxationKind = 'IS' | 'IR' | 'not-subject' | 'unknown'
 
 /** Where the answer comes from: the recorded regime, the legal form, or nothing. */
 export type ProfitTaxationBasis = 'regime' | 'legal-form' | 'none'
@@ -77,7 +81,18 @@ const CAPITAL_FORMS = new Set(['SARL', 'SAS', 'SASU', 'SA', 'SELAS', 'SCA'])
 
 const SET_REGIME_HINT = 'Renseignez le régime d’imposition des bénéfices dans Informations de la société, Régimes fiscaux.'
 
+/** Why an association is not taxed on its profits, cited by the explanation and the screens. */
+export const ASSOCIATION_NOT_SUBJECT_SOURCE = 'BOI-IS-CHAMP-10-50-10-10'
+
 export function profitTaxationOf(input: ProfitTaxationInput): ProfitTaxation {
+  if (input.legalType === 'ASSOCIATION') {
+    return {
+      taxation: 'not-subject',
+      micro: false,
+      basis: 'legal-form',
+      explanation: `Association loi 1901 à but non lucratif : non soumise à l’impôt sur les sociétés, qu’elle soit assujettie à la TVA ou non (${ASSOCIATION_NOT_SUBJECT_SOURCE}). Une activité lucrative imposée à l’impôt sur les sociétés n’est pas traitée par Kledg.`,
+    }
+  }
   const regime = input.regime
   if (regime === 'normal' || regime === 'simplified') {
     return { taxation: 'IS', micro: false, basis: 'regime', explanation: `Société à l’impôt sur les sociétés (${PROFIT_REGIME_LABELS[regime]}), d’après ses régimes fiscaux.` }

@@ -52,6 +52,12 @@ import { OpeningBalanceNotice } from '@/components/features/accounting/opening-b
 import { PeriodLockCard } from '@/components/features/accounting/period-lock-card'
 import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-with-ai-button'
 import { plural, pluralWord } from '@/lib/utils/plural'
+import {
+  closedToastMessage,
+  closingResultAccountLabel,
+  closingResultHeading,
+} from '@/components/features/accounting/association-closing-wording'
+import { termsOf } from '@/lib/companies/vocabulary'
 import { docsUrl } from '@/lib/docs-links'
 import { defaultFiscalYearDates } from '@/lib/accounting/default-fiscal-year-dates'
 import { fiscalYearLength, resultAllocationAccounts } from '@kledg/law'
@@ -64,17 +70,17 @@ const LOSS_ACCOUNT = resultAllocationAccounts({ form: 'company', profit: false }
 /**
  * The page description: a fiscal year longer than a year needs an inventory
  * before its closing (C. com. L123-12, through @kledg/law: a year and a day
- * from the first day of this month is asked).
+ * from the first day of this month is asked). The article binds commerçants:
+ * the sentence is left out for an association.
  */
-function fiscalYearDescription(): string {
+function fiscalYearDescription(entity: "l'association" | 'la société'): string {
   const [y, m] = lawToday().split('-')
   const length = fiscalYearLength({ start: `${y}-${m}-01`, end: `${Number(y) + 1}-${m}-01` })
-  const longer = length.applicable && length.interimInventoryRequired
+  const longer = entity === 'la société' && length.applicable && length.interimInventoryRequired
     ? ` Plus long qu'une année, il demande un inventaire avant sa clôture (${length.sources[0].label}).`
     : ''
-  return `Un exercice est la période, une année en général, sur laquelle la société arrête ses comptes\u00a0: bilan, compte de résultat et FEC.${longer}`
+  return `Un exercice est la période, une année en général, sur laquelle ${entity} arrête ses comptes\u00a0: bilan, compte de résultat et FEC.${longer}`
 }
-const FISCAL_YEAR_DESCRIPTION = fiscalYearDescription()
 
 interface FiscalYear {
   id: string
@@ -119,6 +125,10 @@ export default function FiscalYearsPage() {
   const [isDeleting, setIsDeleting] = useState(false)
 
   const [companyData, setCompanyData] = useState<any>(null)
+  // An association says "excédent" and "déficit", and "association" where a company says "société"
+  const isAssociation = companyData?.legalType === 'ASSOCIATION'
+  const entity = termsOf(companyData?.legalType).entity
+  const theEntity = isAssociation ? "l'association" : 'la société'
   const [allocationYear, setAllocationYear] = useState<FiscalYear | null>(null)
 
   const loadFiscalYears = useCallback(async () => {
@@ -234,9 +244,11 @@ export default function FiscalYearsPage() {
       if (response.ok) {
         const data = await response.json().catch(() => ({}))
         toast.success(
-          typeof data.result === 'number'
-            ? `Exercice clôturé\u00a0: résultat de ${formatAmount(data.result)}`
-            : 'Exercice clôturé avec succès'
+          typeof data.result !== 'number'
+            ? 'Exercice clôturé avec succès'
+            : isAssociation
+              ? closedToastMessage(data.result, formatAmount(Math.abs(data.result)))
+              : `Exercice clôturé\u00a0: résultat de ${formatAmount(data.result)}`
         )
         setCloseDialogOpen(false)
         setClosingFiscalYearId(null)
@@ -411,7 +423,7 @@ export default function FiscalYearsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Exercices"
-        description={FISCAL_YEAR_DESCRIPTION}
+        description={fiscalYearDescription(theEntity)}
         docsHref={docsUrl('fiscalYear')}
         actions={
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -425,7 +437,7 @@ export default function FiscalYearsPage() {
             <DialogHeader>
               <DialogTitle>Ajouter un exercice</DialogTitle>
               <DialogDescription>
-                Créez un nouvel exercice comptable pour {companyData?.name || 'la société'}
+                Créez un nouvel exercice comptable pour {companyData?.name || theEntity}
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSubmit(onSubmit)}>
@@ -479,7 +491,7 @@ export default function FiscalYearsPage() {
                     />
                     {fiscalYears.length === 0 && companyData?.foundationDate && (
                       <p className="text-xs text-muted-foreground">
-                        Pour le premier exercice, la date de création de la société est utilisée automatiquement.
+                        Pour le premier exercice, la date de création de {theEntity} est utilisée automatiquement.
                       </p>
                     )}
                     {errors.startDate && (
@@ -533,8 +545,8 @@ export default function FiscalYearsPage() {
         <EmptyState
           bordered
           icon={CalendarPlus}
-          title="Aucun exercice pour cette société"
-          description="Créez le premier exercice pour pouvoir saisir des écritures. Pour une société créée en cours d'année, le premier exercice commence à la date de création."
+          title={`Aucun exercice pour cette ${entity}`}
+          description={`Créez le premier exercice pour pouvoir saisir des écritures. Pour une ${entity} créée en cours d'année, le premier exercice commence à la date de création.`}
           action={
             <Button size="sm" onClick={() => setDialogOpen(true)}>
               <Plus aria-hidden />
@@ -580,7 +592,7 @@ export default function FiscalYearsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Clôturer l'exercice</AlertDialogTitle>
             <AlertDialogDescription>
-              La clôture solde les comptes de charges et de produits dans le résultat (compte {PROFIT_ACCOUNT} ou {LOSS_ACCOUNT}, journal CL),
+              La clôture solde les comptes de charges et de produits dans {isAssociation ? "l'excédent ou le déficit" : 'le résultat'} (compte {PROFIT_ACCOUNT} ou {LOSS_ACCOUNT}, journal CL),
               crée l'exercice suivant avec ses comptes et reporte les soldes des comptes de bilan (journal AN). Elle est
               définitive et sans réouverture possible&nbsp;: aucune écriture de l'exercice clôturé ne pourra plus être ajoutée,
               modifiée ni supprimée.
@@ -652,12 +664,21 @@ export default function FiscalYearsPage() {
 
                 {simulation.closingEntries?.result && (
                   <div>
-                    <h4 className="font-semibold mb-2">Résultat de l&apos;exercice</h4>
+                    <h4 className="font-semibold mb-2">
+                      {isAssociation ? closingResultHeading(simulation.closingEntries.result.amount) : "Résultat de l'exercice"}
+                    </h4>
                     <div className="bg-muted p-3 rounded-md">
                       <p className="text-sm">
-                        <Amount value={simulation.closingEntries.result.amount} className="font-medium" /> porté au compte{' '}
-                        {simulation.closingEntries.result.accountCode} ({simulation.closingEntries.result.accountLabel}), en attente
-                        d&apos;affectation par les associés.
+                        {/* The amount carries no sign for an association: the heading says excédent or déficit */}
+                        <Amount
+                          value={isAssociation ? Math.abs(simulation.closingEntries.result.amount) : simulation.closingEntries.result.amount}
+                          className="font-medium"
+                        />{' '}
+                        porté au compte {simulation.closingEntries.result.accountCode} (
+                        {isAssociation
+                          ? closingResultAccountLabel(simulation.closingEntries.result.amount)
+                          : simulation.closingEntries.result.accountLabel}
+                        ), en attente d&apos;affectation par {isAssociation ? "l'assemblée générale" : 'les associés'}.
                       </p>
                       <p className="text-xs text-muted-foreground mt-1">
                         {plural(simulation.closingEntries.incomeStatement.accountsToClose, 'compte')} de charges et de produits{' '}

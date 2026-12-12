@@ -26,8 +26,19 @@ import { LayoutNotice } from '@/components/features/reports/layout-notice'
 import { HideZeroLinesToggle } from '@/components/features/reports/hide-zero-lines-toggle'
 import { StatementTable, formatStatementAmount, type StatementColumn } from '@/components/features/reports/statement-table'
 import { flattenStatementLines, isZeroAmount, type StatementValue } from '@/components/features/reports/statement-rows'
+import { LegalTypeAlert } from '@/components/features/reports/legal-type-alert'
+import { PreviousYearAlert } from '@/components/features/reports/previous-year-alert'
+import {
+  indexLines,
+  pendingAllocationNotice,
+  periodsSentence,
+  previousFiscalYear,
+} from '@/components/features/reports/statement-comparison'
+import { useCompanyLegalType } from '@/hooks/use-company-legal-type'
 import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
 import { IncludeDraftsToggle, ProvisionalBanner, includeDraftsParams, useIncludeDrafts } from '@/components/features/reports/draft-preview'
+import { usePreviousStatement } from '@/hooks/use-previous-statement'
+import { statementModelOf } from '@/lib/reports/statements/statement-model'
 import { cn } from '@/lib/utils'
 import { plural } from '@/lib/utils/plural'
 import { resultPendingAllocation } from '@kledg/law'
@@ -41,6 +52,14 @@ const BRUT_AMORT_NET_COLUMNS: StatementColumn[] = [
   { key: 'amortissements', label: 'Amortissement', secondary: true },
   { key: 'net', label: 'Net' },
 ]
+// An association's balance sheet shows N and N-1 (ANC 2018-06 art. 421-1): Net only for N-1 on the actif.
+const PREVIOUS_COLUMN: StatementColumn = { key: 'previous', label: 'Exercice N-1', previous: true }
+const ASSOCIATION_BRUT_AMORT_NET_COLUMNS: StatementColumn[] = [
+  ...BRUT_AMORT_NET_COLUMNS.slice(0, 2),
+  { key: 'net', label: 'Exercice N' },
+  PREVIOUS_COLUMN,
+]
+const ASSOCIATION_NET_COLUMNS: StatementColumn[] = [{ key: 'net', label: 'Exercice N' }, PREVIOUS_COLUMN]
 const EMPTY_MESSAGE = 'Aucune ligne configurée. Veuillez configurer le bilan.'
 
 interface FiscalYear {
@@ -55,12 +74,16 @@ export default function BalanceSheetPage() {
   const companyId = params?.companyId as string
   const [balanceSheet, setBalanceSheet] = useState<BalanceSheetData | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const [loading, setLoading] = useState(true)
+  // The request the balance sheet in state answers: loading is "no answer to the current request yet"
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  const [yearsLoaded, setYearsLoaded] = useState(false)
   const [selectedFiscalYearId, setSelectedFiscalYearId] = useState<string>('')
   const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>([])
   const [variant, setVariant] = useState<'complete' | 'simplified'>('complete')
   const [hideZeroLines, setHideZeroLines] = useHideZeroLines()
   const [includeDrafts, setIncludeDrafts] = useIncludeDrafts()
+  const { settled: legalTypeSettled, failed: legalTypeFailed, legalType, retry: retryLegalType } = useCompanyLegalType(companyId)
+  const isAssociation = statementModelOf(legalType) === 'anc-2018-06'
 
   useEffect(() => {
     async function loadFiscalYears() {
@@ -79,6 +102,8 @@ export default function BalanceSheetPage() {
         }
       } catch (error) {
         logger.error('Error loading fiscal years:', error)
+      } finally {
+        setYearsLoaded(true)
       }
     }
 
@@ -87,11 +112,13 @@ export default function BalanceSheetPage() {
     }
   }, [companyId])
 
+  const requestKey = `${selectedFiscalYearId}|${variant}|${reloadKey}|${includeDrafts}`
+
   useEffect(() => {
+    let cancelled = false
     async function loadBalanceSheet() {
       if (!companyId || !selectedFiscalYearId) return
 
-      setLoading(true)
       try {
         const params = new URLSearchParams({
           fiscalYearId: selectedFiscalYearId,
@@ -109,7 +136,7 @@ export default function BalanceSheetPage() {
         
         if (response.ok) {
           const data: BalanceSheetData = await response.json()
-          setBalanceSheet(data)
+          if (!cancelled) setBalanceSheet(data)
         } else {
           const error = await response.json()
           logger.error('Error loading balance sheet:', error)
@@ -117,12 +144,28 @@ export default function BalanceSheetPage() {
       } catch (error) {
         logger.error('Error loading balance sheet:', error)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoadedKey(requestKey)
       }
     }
 
     loadBalanceSheet()
-  }, [companyId, selectedFiscalYearId, variant, reloadKey, includeDrafts])
+    return () => {
+      cancelled = true
+    }
+  }, [companyId, selectedFiscalYearId, variant, reloadKey, includeDrafts, requestKey])
+
+  // N-1 of an association: the same statement for the fiscal year just before the one shown
+  const previousYear = isAssociation ? previousFiscalYear(fiscalYears, selectedFiscalYearId) : null
+  const previousUrl = previousYear
+    ? `/api/companies/${companyId}/balance-sheet?${new URLSearchParams({ fiscalYearId: previousYear.id, variant, ...includeDraftsParams(includeDrafts) })}`
+    : null
+  const previous = usePreviousStatement<BalanceSheetData>(previousUrl, reloadKey)
+  const selectedYearRecord = fiscalYears.find((fy) => fy.id === selectedFiscalYearId)
+  const loading =
+    !legalTypeSettled ||
+    !yearsLoaded ||
+    (selectedFiscalYearId !== '' && loadedKey !== requestKey) ||
+    previous.status === 'loading'
 
   const handleExportPDF = async () => {
     if (!companyId || !selectedFiscalYearId) return
@@ -216,7 +259,14 @@ export default function BalanceSheetPage() {
   }
   // The box of the result of the year on the forms of the closing (resultFormCodes: form2051Liabilities and form2033ABalanceSheet of @kledg/law)
   const closing = fiscalYears.find((fy) => fy.id === balanceSheet?.fiscalYearId)?.endDate ?? null
-  const resultLine = balanceSheet && closing ? findByFormCode(balanceSheet.passif.lines, resultFormCodes(closing.slice(0, 10))) : null
+  // An association's layout names its result line (resultLineId); form codes are not printed for it.
+  const resultLine = !balanceSheet
+    ? null
+    : isAssociation
+      ? (balanceSheet.resultLineId ? (indexLines(balanceSheet.passif.lines).get(balanceSheet.resultLineId) ?? null) : null)
+      : closing
+        ? findByFormCode(balanceSheet.passif.lines, resultFormCodes(closing.slice(0, 10)))
+        : null
   // A previous result still in account 12 awaiting allocation (PCG art. 1211-12, resultPendingAllocation of
   // @kledg/law): the balance of the result line less the year's products minus charges (netResult)
   const netResultCents = balanceSheet?.netResult !== undefined ? Math.round(balanceSheet.netResult * 100) : null
@@ -228,6 +278,10 @@ export default function BalanceSheetPage() {
           chargesCents: Math.max(-netResultCents, 0),
         }).earlierResultCents / 100
       : 0
+  const associationNotice =
+    isAssociation && resultLine && balanceSheet?.netResult !== undefined
+      ? pendingAllocationNotice(balanceSheet.netResult, resultLine.net, legalType)
+      : null
 
   // Check if any line in the section needs brut/amortissement/net display
   const needsBrutAmortDisplay = (lines: BalanceSheetLine[]): boolean => {
@@ -247,10 +301,19 @@ export default function BalanceSheetPage() {
     ? needsBrutAmortDisplay(balanceSheet.actif.lines)
     : false
 
-  const flatten = (lines: BalanceSheetLine[], showBrutAmort: boolean) =>
+  // N-1 of an association, line by line (same layout, same ids): empty while there is no N-1 year or it failed
+  const previousIndex = (section: 'actif' | 'passif') =>
+    previous.status === 'ready' ? indexLines(previous.data[section].lines) : null
+
+  const flatten = (lines: BalanceSheetLine[], showBrutAmort: boolean, previousLines: Map<string, BalanceSheetLine> | null) =>
     flattenStatementLines(lines, {
       hideZeroLines,
-      isZero: (line) => isZeroAmount(line.net) && isZeroAmount(line.brut) && isZeroAmount(line.amortissements),
+      // A line at zero in N and not in N-1 stays: the hidden count is lines at zero in both years
+      isZero: (line) =>
+        isZeroAmount(line.net) &&
+        isZeroAmount(line.brut) &&
+        isZeroAmount(line.amortissements) &&
+        isZeroAmount(previousLines?.get(line.id)?.net),
       toRow: (line, level) => {
         const isTotal = line.lineLabel.toLowerCase().includes('total')
         const isSection = !!line.children && line.children.length > 0
@@ -259,7 +322,7 @@ export default function BalanceSheetPage() {
         const hasBrutAmort = !isTotal && (line.brut !== undefined || line.amortissements !== undefined)
         // Groups are organizational headers: no accounts and nothing to show.
         const isGroup = isSection && accountCount === 0 && line.net === 0 && line.value === 0
-        const values: Record<string, StatementValue> = isGroup
+        const amounts: Record<string, StatementValue> = isGroup
           ? {}
           : showBrutAmort
             ? {
@@ -268,12 +331,17 @@ export default function BalanceSheetPage() {
                 net: line.net,
               }
             : { net: line.net }
+        // A line that exists now but not in N-1 shows "-"; without N-1 the cell stays empty
+        const values: Record<string, StatementValue> =
+          isAssociation && !isGroup && previousLines
+            ? { ...amounts, previous: previousLines.get(line.id)?.net ?? null }
+            : amounts
         return {
           id: line.id,
           level,
           label: line.lineLabel,
           hideLabel: line.hideLabel,
-          formCode: line.formCode,
+          formCode: isAssociation ? undefined : line.formCode,
           kind: isTotal ? 'total' : isSection ? 'section' : 'line',
           note: accountCount > 0 && !isTotal ? plural(accountCount, 'compte') : undefined,
           values,
@@ -281,10 +349,19 @@ export default function BalanceSheetPage() {
         }
       },
     })
-  const actif = balanceSheet ? flatten(balanceSheet.actif.lines, showBrutAmortActif) : null
-  const passif = balanceSheet ? flatten(balanceSheet.passif.lines, false) : null
+  const actif = balanceSheet ? flatten(balanceSheet.actif.lines, showBrutAmortActif, previousIndex('actif')) : null
+  const passif = balanceSheet ? flatten(balanceSheet.passif.lines, false, previousIndex('passif')) : null
   const hiddenCount = (actif?.hiddenCount ?? 0) + (passif?.hiddenCount ?? 0)
-  const actifColumns = showBrutAmortActif ? BRUT_AMORT_NET_COLUMNS : NET_COLUMNS
+  const actifColumns = isAssociation
+    ? showBrutAmortActif
+      ? ASSOCIATION_BRUT_AMORT_NET_COLUMNS
+      : ASSOCIATION_NET_COLUMNS
+    : showBrutAmortActif
+      ? BRUT_AMORT_NET_COLUMNS
+      : NET_COLUMNS
+  const passifColumns = isAssociation ? ASSOCIATION_NET_COLUMNS : NET_COLUMNS
+  const previousTotals = (total: number | undefined): Record<string, number> =>
+    isAssociation && previous.status === 'ready' && total !== undefined ? { previous: total } : {}
 
   if (!companyId) {
     return (
@@ -298,7 +375,11 @@ export default function BalanceSheetPage() {
     <div className="space-y-6">
       <PageHeader
         title="Bilan"
-        description="Ce que la société possède (actif) et ce qu'elle doit (passif) à la clôture de l'exercice."
+        description={
+          legalTypeSettled
+            ? `Ce que ${isAssociation ? "l'association" : 'la société'} possède (actif) et ce qu'elle doit (passif) à la clôture de l'exercice.`
+            : undefined
+        }
         docsHref={docsUrl('balanceSheet')}
         actions={
           <>
@@ -346,18 +427,21 @@ export default function BalanceSheetPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div>
-              <Label htmlFor="bs-variant" className="mb-2 block">Variante</Label>
-              <Select value={variant} onValueChange={(v) => setVariant(v as 'complete' | 'simplified')}>
-                <SelectTrigger id="bs-variant">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="complete">Complète</SelectItem>
-                  <SelectItem value="simplified">Simplifiée</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            {/* ANC 2018-06 has a single model per statement: an association has no variant to choose */}
+            {legalTypeSettled && !isAssociation && (
+              <div>
+                <Label htmlFor="bs-variant" className="mb-2 block">Variante</Label>
+                <Select value={variant} onValueChange={(v) => setVariant(v as 'complete' | 'simplified')}>
+                  <SelectTrigger id="bs-variant">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="complete">Complète</SelectItem>
+                    <SelectItem value="simplified">Simplifiée</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="flex items-end">
               <Button variant="outline" onClick={() => setReloadKey((k) => k + 1)}>
                 <RefreshCw aria-hidden />
@@ -376,9 +460,23 @@ export default function BalanceSheetPage() {
           <div className="mt-4">
             <IncludeDraftsToggle id="bs-include-drafts" checked={includeDrafts} onCheckedChange={setIncludeDrafts} />
           </div>
+          {isAssociation && selectedYearRecord && (
+            <p id="bs-periods" className="mt-4 text-xs text-muted-foreground">
+              {periodsSentence(selectedYearRecord, previousYear)}
+            </p>
+          )}
           <p className="mt-4 pt-4 border-t text-xs text-muted-foreground">
-            Le bilan est établi avant l&apos;écriture de clôture (journal CL)&nbsp;: un exercice clôturé présente son
-            résultat réel sur la ligne « Résultat de l&apos;exercice ».
+            {isAssociation ? (
+              <>
+                Le bilan est établi avant l&apos;écriture de clôture (journal CL)&nbsp;: un exercice clôturé présente son
+                excédent ou son déficit réel sur la ligne « Excédent ou déficit de l&apos;exercice ».
+              </>
+            ) : (
+              <>
+                Le bilan est établi avant l&apos;écriture de clôture (journal CL)&nbsp;: un exercice clôturé présente son
+                résultat réel sur la ligne « Résultat de l&apos;exercice ».
+              </>
+            )}
           </p>
         </CardContent>
       </Card>
@@ -493,10 +591,13 @@ export default function BalanceSheetPage() {
           </AlertDescription>
         </Alert>
       )}
+      {previous.status === 'error' && <PreviousYearAlert retrying={previous.retrying} onRetry={previous.retry} />}
 
       {/* Balance Sheet */}
-      {loading ? (
-        <Card>
+      {legalTypeFailed ? (
+        <LegalTypeAlert onRetry={retryLegalType} />
+      ) : loading ? (
+        <Card aria-busy="true" aria-label="Chargement du bilan">
           <CardContent className="pt-6">
             <Skeleton className="h-96" />
           </CardContent>
@@ -511,7 +612,9 @@ export default function BalanceSheetPage() {
               'grid max-w-5xl grid-cols-1 gap-6',
               showBrutAmortActif
                 ? '@min-[88rem]/statements:max-w-none @min-[88rem]/statements:grid-cols-2'
-                : '@min-[68rem]/statements:max-w-none @min-[68rem]/statements:grid-cols-2',
+                : isAssociation
+                  ? '@min-[76rem]/statements:max-w-none @min-[76rem]/statements:grid-cols-2'
+                  : '@min-[68rem]/statements:max-w-none @min-[68rem]/statements:grid-cols-2',
             )}
           >
             <Card className="min-w-0">
@@ -524,17 +627,26 @@ export default function BalanceSheetPage() {
                   columns={actifColumns}
                   rows={actif.rows}
                   emptyMessage={EMPTY_MESSAGE}
+                  describedBy={isAssociation ? 'bs-periods' : undefined}
                   footer={{
                     label: 'TOTAL ACTIF (net)',
-                    values: showBrutAmortActif
-                      ? {
-                          brut: balanceSheet.actif.brutTotal ?? null,
-                          amortissements: balanceSheet.actif.amortissementsTotal ?? null,
-                          net: balanceSheet.actifTotal,
-                        }
-                      : { net: balanceSheet.actifTotal },
+                    values: {
+                      ...(showBrutAmortActif
+                        ? {
+                            brut: balanceSheet.actif.brutTotal ?? null,
+                            amortissements: balanceSheet.actif.amortissementsTotal ?? null,
+                            net: balanceSheet.actifTotal,
+                          }
+                        : { net: balanceSheet.actifTotal }),
+                      ...previousTotals(previous.status === 'ready' ? previous.data.actifTotal : undefined),
+                    },
                   }}
                 />
+                {isAssociation && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Exercice N-1&nbsp;: montants nets d&apos;amortissements (règlement ANC 2018-06, art. 421-1).
+                  </p>
+                )}
               </CardContent>
             </Card>
             <Card className="min-w-0">
@@ -544,12 +656,20 @@ export default function BalanceSheetPage() {
               <CardContent>
                 <StatementTable
                   label="Passif"
-                  columns={NET_COLUMNS}
+                  columns={passifColumns}
                   rows={passif.rows}
                   emptyMessage={EMPTY_MESSAGE}
-                  footer={{ label: 'TOTAL PASSIF', values: { net: balanceSheet.passifTotal } }}
+                  describedBy={isAssociation ? 'bs-periods' : undefined}
+                  footer={{
+                    label: 'TOTAL PASSIF',
+                    values: {
+                      net: balanceSheet.passifTotal,
+                      ...previousTotals(previous.status === 'ready' ? previous.data.passifTotal : undefined),
+                    },
+                  }}
                 />
-                {pendingAllocation !== 0 && balanceSheet.netResult !== undefined && (
+                {associationNotice && <p className="mt-2 text-xs text-muted-foreground">{associationNotice}</p>}
+                {!isAssociation && pendingAllocation !== 0 && balanceSheet.netResult !== undefined && (
                   <p className="mt-2 text-xs text-muted-foreground">
                     Résultat de l&apos;exercice&nbsp;: {formatStatementAmount(balanceSheet.netResult)} pour l&apos;exercice, et{' '}
                     {formatStatementAmount(pendingAllocation)} de résultat antérieur en instance d&apos;affectation (compte 12)

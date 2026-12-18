@@ -300,7 +300,11 @@ the update steps and the migration list, which read better on longer lines.
   each table) and an empty N-1 column, on a first fiscal year, says why. An
   N-1 that cannot be loaded leaves N displayed, with an alert and a
   "Réessayer" that replays only the N-1 request. They have no variant
-  selector and print no form code.
+  selector and print no form code. An association's income statement also
+  carries the "Contributions volontaires en nature" block under the result,
+  outside the editable layout: shown only when it has an amount in N or N-1,
+  with the N-1 rules of the other tables and "Masquer les lignes à zéro"
+  applied to its rows.
 
 ## Amounts and dates
 

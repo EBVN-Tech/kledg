@@ -3,6 +3,7 @@
  */
 
 import type { AccountBalance } from '../types'
+import type { VolunteerContributionsBlock } from '../statements/volunteer-contributions'
 
 /**
  * Income statement line configuration
@@ -100,6 +101,11 @@ export interface IncomeStatementData {
   layoutStatus?: 'default' | 'upgraded' | 'customized'
   /** Class 6 and 7 accounts with a balance that no line takes */
   unmappedAccounts?: AccountBalance[]
+  /**
+   * Contributions volontaires en nature (ANC 2018-06, art. 422-1), outside the
+   * editable layout: an association only, null when 86 and 87 are all zero.
+   */
+  volunteerContributions?: VolunteerContributionsBlock | null
   generatedAt: Date
 }
 

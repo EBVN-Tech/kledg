@@ -42,7 +42,7 @@ describe.skipIf(!available)('dedicated funds balances (PostgreSQL)', () => {
   let previousFy: string
   let currentFy: string
   let accounts: Record<string, Record<string, string>>
-  let tags: Record<'camp' | 'dons' | 'mixte' | 'vide' | 'ancien' | 'archiveVide', string>
+  let tags: Record<'camp' | 'dons' | 'mixte' | 'vide' | 'archiveVide', string>
   let axisId: string
 
   beforeAll(async () => {
@@ -123,7 +123,6 @@ describe.skipIf(!available)('dedicated funds balances (PostgreSQL)', () => {
       dons: await tag('Dons affectés'),
       mixte: await tag('Mixte'),
       vide: await tag('Sans écriture'),
-      ancien: await tag('Ancien projet'),
       archiveVide: await tag('Archivé vide'),
     }
   })

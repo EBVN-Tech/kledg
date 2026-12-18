@@ -61,16 +61,26 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
   const [optionsVersion, setOptionsVersion] = React.useState(0)
   const reload = () => setVersion((v) => v + 1)
   const retryOptions = () => {
+    focusFormAfterRetry.current = true
     setOptionsState({ status: 'loading' })
     setOptionsVersion((v) => v + 1)
   }
   // null: the default kind of the legal type, the first the server offers
   const [claimant, setClaimant] = React.useState({ kind: null as Kind | null, name: '', link: 'none', accountCode: '' })
   const loadedOptions = optionsState.status === 'ready' ? optionsState.options : null
-  const fallbackLegalType = useCompanyLegalType(companyId).legalType
-  const legalType = loadedOptions ? loadedOptions.legalType : fallbackLegalType
+  const company = useCompanyLegalType(companyId)
+  // The legal type comes from the options (managers) or from the company request; until one answers, and when the latter fails, the texts that depend on it stay neutral (never the company wording)
+  const legalTypeKnown = loadedOptions !== null || company.settled
+  const legalType = loadedOptions ? loadedOptions.legalType : company.legalType
   const terms = termsOf(legalType)
   const withVolunteers = allowedClaimantKinds(legalType).includes('VOLUNTEER')
+  const nameRef = React.useRef<HTMLInputElement>(null)
+  const focusFormAfterRetry = React.useRef(false)
+  React.useEffect(() => {
+    if (optionsState.status !== 'ready' || !focusFormAfterRetry.current) return
+    focusFormAfterRetry.current = false
+    nameRef.current?.focus()
+  }, [optionsState.status])
   const [rule, setRule] = React.useState({ keyword: '', category: 'TRANSPORT' as ExpenseCategory, accountCode: '' })
   const [busy, setBusy] = React.useState(false)
 
@@ -156,7 +166,7 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
       {dialog}
       <PageHeader
         title="Bénéficiaires et catégories"
-        description={`Qui ${terms.entity === 'association' ? 'l’association' : 'la société'} rembourse, sur quel compte, et les mots-clés qui proposent la catégorie d’une dépense.`}
+        description={`Qui ${legalTypeKnown ? (terms.entity === 'association' ? 'l’association rembourse' : 'la société rembourse') : 'est remboursé'}, sur quel compte, et les mots-clés qui proposent la catégorie d’une dépense.`}
       />
       {!mayManage ? <AccessNotice>{denied('gérer les bénéficiaires des notes de frais')}</AccessNotice> : null}
 
@@ -164,7 +174,9 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
         <CardHeader>
           <CardTitle>Bénéficiaires</CardTitle>
           <CardDescription>
-            {withVolunteers
+            {!legalTypeKnown
+              ? 'Chaque bénéficiaire a son propre compte auxiliaire. Un membre qui dépose sa première note devient salarié par défaut.'
+              : withVolunteers
               ? 'Un bénévole qui avance des frais est crédité au compte 4681, un salarié au compte 421. Chaque bénéficiaire a son propre compte auxiliaire (B00001 pour un bénévole, S00001 pour un salarié). Un membre qui dépose sa première note devient salarié par défaut.'
               : 'Un salarié est crédité au compte 421, un associé à son compte courant 455, un dirigeant ni salarié ni associé au compte 467. Un dirigeant assimilé salarié se règle sur 421, un dirigeant associé sur 455. Un membre qui dépose sa première note devient salarié par défaut.'}
           </CardDescription>
@@ -202,8 +214,8 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
                 <Skeleton className="h-40 w-full" />
               </div>
             ) : optionsState.status === 'failed' ? (
-              <div role="alert" className="text-destructive flex flex-wrap items-center gap-3 text-sm">
-                <p>Les qualités proposées n’ont pas pu être chargées. Réessayez.</p>
+              <div className="text-destructive flex flex-wrap items-center gap-3 text-sm">
+                <p role="alert">Les qualités proposées n’ont pas pu être chargées. Réessayez.</p>
                 <Button type="button" size="sm" variant="outline" onClick={retryOptions}>
                   Réessayer
                 </Button>
@@ -211,7 +223,7 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
             ) : (
               <form onSubmit={addClaimant} className="grid gap-3 sm:grid-cols-2">
                 <Field label="Nom" htmlFor="claimant-name" required>
-                  <Input id="claimant-name" value={claimant.name} onChange={(e) => setClaimant({ ...claimant, name: e.target.value })} placeholder="ex. Camille Martin" />
+                  <Input id="claimant-name" ref={nameRef} value={claimant.name} onChange={(e) => setClaimant({ ...claimant, name: e.target.value })} placeholder="ex. Camille Martin" />
                 </Field>
                 <Field
                   label="Qualité"

@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { AccountTotals } from '../allocation'
-import { buildVolunteerContributions } from '../volunteer-contributions'
+import { buildVolunteerContributions, compareVolunteerContributions, emptyVolunteerContributions } from '../volunteer-contributions'
 
 const credit = (code: string, cents: number): AccountTotals => ({ code, debitCents: 0, creditCents: cents })
 const debit = (code: string, cents: number): AccountTotals => ({ code, debitCents: cents, creditCents: 0 })
@@ -91,5 +91,61 @@ describe('buildVolunteerContributions', () => {
 
   it('ignores class 8 accounts outside 86 and 87', () => {
     expect(buildVolunteerContributions([debit('801', 100), credit('88', 100)])).toBeNull()
+  })
+
+  it('gives the same rows at zero for a column without block', () => {
+    const empty = emptyVolunteerContributions()
+    const full = buildVolunteerContributions([credit('875', 100), debit('864', 100)])
+
+    expect(empty.byCategory.rows.map((r) => r.label)).toEqual(full?.byCategory.rows.map((r) => r.label))
+    expect(empty.byDestination.rows.map((r) => r.label)).toEqual(full?.byDestination.rows.map((r) => r.label))
+    expect(empty.byCategory.totalCents).toBe(0)
+    expect(empty.byDestination.totalCents).toBe(0)
+    expect(empty.warnings).toEqual([])
+  })
+})
+
+describe('compareVolunteerContributions', () => {
+  const current = buildVolunteerContributions([credit('875', 1_500), debit('864', 1_500)])
+  const previous = buildVolunteerContributions([credit('870', 200), debit('860', 200)])
+
+  it('pairs the rows of N and N-1 by side and label, totals last', () => {
+    const comparison = compareVolunteerContributions(current, previous)
+
+    expect(comparison?.byCategory).toEqual([
+      { label: 'Dons en nature', currentCents: 0, previousCents: 200, isTotal: false },
+      { label: 'Prestations en nature', currentCents: 0, previousCents: 0, isTotal: false },
+      { label: 'Bénévolat', currentCents: 1_500, previousCents: 0, isTotal: false },
+      { label: 'Total', currentCents: 1_500, previousCents: 200, isTotal: true },
+    ])
+    expect(comparison?.byDestination.at(-1)).toEqual({ label: 'Total', currentCents: 1_500, previousCents: 200, isTotal: true })
+    expect(comparison?.byDestination[0]).toEqual({ label: 'Secours en nature', currentCents: 0, previousCents: 200, isTotal: false })
+  })
+
+  it('shows N at zero when only N-1 has a block', () => {
+    const comparison = compareVolunteerContributions(null, previous)
+
+    expect(comparison?.byCategory.map((r) => r.currentCents)).toEqual([0, 0, 0, 0])
+    expect(comparison?.byCategory[0].previousCents).toBe(200)
+  })
+
+  it('is null when neither year has a block', () => {
+    expect(compareVolunteerContributions(null, null)).toBeNull()
+    expect(compareVolunteerContributions(null, undefined)).toBeNull()
+  })
+
+  it('reads N-1 as zero when it is loaded without a block, and as empty when it is not available', () => {
+    expect(compareVolunteerContributions(current, null)?.byCategory[2].previousCents).toBe(0)
+    expect(compareVolunteerContributions(current, undefined)?.byCategory[2].previousCents).toBeNull()
+  })
+
+  it('names the year of each warning', () => {
+    const withWarning = buildVolunteerContributions([credit('8721', 100)])
+    const comparison = compareVolunteerContributions(withWarning, withWarning)
+
+    expect(comparison?.warnings).toEqual([
+      { year: 'N', message: 'Compte 8721 sans ligne dans ce bloc, son solde est compté dans le total.' },
+      { year: 'N-1', message: 'Compte 8721 sans ligne dans ce bloc, son solde est compté dans le total.' },
+    ])
   })
 })

@@ -101,19 +101,83 @@ function buildSide(side: Side, accounts: AccountTotals[], warnings: string[]): V
   }
 }
 
+function buildBlock(accounts: AccountTotals[]): VolunteerContributionsBlock {
+  const warnings: string[] = []
+  const byCategory = buildSide(CATEGORY_SIDE, accounts, warnings)
+  const byDestination = buildSide(DESTINATION_SIDE, accounts, warnings)
+  return { byCategory, byDestination, warnings }
+}
+
 /**
  * The block of the year, or null when every 86 and 87 balance is zero
  * (art. 410-2: a block without amount is omitted).
  */
 export function buildVolunteerContributions(accounts: AccountTotals[]): VolunteerContributionsBlock | null {
-  const warnings: string[] = []
-  const byCategory = buildSide(CATEGORY_SIDE, accounts, warnings)
-  const byDestination = buildSide(DESTINATION_SIDE, accounts, warnings)
-
   const hasAmount = [CATEGORY_SIDE, DESTINATION_SIDE].some((side) =>
     accounts.some((a) => a.code.startsWith(side.classPrefix) && side.balanceOf(a) !== 0)
   )
-  if (!hasAmount) return null
+  return hasAmount ? buildBlock(accounts) : null
+}
 
-  return { byCategory, byDestination, warnings }
+/**
+ * The block with every amount at zero: what a statement shows in a column
+ * when the other column has a block and its own year has none.
+ */
+export function emptyVolunteerContributions(): VolunteerContributionsBlock {
+  return buildBlock([])
+}
+
+export interface VolunteerContributionComparisonRow {
+  label: string
+  currentCents: number
+  /** Null when the previous year is not available: the cell stays empty. */
+  previousCents: number | null
+  isTotal: boolean
+}
+
+export interface VolunteerContributionComparison {
+  byCategory: VolunteerContributionComparisonRow[]
+  byDestination: VolunteerContributionComparisonRow[]
+  warnings: Array<{ year: 'N' | 'N-1'; message: string }>
+}
+
+function compareSide(
+  current: VolunteerContributionSide,
+  previous: VolunteerContributionSide | null | undefined
+): VolunteerContributionComparisonRow[] {
+  const previousOf = (label: string): number | null => {
+    if (previous === undefined) return null
+    return previous?.rows.find((r) => r.label === label)?.amountCents ?? 0
+  }
+  const rows = current.rows.map((r) => ({
+    label: r.label,
+    currentCents: r.amountCents,
+    previousCents: previousOf(r.label),
+    isTotal: false,
+  }))
+  const previousTotal = previous === undefined ? null : (previous?.totalCents ?? 0)
+  return [...rows, { label: 'Total', currentCents: current.totalCents, previousCents: previousTotal, isTotal: true }]
+}
+
+/**
+ * N and N-1 side by side, rows paired by side and label. `previous`: the block
+ * of N-1, null when N-1 is loaded without a block (amounts at zero),
+ * undefined when N-1 is not available (cells left empty). Null when there is
+ * nothing to show: the block of N is null and N-1 has none (art. 410-2); an
+ * unavailable N-1 does not count.
+ */
+export function compareVolunteerContributions(
+  current: VolunteerContributionsBlock | null,
+  previous: VolunteerContributionsBlock | null | undefined
+): VolunteerContributionComparison | null {
+  if (!current && !previous) return null
+  const shownCurrent = current ?? emptyVolunteerContributions()
+  return {
+    byCategory: compareSide(shownCurrent.byCategory, previous && previous.byCategory),
+    byDestination: compareSide(shownCurrent.byDestination, previous && previous.byDestination),
+    warnings: [
+      ...shownCurrent.warnings.map((message) => ({ year: 'N' as const, message })),
+      ...(previous?.warnings ?? []).map((message) => ({ year: 'N-1' as const, message })),
+    ],
+  }
 }

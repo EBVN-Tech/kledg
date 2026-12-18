@@ -3408,11 +3408,19 @@ model KledgPurgeMark {
 // their tags, and the share of each income or expense line given to a tag.
 // Kept outside the ledger: a tag never changes an entry, its hash or the FEC.
 
+/// What an analytic axis is reserved for. Null: a free axis (projects, activities, sites...).
+enum AnalyticAxisPurpose {
+  /// The tags are the projects whose dedicated funds are followed (ANC 2018-06 art. 132-1): at most one axis per company.
+  DEDICATED_FUNDS
+}
+
 /// An analytic axis of a company: a way to split the result (projects, activities, sites...).
 model AnalyticAxis {
   id         String    @id @default(cuid())
   companyId  String
   name       String
+  /// Set on the "Fonds dédiés" axis of an association (a partial unique index allows one per company).
+  purpose    AnalyticAxisPurpose?
   /// Archived axes keep their tags and allocations but take no new ones.
   archivedAt DateTime?
   createdAt  DateTime  @default(now())

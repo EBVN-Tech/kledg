@@ -13,6 +13,7 @@ import { optionalCalendarDay } from '@/lib/api/zod-fields'
 import { loadProfitTaxation } from '@/lib/companies/profit-taxation.service'
 import { todayUtc, toIsoDateUtc } from '@/lib/utils/date'
 import type { ExpenseActor } from './actor'
+import type { ClaimantKind } from './status'
 import { claimantRoleOf, mealRuleOfTaxation, NON_DEDUCTIBLE_MEALS_ACCOUNT, type ClaimantRole, type MealRuleCompany } from './exploitant-meals'
 import { loadRootAccount } from '@/lib/accounting/root-account'
 
@@ -27,7 +28,7 @@ export async function mealRulesOn(companyId: string, days: readonly string[], db
 /** Role of a claimant of the company under the rule. */
 export async function claimantMealRole(
   companyId: string,
-  claimant: { kind: 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'; personId: string | null },
+  claimant: { kind: ClaimantKind; personId: string | null },
   db: Db = prisma,
 ): Promise<ClaimantRole> {
   const [company, associe] = await Promise.all([

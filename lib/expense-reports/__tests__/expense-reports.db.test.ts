@@ -37,6 +37,7 @@ const EXTRA_ACCOUNTS: Array<[string, string]> = [
   ['455000', 'Associés, comptes courants'],
   ['4551', 'Associés, comptes courants, principal'],
   ['467000', 'Autres comptes débiteurs ou créditeurs'],
+  ['4681', 'Frais des bénévoles'],
   ['6061', 'Fournitures non stockables'],
   ['6251', 'Voyages et déplacements'],
   ['6256', 'Missions'],
@@ -419,6 +420,85 @@ describe.skipIf(!available)('expense reports (PostgreSQL)', () => {
       const again = await posting.postExpenseReport(books.companyId, report.id)
       await svc.validateEntries(books.companyId, [again.entryId])
       await expect(posting.unpostExpenseReport(books.companyId, report.id)).rejects.toThrow(/contre-passez-la/)
+    })
+  })
+
+  describe('volunteer claimants (association)', () => {
+    beforeEach(async () => {
+      await prisma.company.update({ where: { id: books.companyId }, data: { legalType: 'ASSOCIATION' } })
+    })
+
+    it('creates volunteers on 4681 with the auxiliary numbers B00001 then B00002', async () => {
+      const first = await claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Camille Martin' })
+      const second = await claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Alex Durand' })
+      expect([first, second]).toMatchObject([
+        { kind: 'VOLUNTEER', accountCode: null, auxiliaryAccountNumber: 'B00001' },
+        { kind: 'VOLUNTEER', accountCode: null, auxiliaryAccountNumber: 'B00002' },
+      ])
+      const employee = await claimants.createClaimant(books.companyId, { kind: 'EMPLOYEE', name: 'Dominique Petit' })
+      expect(employee.auxiliaryAccountNumber).toBe('S00001')
+    })
+
+    it('refuses an associé and a dirigeant, on creation and on update, with the French message', async () => {
+      const message = 'Cette qualité n’existe pas pour une association. Choisissez Bénévole ou Salarié.'
+      await expect(claimants.createClaimant(books.companyId, { kind: 'ASSOCIE', name: 'Alex Durand' })).rejects.toMatchObject({ statusCode: 400, message })
+      await expect(claimants.createClaimant(books.companyId, { kind: 'DIRIGEANT', name: 'Alex Durand' })).rejects.toMatchObject({ statusCode: 400, message })
+      const volunteer = await claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Camille Martin' })
+      await expect(claimants.updateClaimant(books.companyId, volunteer.id, { kind: 'ASSOCIE' })).rejects.toMatchObject({ statusCode: 400, message })
+      await expect(claimants.updateClaimant(books.companyId, volunteer.id, { kind: 'DIRIGEANT' })).rejects.toMatchObject({ statusCode: 400, message })
+      expect((await prisma.expenseClaimant.findUniqueOrThrow({ where: { id: volunteer.id } })).kind).toBe('VOLUNTEER')
+      expect(await prisma.expenseClaimant.count({ where: { companyId: books.companyId } })).toBe(1)
+    })
+
+    it('reimburses a posted, validated report of a volunteer and lettering makes it remboursée', async () => {
+      const volunteer = await claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Camille Martin' })
+      const report = await validatedReport(books, BOSS, [meal()], { claimantId: volunteer.id })
+      const posted = await posting.postExpenseReport(books.companyId, report.id)
+      expect(await entryLines(posted.entryId)).toContainEqual({ code: '4681', debit: '0', credit: '110', aux: 'B00001' })
+      await svc.validateEntries(books.companyId, [posted.entryId])
+      const payment = await bankReimbursement(books, '4681', '2026-04-05', '110', 'B00001')
+
+      const group = await reimbursement.reimburseExpenseReport(books.companyId, report.id, [payment], { now: new Date('2026-04-07T09:00:00Z') })
+      expect(group).toMatchObject({ code: 'AA', amountCents: 11_000 })
+      expect(await reports.getExpenseReport(books.companyId, report.id, BOSS)).toMatchObject({ status: 'reimbursed', letteringCode: 'AA' })
+    })
+  })
+
+  describe('volunteer claimants (company)', () => {
+    it('refuses Bénévole in a company that is not an association, and keeps the other kinds', async () => {
+      await expect(claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Camille Martin' })).rejects.toMatchObject({
+        statusCode: 400,
+        message: 'La qualité Bénévole est réservée aux associations. Choisissez Salarié, Dirigeant ou Associé.',
+      })
+      await prisma.company.update({ where: { id: books.companyId }, data: { legalType: 'SAS' } })
+      const created = await Promise.all(
+        (['EMPLOYEE', 'DIRIGEANT', 'ASSOCIE'] as const).map((kind, i) => claimants.createClaimant(books.companyId, { kind, name: `Bénéficiaire ${i}` })),
+      )
+      expect(created.map((c) => c.auxiliaryAccountNumber).sort()).toEqual(['A00001', 'D00001', 'S00001'])
+      const employee = await claimants.createClaimant(books.companyId, { kind: 'EMPLOYEE', name: 'Dominique Petit' })
+      expect(employee.kind).toBe('EMPLOYEE')
+      const volunteer = created[0]
+      await expect(claimants.updateClaimant(books.companyId, volunteer.id, { kind: 'VOLUNTEER' })).rejects.toMatchObject({ statusCode: 400 })
+    })
+  })
+
+  describe('claimant account constraint', () => {
+    it.each(['4681', '4681B', '421', '425', '455', '467'])('accepts accountCode %s', async (accountCode) => {
+      const created = await prisma.expenseClaimant.create({
+        data: { companyId: books.companyId, kind: 'EMPLOYEE', name: `Compte ${accountCode}`, accountCode, auxiliaryAccountNumber: `X${accountCode}` },
+      })
+      expect(created.accountCode).toBe(accountCode)
+    })
+
+    it.each(['468', '5121', '4686'])('refuses accountCode %s', async (accountCode) => {
+      await expect(
+        prisma.expenseClaimant.create({ data: { companyId: books.companyId, kind: 'EMPLOYEE', name: 'X', accountCode, auxiliaryAccountNumber: 'X00001' } }),
+      ).rejects.toThrow(/expense_claimants_account_check/)
+    })
+
+    it('stores the VOLUNTEER kind', async () => {
+      const created = await prisma.expenseClaimant.create({ data: { companyId: books.companyId, kind: 'VOLUNTEER', name: 'Camille Martin', auxiliaryAccountNumber: 'B00001' } })
+      expect(created.kind).toBe('VOLUNTEER')
     })
   })
 

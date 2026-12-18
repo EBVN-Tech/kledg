@@ -2203,6 +2203,7 @@ enum ExpenseClaimantKind {
   EMPLOYEE // Salarié : compte 421 par défaut
   DIRIGEANT // Dirigeant non associé : compte 467 par défaut
   ASSOCIE // Associé (dirigeant ou non) : compte courant 455 par défaut
+  VOLUNTEER // Bénévole d'une association : compte 4681 « Frais des bénévoles » par défaut
 }
 
 enum ExpenseReportStatus {
@@ -2235,7 +2236,7 @@ model ExpenseClaimant {
   name                   String
   personId               String?
   userId                 String?
-  /// Account credited by the reports (421..., 455..., 467...); null: the default of the kind.
+  /// Account credited by the reports (421..., 455..., 467..., 4681...); null: the default of the kind.
   accountCode            String?
   /// Auxiliary account number (FEC CompAuxNum) on the credited line, unique in the company.
   auxiliaryAccountNumber String

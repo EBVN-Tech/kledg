@@ -19,6 +19,7 @@ import type { AccountTotals } from '@/lib/reports/statements/allocation'
 import { buildBalanceSheet } from '@/lib/reports/statements/balance-sheet'
 import { defaultBalanceSheetRules, defaultIncomeStatementRules } from '@/lib/reports/statements/default-rules'
 import { buildIncomeStatement } from '@/lib/reports/statements/income-statement'
+import { buildVolunteerContributions } from '@/lib/reports/statements/volunteer-contributions'
 import type { StatementModel } from '@/lib/reports/statements/statement-model'
 import type { BalanceSheetPDFData } from '../generate-balance-sheet-pdf-data.service'
 import type { IncomeStatementPDFData } from '../generate-income-statement-pdf-data.service'
@@ -146,5 +147,74 @@ describe('PDFs of a company', () => {
     expect(lines.join('\n')).toMatch(/\[[A-Z]{2}\]/)
     expect(lines).toContain('COMPTE DE RÉSULTAT')
     expect(lines.some((line) => line.includes('RÉSULTAT NET'))).toBe(true)
+  })
+})
+
+// Contributions volontaires en nature (ANC 2018-06, art. 211-3 and 422-1): 1 500,00 of bénévolat used as personnel bénévole in N,
+// 200,00 of dons en nature used as secours en nature in N-1.
+const VOLUNTEER_N = [account('875', 0, 1_500_00), account('864', 1_500_00)]
+const VOLUNTEER_N_MINUS_1 = [account('870', 0, 200_00), account('860', 200_00)]
+
+async function volunteerText(
+  model: StatementModel,
+  current: AccountTotals[],
+  previous: AccountTotals[] | null,
+): Promise<string[]> {
+  const withBlock = (accounts: AccountTotals[]) => ({
+    ...incomeStatement(model, 'complete', [...YEAR_N, ...accounts]),
+    volunteerContributions: buildVolunteerContributions(accounts),
+  })
+  const data: IncomeStatementPDFData = {
+    ...header,
+    statementModel: model,
+    incomeStatement: withBlock(current),
+    previousIncomeStatement: previous ? withBlock(previous) : null,
+  }
+  return textOf(<IncomeStatementPDF {...data} />)
+}
+
+describe('income statement PDF of an association: contributions volontaires en nature', () => {
+  it('prints the block after the result with the two tables, N and N-1', async () => {
+    const lines = await volunteerText('anc-2018-06', VOLUNTEER_N, VOLUNTEER_N_MINUS_1)
+    const text = lines.join('\n')
+
+    expect(text.indexOf('EXCEDENT OU DEFICIT')).toBeLessThan(text.indexOf('Contributions volontaires en nature'))
+    expect(lines).toContain('Par catégorie')
+    expect(lines).toContain('Par destination')
+    expect(lines.find((line) => line.includes('Bénévolat'))).toMatch(/1 500,00.*0,00/)
+    expect(lines.find((line) => line.includes('Dons en nature'))).toMatch(/0,00.*200,00/)
+    expect(lines.find((line) => line.includes('Personnel bénévole'))).toMatch(/1 500,00.*0,00/)
+    expect(lines.find((line) => line.includes('Secours en nature'))).toMatch(/0,00.*200,00/)
+    expect(lines.filter((line) => line.startsWith('Total') && /1 500,00/.test(line))).toHaveLength(2)
+  })
+
+  it('shows the block with N at zero when only N-1 has amounts', async () => {
+    const lines = await volunteerText('anc-2018-06', [], VOLUNTEER_N_MINUS_1)
+
+    expect(lines.find((line) => line.includes('Dons en nature'))).toMatch(/0,00.*200,00/)
+  })
+
+  it('leaves the N-1 cells empty without a previous fiscal year', async () => {
+    const lines = await volunteerText('anc-2018-06', VOLUNTEER_N, null)
+
+    expect(lines.find((line) => line.includes('Bénévolat'))).toMatch(/1 500,00\s*$/)
+  })
+
+  it('prints nothing when the block is empty in N and N-1', async () => {
+    const lines = await volunteerText('anc-2018-06', [], [])
+
+    expect(lines.join('\n')).not.toContain('Contributions volontaires en nature')
+  })
+
+  it('notes the account that has no row of its own', async () => {
+    const lines = await volunteerText('anc-2018-06', [account('8651', 300_00)], null)
+
+    expect(lines.join('\n')).toContain('Compte 8651 sans ligne dans ce bloc, son solde est compté dans le total.')
+  })
+
+  it('prints no block on the income statement of a company', async () => {
+    const lines = await volunteerText('pcg', VOLUNTEER_N, VOLUNTEER_N_MINUS_1)
+
+    expect(lines.join('\n')).not.toContain('Contributions volontaires en nature')
   })
 })

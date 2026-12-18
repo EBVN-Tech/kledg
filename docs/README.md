@@ -54,6 +54,7 @@ Chaque page renvoie à son guide sur le site.
 - [Rémunération et dividendes](remuneration-dividendes.md) : simulation indicative rémunération, dividendes ou mixte, scénarios enregistrés
 - [Paie (brouillon)](paie.md) : salariés, bulletins d'un mois complet calculés avec `@kledg/law`, écriture de paie en brouillon
 - [Associations (loi 1901)](associations.md) : forme juridique, RNA, TVA par défaut, menu masqué, IS non soumise, refus, vocabulaire, limites
+- [Contributions volontaires en nature](contributions-volontaires.md) : bloc au pied du compte de résultat d'une association, comptes 86 et 87, limites
 - [Organisme de formation](organisme-de-formation.md) : exonération de TVA, coefficient de déduction, bilan pédagogique et financier, taxe sur les salaires
 - [Déclarations de TVA](declarations-tva.md) : CA3 et CA12, lignes et cases, liquidation
 - [Impôt sur les sociétés](impot-societes.md) : résultat fiscal, taux, acomptes, écritures

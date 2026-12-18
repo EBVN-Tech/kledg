@@ -7,8 +7,12 @@ import { getIncomeStatementConfig } from './config/get-income-statement-config.s
 import { buildIncomeStatement, type IncomeStatementRule } from '../statements/income-statement'
 import { draftAccountIdsOf, loadFiscalYearOf, loadStatementAccounts } from '../statements/load'
 import { markDraftLines, type DraftPreviewOption } from '../draft-preview'
+import type { AccountTotals } from '../statements/allocation'
 import type { IncomeStatementData } from './types'
 import { upgradeLayoutIfUntouched } from '../statements/layout-upgrade'
+import { prisma } from '@/lib/prisma'
+import { statementModelOf } from '../statements/statement-model'
+import { buildVolunteerContributions } from '../statements/volunteer-contributions'
 import { parseStatementRules } from '../config/shared/config-schema'
 import { toIsoDateUtc } from '@/lib/utils/date'
 
@@ -39,9 +43,22 @@ export async function generateIncomeStatement(
     accounts,
     closingDate: toIsoDateUtc(fiscalYear.endDate),
   })
-  if (!options.includeDrafts) return { ...statement, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus }
+  const volunteerContributions = await volunteerContributionsOf(companyId, accounts)
+  const result = { ...statement, volunteerContributions, layoutStatus: layoutStatus === 'empty' ? ('default' as const) : layoutStatus }
+  if (!options.includeDrafts) return result
   const draftAccountIds = draftAccountIdsOf(accounts)
   markDraftLines(statement.produits.lines, draftAccountIds)
   markDraftLines(statement.charges.lines, draftAccountIds)
-  return { ...statement, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus, provisional: true }
+  return { ...result, provisional: true }
+}
+
+/**
+ * The "Contributions volontaires en nature" block, for an association only
+ * (the company is read only when a 86 or 87 account has a balance).
+ */
+async function volunteerContributionsOf(companyId: string, accounts: AccountTotals[]) {
+  const block = buildVolunteerContributions(accounts)
+  if (!block) return null
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+  return statementModelOf(company?.legalType) === 'anc-2018-06' ? block : null
 }

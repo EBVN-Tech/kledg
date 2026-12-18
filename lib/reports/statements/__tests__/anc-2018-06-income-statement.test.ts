@@ -8,7 +8,7 @@
  * "Autres ventes de biens" and "Autres prestations de service" are finer
  * subdivisions that carry what the two "dont" rows leave out (art. 410-2
  * allows a more detailed subdivision). The block "Contributions volontaires
- * en nature" is not built here (it comes with lot 6).
+ * en nature" is not part of this layout: see volunteer-contributions.test.ts.
  */
 
 import { describe, expect, it } from 'vitest'

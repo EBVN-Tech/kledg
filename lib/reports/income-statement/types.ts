@@ -3,6 +3,7 @@
  */
 
 import type { AccountBalance } from '../types'
+import type { VolunteerContributionsBlock } from '../statements/volunteer-contributions'
 
 /**
  * Income statement line configuration
@@ -104,6 +105,11 @@ export interface IncomeStatementData {
   unmappedAccounts?: AccountBalance[]
   /** Only when the drafts are included (lib/reports/draft-preview.ts): « État provisoire ». */
   provisional?: true
+  /**
+   * Contributions volontaires en nature (ANC 2018-06, art. 422-1), outside the
+   * editable layout: an association only, null when 86 and 87 are all zero.
+   */
+  volunteerContributions?: VolunteerContributionsBlock | null
   generatedAt: Date
 }
 

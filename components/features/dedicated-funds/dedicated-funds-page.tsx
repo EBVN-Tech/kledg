@@ -103,7 +103,7 @@ export function DedicatedFundsPage({ companyId }: { companyId: string }) {
             bordered
             icon={HandHeart}
             title="Aucun axe Fonds dédiés"
-            description="Une subvention ou un don affecté à un projet se suit avec l'axe Fonds dédiés : chaque projet ou financement y a une étiquette, et son solde se lit ici à tout moment."
+            description={"Une subvention ou un don affecté à un projet se suit avec l'axe Fonds dédiés\u00a0: chaque projet ou financement y a une étiquette, et son solde se lit ici à tout moment."}
             action={
               <Button size="sm" onClick={() => void createAxis()} disabled={!canManage} loading={creating}>
                 Créer l&apos;axe Fonds dédiés
@@ -136,7 +136,7 @@ export function DedicatedFundsPage({ companyId }: { companyId: string }) {
           <Alert>
             <Info aria-hidden />
             <AlertDescription>
-              L&apos;axe Fonds dédiés est archivé : il ne reçoit plus de nouvelle ligne. Rétablissez-le dans Axes analytiques pour étiqueter de nouvelles écritures.
+              L&apos;axe Fonds dédiés est archivé&nbsp;: il ne reçoit plus de nouvelle ligne. Rétablissez-le dans Axes analytiques pour étiqueter de nouvelles écritures.
             </AlertDescription>
           </Alert>
         ) : null}

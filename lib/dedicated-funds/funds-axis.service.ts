@@ -52,7 +52,7 @@ async function ensureInTransaction(tx: Prisma.TransactionClient, companyId: stri
     return { axisId: sameNamed.id, created: false }
   }
 
-  if (axes.length >= MAX_ANALYTIC_AXES) throw new ConflictError(`${MAX_ANALYTIC_AXES} axes analytiques au maximum : archivez ou supprimez un axe inutilisé.`)
+  if (axes.length >= MAX_ANALYTIC_AXES) throw new ConflictError(`${MAX_ANALYTIC_AXES} axes analytiques au maximum\u00a0: archivez ou supprimez un axe inutilisé.`)
   const created = await tx.analyticAxis.create({ data: { companyId, name: FUNDS_AXIS_NAME, purpose: 'DEDICATED_FUNDS' }, select: { id: true } })
   await writeAuditLogInTx(tx, 'info', `Analytic axis created: ${FUNDS_AXIS_NAME}`, {
     action: 'ANALYTIC_AXIS_CREATE',

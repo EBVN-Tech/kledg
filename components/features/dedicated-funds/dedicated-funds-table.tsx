@@ -114,7 +114,7 @@ function UntaggedRow({ row, companyId }: { row: NatureAmounts; companyId: string
         <span className="inline-flex flex-wrap items-center gap-2">
           Sans étiquette
           <HelpTip term="Sans étiquette">
-            Une part des fonds dédiés n&apos;est rattachée à aucun projet : écriture de report sans étiquette, ou solde repris à l&apos;ouverture. Étiquetez les lignes 689x et 789x concernées pour les rattacher à un projet.
+            Une part des fonds dédiés n&apos;est rattachée à aucun projet&nbsp;: écriture de report sans étiquette, ou solde repris à l&apos;ouverture. Étiquetez les lignes 689x et 789x concernées pour les rattacher à un projet.
           </HelpTip>
           <Link href={`/${companyId}/analytique/lignes`} className="text-link text-sm font-normal underline-offset-4 hover:underline">
             Lignes à étiqueter

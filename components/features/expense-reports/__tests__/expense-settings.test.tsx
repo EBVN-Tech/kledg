@@ -27,6 +27,8 @@ interface Server {
   kinds: Kind[]
   /** `null`: the options request fails. */
   options?: 'ok' | 'fail' | 'pending'
+  /** The company request that gives the legal type to a member who gets no options. */
+  company?: 'ok' | 'fail' | 'pending'
   claimants?: unknown[]
   post?: Response
 }
@@ -57,7 +59,11 @@ function serve(server: Server) {
     }
     if (url.startsWith('/api/expense-claimants')) return json({ claimants })
     if (url.startsWith('/api/expense-category-rules')) return json({ rules: [] })
-    if (url.startsWith('/api/companies/')) return json({ legalType: server.legalType })
+    if (url.startsWith('/api/companies/')) {
+      if (server.company === 'pending') return new Promise<Response>(() => {})
+      if (server.company === 'fail') return json({ error: 'boom' }, 500)
+      return json({ legalType: server.legalType })
+    }
     return json({}, 404)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -187,11 +193,14 @@ describe('kinds come from the server payload', () => {
     render(<ExpenseSettings companyId="c1" />)
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Les qualités proposées n’ont pas pu être chargées. Réessayez.')
+    expect(within(alert).queryByRole('button')).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: /Qualité/ })).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Nom/)).not.toBeInTheDocument()
     server.options = 'ok'
-    await user.click(within(alert).getByRole('button', { name: 'Réessayer' }))
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
     expect(await screen.findByRole('combobox', { name: /Qualité/ })).toHaveTextContent('Bénévole (compte 4681)')
+    // The retry button is gone: keyboard focus goes to the first field of the form, not to the page
+    await waitFor(() => expect(screen.getByLabelText(/Nom/)).toHaveFocus())
   })
 })
 
@@ -204,5 +213,46 @@ describe('a member who cannot validate', () => {
     expect(screen.getByText('Aucun bénéficiaire pour l’instant.')).toBeInTheDocument()
     expect(screen.queryByLabelText(/Nom/)).not.toBeInTheDocument()
     expect(calls.some((c) => c.url.startsWith('/api/expense-claimants/options'))).toBe(false)
+  })
+})
+
+describe('wording while the legal type is unknown', () => {
+  const NEUTRAL_HEADER = 'Qui est remboursé, sur quel compte, et les mots-clés qui proposent la catégorie d’une dépense.'
+
+  it('uses a neutral wording, never the company one, until the association answers, then the association wording', async () => {
+    access.manage = false
+    const answer: { release: () => void } = { release: () => {} }
+    const calls = serve({ ...ASSOCIATION, claimants: [] })
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).startsWith('/api/companies/') ? new Promise<Response>((resolve) => (answer.release = () => resolve(json({ legalType: 'ASSOCIATION' })))) : base(input, init),
+      ),
+    )
+    render(<ExpenseSettings companyId="c1" />)
+    expect(await screen.findByText(NEUTRAL_HEADER)).toBeInTheDocument()
+    expect(screen.queryByText(/la société/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/associé à son compte courant/)).not.toBeInTheDocument()
+    expect(calls.length).toBeGreaterThan(0)
+    answer.release()
+    expect(await screen.findByText('Qui l’association rembourse, sur quel compte, et les mots-clés qui proposent la catégorie d’une dépense.')).toBeInTheDocument()
+  })
+
+  it('keeps the neutral wording when the legal type cannot be loaded, for a member who cannot validate', async () => {
+    access.manage = false
+    serve({ ...ASSOCIATION, company: 'fail', claimants: [] })
+    render(<ExpenseSettings companyId="c1" />)
+    expect(await screen.findByText(NEUTRAL_HEADER)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Aucun bénéficiaire pour l’instant.')).toBeInTheDocument())
+    expect(screen.getByText('Chaque bénéficiaire a son propre compte auxiliaire. Un membre qui dépose sa première note devient salarié par défaut.')).toBeInTheDocument()
+    expect(screen.queryByText(/la société/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/associé à son compte courant/)).not.toBeInTheDocument()
+  })
+
+  it('does not wait for the company request when the options already gave the legal type', async () => {
+    serve({ ...ASSOCIATION, company: 'pending' })
+    render(<ExpenseSettings companyId="c1" />)
+    expect(await screen.findByText('Qui l’association rembourse, sur quel compte, et les mots-clés qui proposent la catégorie d’une dépense.')).toBeInTheDocument()
   })
 })

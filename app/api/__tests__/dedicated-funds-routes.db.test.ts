@@ -115,8 +115,8 @@ describe.skipIf(!available)('dedicated funds routes (PostgreSQL)', () => {
     expect(foreign.status).toBe(404)
   })
 
-  it("answers 403 to a member of another company", async () => {
+  it('answers a member of another company as if the company did not exist', async () => {
     const res = await call('outsider', 'funds', 'GET', `/api/dedicated-funds?companyId=${assoId}`)
-    expect(res.status).toBe(403)
+    expect(res.status).toBe(404)
   })
 })

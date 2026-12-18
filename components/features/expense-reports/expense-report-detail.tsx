@@ -20,7 +20,7 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
-import { CLAIMANT_KIND_LABELS, EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ExpenseReportStatus } from '@/lib/expense-reports/status'
+import { CLAIMANT_KIND_LABELS, EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ClaimantKind, type ExpenseReportStatus } from '@/lib/expense-reports/status'
 // LAW-MISSING: the account of meals while travelling (6256 missions), PCG list art. 1121-1: no @kledg/law function
 // gives it; Kledg's categories set it (the claimant accounts: ./claimant-accounts)
 const MEALS_ACCOUNT = EXPENSE_CATEGORIES.MEALS.account as string
@@ -46,7 +46,7 @@ export interface ExpenseReportDetailData {
   vatExempt: boolean
   /** Coefficient de déduction of each year (CGI ann. II art. 205); null: full deduction. */
   deductionPercentByYear?: Record<string, number | null>
-  claimant: { id: string; name: string; kind: 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'; auxiliaryAccountNumber: string; accountCode: string | null }
+  claimant: { id: string; name: string; kind: ClaimantKind; auxiliaryAccountNumber: string; accountCode: string | null }
   totalInclTaxCents: number
   recoverableVatCents: number
   totalExpenseCents: number

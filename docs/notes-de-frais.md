@@ -15,10 +15,13 @@ Un bénéficiaire est une personne que la société rembourse, liée à une pers
 | Salarié | 421 « Personnel, rémunérations dues » | Ce que la société doit à son personnel |
 | Associé (dirigeant ou non) | 455 « Associés, comptes courants » | La somme avancée reste due à l'associé sur son compte courant |
 | Dirigeant ni salarié ni associé | 467 « Autres comptes débiteurs ou créditeurs » | Un président de SAS sans rémunération ni actions, un gérant non associé |
+| Bénévole (associations seulement) | 4681 « Frais des bénévoles » | Un bénévole avance des frais sans être rémunéré (Règlement ANC 2018-06 art. 320-2) |
 
-- Le compte se choisit par bénéficiaire : un dirigeant assimilé salarié se règle sur 421, un dirigeant associé sur 455, et un sous-compte (4551, 467100...) est accepté. Seuls les comptes 421, 425, 455 et 467 et leurs sous-comptes sont admis, car ce sont des comptes lettrables (contrainte de la base).
-- **Compte auxiliaire** (FEC `CompAuxNum`) unique dans la société : S00001 pour les salariés, D00001 pour les dirigeants, A00001 pour les associés. Il est porté par la ligne créditée, si bien que le lettrage et les balances distinguent chaque personne sur un même compte 421. Il ne change plus dès qu'une note du bénéficiaire est comptabilisée.
-- Un membre qui dépose sa première note devient bénéficiaire « salarié » à son nom ; un administrateur ou le comptable corrige ensuite sa qualité et son compte.
+Les qualités proposées dépendent du type juridique de la société : une **association** a les qualités Bénévole et Salarié, et ne peut avoir de bénéficiaire Associé ni Dirigeant ; une société a Salarié, Dirigeant et Associé, et jamais Bénévole. Le service refuse (400, message en français) une qualité qui ne convient pas, à la création comme à la modification. `GET /api/expense-claimants/options` renvoie `legalType` et `kinds` (la qualité par défaut en premier) : le formulaire n'en suppose aucune.
+
+- Le compte se choisit par bénéficiaire : un dirigeant assimilé salarié se règle sur 421, un dirigeant associé sur 455, et un sous-compte (4551, 467100...) est accepté. Seuls les comptes 421, 425, 455, 467 et 4681 et leurs sous-comptes sont admis, car ce sont des comptes lettrables (contrainte de la base).
+- **Compte auxiliaire** (FEC `CompAuxNum`) unique dans la société : S00001 pour les salariés, D00001 pour les dirigeants, A00001 pour les associés, B00001 pour les bénévoles. Il est porté par la ligne créditée, si bien que le lettrage et les balances distinguent chaque personne sur un même compte 421. Il ne change plus dès qu'une note du bénéficiaire est comptabilisée.
+- Un membre qui dépose sa première note devient bénéficiaire « salarié » à son nom ; un administrateur ou le comptable corrige ensuite sa qualité et son compte. Dans une association, ce bénéficiaire reste « salarié » (le trésorier crée les bénévoles lui-même, ils n'ont pas d'accès à Kledg).
 - Un bénéficiaire qui a des notes ne se supprime pas.
 
 ## Notes de frais
@@ -142,7 +145,7 @@ Une écriture en brouillon, par le chemin unique de création des écritures (`c
 | Compte de charge de chaque ligne | TTC moins la TVA récupérable | |
 | 62568 Repas de l'exploitant, part non déductible (société à l'impôt sur le revenu) | part non déductible d'un repas seul de l'exploitant | |
 | 44566 TVA sur autres biens et services, par taux | TVA récupérable | |
-| Compte du bénéficiaire (421, 455, 467 ou le sien), avec son compte auxiliaire | | Total à rembourser |
+| Compte du bénéficiaire (421, 455, 467, 4681 ou le sien), avec son compte auxiliaire | | Total à rembourser |
 
 - **Exercice** : celui qui contient la fin de la période, et lui seul. Chaque ligne doit être datée dans cet exercice (une charge appartient à l'exercice où elle est engagée) : une note à cheval sur deux exercices se scinde. Aucun exercice : refus (400) ; exercice clôturé : refus (409).
 - **Comptes** : cherchés dans le plan de comptes de cet exercice et de cette société (`lib/invoices/ledger-accounts.ts`) ; un code saisi doit exister tel quel, un compte par défaut est trouvé par sa racine (6251, puis 625100, puis le premier sous-compte). Un compte absent : refus avec le compte à créer.

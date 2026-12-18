@@ -1,6 +1,8 @@
 /**
  * Claimants of expense reports (bénéficiaires): the employees, dirigeants
- * and associés a company reimburses.
+ * and associés a company reimburses, the volunteers and employees an
+ * association reimburses (a company has no volunteers, an association no
+ * associés nor dirigeants to reimburse: status.ts allowedClaimantKinds).
  *
  * Invariants owned here:
  * - a claimant belongs to one company and is linked at most to one Person
@@ -8,7 +10,9 @@
  *   the company's organization); both checked against the company, never
  *   taken as is from the request;
  * - its credited account is a third-party account the lettering accepts
- *   (421, 425, 455 or 467 and their subaccounts, lib/lettering/rules.ts),
+ *   (421, 425, 455, 467 or 4681, frais des bénévoles, Règlement ANC 2018-06
+ *   art. 320-2, and their subaccounts, PCG art. 944-40,
+ *   lib/lettering/rules.ts),
  *   also checked by the database (expense_claimants_account_check); empty,
  *   the default of its kind (status.ts DEFAULT_CLAIMANT_ACCOUNT);
  * - its auxiliary account number (FEC CompAuxNum) is unique in the company
@@ -23,17 +27,17 @@ import { prisma } from '@/lib/prisma'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { optionalText } from '@/lib/api/zod-fields'
 import { writeAuditLog } from '@/lib/audit'
-import { CLAIMANT_AUX_PREFIX } from './status'
+import { allowedClaimantKinds, CLAIMANT_AUX_PREFIX, claimantKindError, type ClaimantKind } from './status'
 import type { ExpenseActor } from './actor'
 
 type Db = Prisma.TransactionClient | typeof prisma
 
 export const CLAIMANT_NOT_FOUND = 'Bénéficiaire introuvable'
 
-const kindSchema = z.enum(['EMPLOYEE', 'DIRIGEANT', 'ASSOCIE'], { error: 'Choisissez salarié, dirigeant ou associé' })
+const kindSchema = z.enum(['EMPLOYEE', 'DIRIGEANT', 'ASSOCIE', 'VOLUNTEER'], { error: 'Choisissez la qualité du bénéficiaire.' })
 const accountSchema = optionalText(20).refine(
-  (code) => code === undefined || code === null || /^(421|425|455|467)[0-9A-Z]*$/.test(code),
-  'Le compte d’un bénéficiaire est un compte 421, 425, 455 ou 467 (ou un sous-compte)',
+  (code) => code === undefined || code === null || /^(421|425|455|467|4681)[0-9A-Z]*$/.test(code),
+  'Le compte d’un bénéficiaire est un compte 421, 425, 455, 467 ou 4681 (ou un sous-compte).',
 )
 const auxSchema = optionalText(17).refine((v) => v === undefined || v === null || /^[0-9A-Z]{1,17}$/.test(v), 'Compte auxiliaire\u00a0: lettres majuscules et chiffres, 17 caractères au plus')
 
@@ -78,14 +82,26 @@ async function lockClaimants(tx: Prisma.TransactionClient, companyId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:expense-claimants:${companyId}`}))`
 }
 
-/** Next free auxiliary number of a kind: S00001 for salariés, D00001 for dirigeants, A00001 for associés. */
-async function nextAuxiliaryNumber(db: Db, companyId: string, kind: keyof typeof CLAIMANT_AUX_PREFIX): Promise<string> {
+/** Next free auxiliary number of a kind: S00001 for salariés, D00001 for dirigeants, A00001 for associés, B00001 for bénévoles. */
+async function nextAuxiliaryNumber(db: Db, companyId: string, kind: ClaimantKind): Promise<string> {
   const prefix = CLAIMANT_AUX_PREFIX[kind]
   const rows = await db.$queryRaw<Array<{ max: string | null }>>`
     SELECT MAX("auxiliaryAccountNumber") AS max FROM "expense_claimants"
     WHERE "companyId" = ${companyId} AND "auxiliaryAccountNumber" ~ ${`^${prefix}[0-9]{5}$`}`
   const current = rows[0]?.max ? Number(rows[0].max.slice(1)) : 0
   return `${prefix}${String(current + 1).padStart(5, '0')}`
+}
+
+async function legalTypeOf(db: Db, companyId: string): Promise<string | null> {
+  const company = await db.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+  if (!company) throw new NotFoundError('Société introuvable')
+  return company.legalType
+}
+
+/** Refuses a kind the company's legal type does not offer (volunteers for associations only). */
+async function assertKindAllowed(db: Db, companyId: string, kind: ClaimantKind) {
+  const reason = claimantKindError(await legalTypeOf(db, companyId), kind)
+  if (reason) throw new ValidationError(reason)
 }
 
 /** A person of the company: its own, or a shareholder of it. */
@@ -136,6 +152,7 @@ export async function createClaimant(companyId: string, input: CreateClaimantInp
     const created = await prisma.$transaction(async (tx) => {
       if (input.personId) await assertPersonOfCompany(tx, companyId, input.personId)
       if (input.userId) await assertMemberOfCompany(tx, companyId, input.userId)
+      await assertKindAllowed(tx, companyId, input.kind)
       await lockClaimants(tx, companyId)
       await assertLinksFree(tx, companyId, input)
       const aux = input.auxiliaryAccountNumber ?? (await nextAuxiliaryNumber(tx, companyId, input.kind))
@@ -175,6 +192,7 @@ export async function updateClaimant(companyId: string, id: string, input: z.inf
           throw new ConflictError('Ce bénéficiaire a une note de frais soumise\u00a0: son utilisateur lié change une fois la note validée ou renvoyée en brouillon.')
         }
       }
+      if (input.kind) await assertKindAllowed(tx, companyId, input.kind)
       if (input.personId) await assertPersonOfCompany(tx, companyId, input.personId)
       if (input.userId) await assertMemberOfCompany(tx, companyId, input.userId)
       await assertLinksFree(tx, companyId, input, id)
@@ -243,9 +261,14 @@ export async function ensureOwnClaimant(tx: Prisma.TransactionClient, companyId:
   })
 }
 
-/** People a claimant can be linked to: the persons of the company and its members. */
+/**
+ * What the claimant form needs: the persons of the company and its members
+ * a claimant can be linked to, and the kinds its legal type offers (default
+ * first), so the form never guesses them.
+ */
 export async function listClaimantOptions(companyId: string) {
-  const [persons, members] = await Promise.all([
+  const [legalType, persons, members] = await Promise.all([
+    legalTypeOf(prisma, companyId),
     prisma.person.findMany({
       where: { OR: [{ companyId }, { shareholders: { some: { companyId } } }] },
       select: { id: true, firstName: true, name: true },
@@ -261,5 +284,7 @@ export async function listClaimantOptions(companyId: string) {
   return {
     persons: persons.map((p) => ({ id: p.id, name: `${p.firstName} ${p.name}`.trim() })),
     members: members.map((m) => ({ userId: m.userId, name: m.user.name || m.user.email })),
+    legalType,
+    kinds: allowedClaimantKinds(legalType),
   }
 }

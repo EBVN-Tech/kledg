@@ -41,10 +41,13 @@ export function expenseReportStatus(input: { status: StoredExpenseStatus; posted
 export const EXPENSE_STATUS_FILTERS = ['all', 'draft', 'submitted', 'validated', 'posted', 'reimbursed'] as const
 export type ExpenseStatusFilter = (typeof EXPENSE_STATUS_FILTERS)[number]
 
-export const CLAIMANT_KIND_LABELS: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', string> = {
+export type ClaimantKind = 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE' | 'VOLUNTEER'
+
+export const CLAIMANT_KIND_LABELS: Record<ClaimantKind, string> = {
   EMPLOYEE: 'Salarié',
   DIRIGEANT: 'Dirigeant',
   ASSOCIE: 'Associé',
+  VOLUNTEER: 'Bénévole',
 }
 
 /**
@@ -56,7 +59,9 @@ export const CLAIMANT_KIND_LABELS: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', 
  *   current account the associé lends through;
  * - a dirigeant who is neither salarié nor associé (a président of SAS
  *   without salary or shares, a gérant non associé): 467 "Autres comptes
- *   débiteurs ou créditeurs".
+ *   débiteurs ou créditeurs";
+ * - a bénévole of an association: 4681 "Frais des bénévoles" (Règlement ANC
+ *   2018-06 art. 320-2).
  * A dirigeant assimilé salarié is set to 421, an associé dirigeant to 455:
  * the account is chosen per claimant (accountCode).
  */
@@ -67,16 +72,38 @@ function listedAccount(code: string): { root: string; label: string } {
   return { root: account.number, label: account.label }
 }
 
-export const DEFAULT_CLAIMANT_ACCOUNT: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', { root: string; label: string }> = {
+export const DEFAULT_CLAIMANT_ACCOUNT: Record<ClaimantKind, { root: string; label: string }> = {
   EMPLOYEE: listedAccount('421'),
   DIRIGEANT: listedAccount('467'),
   // Partners' current account (PCG art. 1214-45)
   ASSOCIE: { root: currentAccountAccounts().partners.number, label: currentAccountAccounts().partners.label },
+  // Not in the PCG list: an account of the règlement ANC 2018-06 (art. 320-2)
+  VOLUNTEER: { root: '4681', label: 'Frais des bénévoles' },
 }
 
-/** Prefix of the auxiliary numbers given to claimants (S00001 for salariés...). */
-export const CLAIMANT_AUX_PREFIX: Record<'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE', string> = {
+/** Prefix of the auxiliary numbers given to claimants (S00001 for salariés, B00001 for bénévoles...). */
+export const CLAIMANT_AUX_PREFIX: Record<ClaimantKind, string> = {
   EMPLOYEE: 'S',
   DIRIGEANT: 'D',
   ASSOCIE: 'A',
+  VOLUNTEER: 'B',
+}
+
+/**
+ * The kinds of claimant a legal type offers, the default one first: an
+ * association has volunteers and employees, no associés nor dirigeants to
+ * reimburse; a company has employees, dirigeants and associés, no
+ * volunteers. A missing legal type is a company.
+ */
+export function allowedClaimantKinds(legalType: string | null | undefined): ClaimantKind[] {
+  return legalType === 'ASSOCIATION' ? ['VOLUNTEER', 'EMPLOYEE'] : ['EMPLOYEE', 'DIRIGEANT', 'ASSOCIE']
+}
+
+const KIND_REFUSED_IN_ASSOCIATION = 'Cette qualité n’existe pas pour une association. Choisissez Bénévole ou Salarié.'
+const KIND_REFUSED_IN_COMPANY = 'La qualité Bénévole est réservée aux associations. Choisissez Salarié, Dirigeant ou Associé.'
+
+/** French reason a kind does not fit a legal type, null when it does. */
+export function claimantKindError(legalType: string | null | undefined, kind: ClaimantKind): string | null {
+  if (allowedClaimantKinds(legalType).includes(kind)) return null
+  return legalType === 'ASSOCIATION' ? KIND_REFUSED_IN_ASSOCIATION : KIND_REFUSED_IN_COMPANY
 }

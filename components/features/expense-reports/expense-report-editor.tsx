@@ -25,7 +25,7 @@ import { EXPENSE_CATEGORIES, EXPENSE_LINE_CATEGORIES, type ExpenseCategory } fro
 const MEALS_ACCOUNT = EXPENSE_CATEGORIES.MEALS.account as string
 import { matchCategoryRule, type CategoryRule } from '@/lib/expense-reports/category-rules'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
-import { CLAIMANT_KIND_LABELS } from '@/lib/expense-reports/status'
+import { CLAIMANT_KIND_LABELS, type ClaimantKind } from '@/lib/expense-reports/status'
 import { RECOVERY_LABELS } from '@/lib/expense-reports/vat-recovery'
 import { localDateToIso } from '@/lib/utils/date'
 import { ExpenseTotals } from './expense-totals'
@@ -110,7 +110,7 @@ export type ExpenseFormLine = ExpenseFormValues['lines'][number]
 interface ClaimantOption {
   id: string
   name: string
-  kind: 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'
+  kind: ClaimantKind
   auxiliaryAccountNumber: string
 }
 

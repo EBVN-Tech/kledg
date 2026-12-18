@@ -15,7 +15,8 @@
  * reçues), suppliers 40 (401, 403, 404, 4081 factures non parvenues, 409
  * avances versées), personnel 42 (421 rémunérations dues, 425 avances),
  * associates 455 (comptes courants), 467 (autres comptes débiteurs ou
- * créditeurs) and 471 to 475 (comptes d'attente). Accounts that hold a
+ * créditeurs), 4681 (frais des bénévoles d'une association, Règlement ANC
+ * 2018-06 art. 320-2) and 471 to 475 (comptes d'attente). Accounts that hold a
  * running balance rather than items to settle (VAT 445, social security 43,
  * banks 5) are not offered.
  */
@@ -23,7 +24,7 @@
 // Which accounts are lettered is Kledg's choice: no text sets it (LPF art. A47 A-1 only names the
 // lettering columns of the FEC). The prefixes are accounts of the list of PCG art. 1121-1 (@kledg/law).
 /** Account number prefixes whose lines can be lettered. */
-export const LETTERABLE_PREFIXES = ['40', '41', '421', '425', '455', '467', '471', '472', '473', '474', '475'] as const
+export const LETTERABLE_PREFIXES = ['40', '41', '421', '425', '455', '467', '4681', '471', '472', '473', '474', '475'] as const
 
 /** Whether lines of this account can be lettered. */
 export function isLetterableAccount(code: string): boolean {

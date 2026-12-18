@@ -47,7 +47,7 @@ import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_KEYS, isExpenseAccountCode, type E
 import { matchCategoryRule } from './category-rules'
 import { listCategoryRules } from './manage-category-rules.service'
 import { ensureOwnClaimant } from './manage-expense-claimants.service'
-import { expenseReportStatus, type ExpenseReportStatus, type ExpenseStatusFilter, EXPENSE_STATUS_FILTERS } from './status'
+import { expenseReportStatus, type ClaimantKind, type ExpenseReportStatus, type ExpenseStatusFilter, EXPENSE_STATUS_FILTERS } from './status'
 import { RECOVERY_LABELS } from './vat-recovery'
 import { mealLineTreatment, type MealTaker } from './exploitant-meals'
 import { claimantMealRole, mealRulesOn } from './meal-rule.service'
@@ -168,7 +168,7 @@ export interface ExpenseReportSummary {
   periodStart: string
   periodEnd: string
   status: ExpenseReportStatus
-  claimant: { id: string; name: string; kind: 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'; auxiliaryAccountNumber: string }
+  claimant: { id: string; name: string; kind: ClaimantKind; auxiliaryAccountNumber: string }
   /** The report is the acting user's own. */
   own: boolean
   totalInclTaxCents: number
@@ -398,7 +398,7 @@ export async function reportMealRule(
   companyId: string,
   report: {
     periodEnd: Date
-    claimant: { kind: 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'; personId: string | null }
+    claimant: { kind: ClaimantKind; personId: string | null }
     lines: Array<{ kind: string; category: string; date: Date; amountInclTax: { toString(): string }; recoverableVat: { toString(): string }; mealTaker: string | null }>
   },
 ) {

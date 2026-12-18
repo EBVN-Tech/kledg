@@ -9,19 +9,23 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Field, PageHeader, useConfirm } from '@/components/shared'
+import { Field, HelpTip, PageHeader, useConfirm } from '@/components/shared'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
+import { useCompanyLegalType } from '@/hooks/use-company-legal-type'
 import { responseError } from '@/hooks/use-cursor-list'
+import { termsOf } from '@/lib/companies/vocabulary'
 import { EXPENSE_CATEGORIES, EXPENSE_LINE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
 import type { CategoryRule } from '@/lib/expense-reports/category-rules'
-import { CLAIMANT_KIND_LABELS } from '@/lib/expense-reports/status'
+import { allowedClaimantKinds, CLAIMANT_KIND_LABELS, type ClaimantKind } from '@/lib/expense-reports/status'
 import { claimantAccount } from './claimant-accounts'
 import { plural } from '@/lib/utils/plural'
 
 // LAW-MISSING: the advances account 425 a claimant may also be credited on, PCG list art. 1121-1 (no article assigns it)
 const CLAIMANT_ACCOUNTS = `${claimantAccount('EMPLOYEE')}, 425, ${claimantAccount('ASSOCIE')} ou ${claimantAccount('DIRIGEANT')}`
+/** The same for an association, whose volunteers are credited on 4681 (règlement ANC 2018-06, art. 320-2). */
+const ASSOCIATION_CLAIMANT_ACCOUNTS = `${claimantAccount('EMPLOYEE')}, 425, ${claimantAccount('ASSOCIE')}, ${claimantAccount('DIRIGEANT')} ou ${claimantAccount('VOLUNTEER')}`
 
-type Kind = 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'
+type Kind = ClaimantKind
 
 interface Claimant {
   id: string
@@ -37,7 +41,13 @@ interface Claimant {
 interface Options {
   persons: Array<{ id: string; name: string }>
   members: Array<{ userId: string; name: string }>
+  /** Legal type of the company and the kinds of claimant it offers, default first: the form never guesses them. */
+  legalType: string | null
+  kinds: Kind[]
 }
+
+/** The claimant form waits for the options: a wrong kind must never be selectable. */
+type OptionsState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; options: Options }
 
 async function send(url: string, method: string, body?: unknown) {
   const response = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined })
@@ -52,10 +62,31 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
   const { confirm, dialog } = useConfirm()
   const [claimants, setClaimants] = React.useState<Claimant[] | null>(null)
   const [rules, setRules] = React.useState<CategoryRule[] | null>(null)
-  const [options, setOptions] = React.useState<Options>({ persons: [], members: [] })
+  const [optionsState, setOptionsState] = React.useState<OptionsState>({ status: 'loading' })
   const [version, setVersion] = React.useState(0)
+  const [optionsVersion, setOptionsVersion] = React.useState(0)
   const reload = () => setVersion((v) => v + 1)
-  const [claimant, setClaimant] = React.useState({ kind: 'EMPLOYEE' as Kind, name: '', link: 'none', accountCode: '' })
+  const retryOptions = () => {
+    focusFormAfterRetry.current = true
+    setOptionsState({ status: 'loading' })
+    setOptionsVersion((v) => v + 1)
+  }
+  // null: the default kind of the legal type, the first the server offers
+  const [claimant, setClaimant] = React.useState({ kind: null as Kind | null, name: '', link: 'none', accountCode: '' })
+  const loadedOptions = optionsState.status === 'ready' ? optionsState.options : null
+  const company = useCompanyLegalType(companyId)
+  // The legal type comes from the options (managers) or from the company request; until one answers, and when the latter fails, the texts that depend on it stay neutral (never the company wording)
+  const legalTypeKnown = loadedOptions !== null || company.settled
+  const legalType = loadedOptions ? loadedOptions.legalType : company.legalType
+  const terms = termsOf(legalType)
+  const withVolunteers = allowedClaimantKinds(legalType).includes('VOLUNTEER')
+  const nameRef = React.useRef<HTMLInputElement>(null)
+  const focusFormAfterRetry = React.useRef(false)
+  React.useEffect(() => {
+    if (optionsState.status !== 'ready' || !focusFormAfterRetry.current) return
+    focusFormAfterRetry.current = false
+    nameRef.current?.focus()
+  }, [optionsState.status])
   const [rule, setRule] = React.useState({ keyword: '', category: 'TRANSPORT' as ExpenseCategory, accountCode: '' })
   const [busy, setBusy] = React.useState(false)
 
@@ -65,17 +96,31 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
     Promise.all([
       fetch(`/api/expense-claimants?${query}`).then((r) => (r.ok ? r.json() : { claimants: [] })),
       fetch(`/api/expense-category-rules?${query}`).then((r) => (r.ok ? r.json() : { rules: [] })),
-      mayManage ? fetch(`/api/expense-claimants/options?${query}`).then((r) => (r.ok ? r.json() : { persons: [], members: [] })) : Promise.resolve({ persons: [], members: [] }),
-    ]).then(([c, r, o]) => {
+    ]).then(([c, r]) => {
       if (cancelled) return
       setClaimants(c.claimants)
       setRules(r.rules)
-      setOptions(o)
     })
     return () => {
       cancelled = true
     }
-  }, [companyId, mayManage, version])
+  }, [companyId, version])
+
+  React.useEffect(() => {
+    if (!mayManage) return
+    let cancelled = false
+    fetch(`/api/expense-claimants/options?${new URLSearchParams({ companyId }).toString()}`)
+      .then((r) => (r.ok ? (r.json() as Promise<Options>) : Promise.reject(new Error(`options ${r.status}`))))
+      .then((options) => {
+        if (!cancelled) setOptionsState({ status: 'ready', options })
+      })
+      .catch(() => {
+        if (!cancelled) setOptionsState({ status: 'failed' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [companyId, mayManage, optionsVersion])
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     setBusy(true)
@@ -94,12 +139,14 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
 
   const addClaimant = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (!loadedOptions) return
+    const kind = claimant.kind ?? loadedOptions.kinds[0]
     const [type, id] = claimant.link.split(':')
     const ok = await run(
       () =>
         send('/api/expense-claimants', 'POST', {
           companyId,
-          kind: claimant.kind,
+          kind,
           name: claimant.name,
           personId: type === 'person' ? id : null,
           userId: type === 'member' ? id : null,
@@ -107,7 +154,7 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
         }),
       'Bénéficiaire ajouté',
     )
-    if (ok) setClaimant({ kind: 'EMPLOYEE', name: '', link: 'none', accountCode: '' })
+    if (ok) setClaimant({ kind: null, name: '', link: 'none', accountCode: '' })
   }
   const removeClaimant = async (c: Claimant) => {
     if (await confirm({ title: `Supprimer ${c.name}\u00a0?`, description: 'Le bénéficiaire n’a aucune note de frais\u00a0: sa fiche est supprimée.', confirmLabel: 'Supprimer' })) {
@@ -125,7 +172,7 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
       {dialog}
       <PageHeader
         title="Bénéficiaires et catégories"
-        description="Qui la société rembourse, sur quel compte, et les mots-clés qui proposent la catégorie d’une dépense."
+        description={`Qui ${legalTypeKnown ? (terms.entity === 'association' ? 'l’association rembourse' : 'la société rembourse') : 'est remboursé'}, sur quel compte, et les mots-clés qui proposent la catégorie d’une dépense.`}
       />
       {!mayManage ? <AccessNotice>{denied('gérer les bénéficiaires des notes de frais')}</AccessNotice> : null}
 
@@ -133,15 +180,20 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
         <CardHeader>
           <CardTitle>Bénéficiaires</CardTitle>
           <CardDescription>
-            Un salarié est crédité au compte {claimantAccount('EMPLOYEE')}, un associé à son compte courant {claimantAccount('ASSOCIE')}, un dirigeant ni salarié ni associé au compte {claimantAccount('DIRIGEANT')}. Un dirigeant assimilé salarié se
-            règle sur {claimantAccount('EMPLOYEE')}, un dirigeant associé sur {claimantAccount('ASSOCIE')}. Un membre qui dépose sa première note devient salarié par défaut.
+            {!legalTypeKnown
+              ? 'Chaque bénéficiaire a son propre compte auxiliaire. Un membre qui dépose sa première note devient salarié par défaut.'
+              : withVolunteers
+              ? `Un bénévole qui avance des frais est crédité au compte ${claimantAccount('VOLUNTEER')}, un salarié au compte ${claimantAccount('EMPLOYEE')}. Chaque bénéficiaire a son propre compte auxiliaire (B00001 pour un bénévole, S00001 pour un salarié). Un membre qui dépose sa première note devient salarié par défaut.`
+              : `Un salarié est crédité au compte ${claimantAccount('EMPLOYEE')}, un associé à son compte courant ${claimantAccount('ASSOCIE')}, un dirigeant ni salarié ni associé au compte ${claimantAccount('DIRIGEANT')}. Un dirigeant assimilé salarié se règle sur ${claimantAccount('EMPLOYEE')}, un dirigeant associé sur ${claimantAccount('ASSOCIE')}. Un membre qui dépose sa première note devient salarié par défaut.`}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {claimants === null ? (
             <Skeleton className="h-24 w-full" />
           ) : claimants.length === 0 ? (
-            <p className="text-muted-foreground text-sm">Aucun bénéficiaire pour l’instant.</p>
+            <p className="text-muted-foreground text-sm">
+              Aucun bénéficiaire pour l’instant.{mayManage && withVolunteers ? ' Ajoutez un bénévole ci-dessous pour saisir sa note de frais.' : ''}
+            </p>
           ) : (
             <ul className="divide-y rounded-md border">
               {claimants.map((c) => (
@@ -163,54 +215,87 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
             </ul>
           )}
           {mayManage ? (
-            <form onSubmit={addClaimant} className="grid gap-3 sm:grid-cols-2">
-              <Field label="Nom" htmlFor="claimant-name" required>
-                <Input id="claimant-name" value={claimant.name} onChange={(e) => setClaimant({ ...claimant, name: e.target.value })} placeholder="ex. Camille Martin" />
-              </Field>
-              <Field label="Qualité" htmlFor="claimant-kind">
-                <Select value={claimant.kind} onValueChange={(v) => setClaimant({ ...claimant, kind: v as Kind })}>
-                  <SelectTrigger id="claimant-kind" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(Object.keys(CLAIMANT_KIND_LABELS) as Kind[]).map((k) => (
-                      <SelectItem key={k} value={k}>
-                        {CLAIMANT_KIND_LABELS[k]} (compte {claimantAccount(k)})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field label="Personne ou membre" htmlFor="claimant-link" optional>
-                <Select value={claimant.link} onValueChange={(v) => setClaimant({ ...claimant, link: v })}>
-                  <SelectTrigger id="claimant-link" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Aucun lien</SelectItem>
-                    {options.members.map((m) => (
-                      <SelectItem key={m.userId} value={`member:${m.userId}`}>
-                        Membre&nbsp;: {m.name}
-                      </SelectItem>
-                    ))}
-                    {options.persons.map((p) => (
-                      <SelectItem key={p.id} value={`person:${p.id}`}>
-                        Personne&nbsp;: {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field label="Compte" optional hint={`Vide\u00a0: le compte de sa qualité. Sinon ${CLAIMANT_ACCOUNTS} et leurs sous-comptes.`}>
-                <Input value={claimant.accountCode} onChange={(e) => setClaimant({ ...claimant, accountCode: e.target.value.trim() })} placeholder="ex. 4551" className="font-mono" />
-              </Field>
-              <div className="sm:col-span-2">
-                <Button type="submit" size="sm" disabled={busy || !claimant.name.trim()}>
-                  <Plus aria-hidden />
-                  Ajouter le bénéficiaire
+            optionsState.status === 'loading' ? (
+              <div aria-busy="true">
+                <Skeleton className="h-40 w-full" />
+              </div>
+            ) : optionsState.status === 'failed' ? (
+              <div className="text-destructive flex flex-wrap items-center gap-3 text-sm">
+                <p role="alert">Les qualités proposées n’ont pas pu être chargées. Réessayez.</p>
+                <Button type="button" size="sm" variant="outline" onClick={retryOptions}>
+                  Réessayer
                 </Button>
               </div>
-            </form>
+            ) : (
+              <form onSubmit={addClaimant} className="grid gap-3 sm:grid-cols-2">
+                <Field label="Nom" htmlFor="claimant-name" required>
+                  <Input id="claimant-name" ref={nameRef} value={claimant.name} onChange={(e) => setClaimant({ ...claimant, name: e.target.value })} placeholder="ex. Camille Martin" />
+                </Field>
+                <Field
+                  label="Qualité"
+                  htmlFor="claimant-kind"
+                  help={
+                    withVolunteers ? (
+                      <HelpTip term="Bénévole">
+                        Une personne qui agit sans rémunération et avance des frais pour l’association. Elle n’a pas d’accès à Kledg&nbsp;: vous saisissez ses notes. Ses frais sont
+                        crédités au compte {claimantAccount('VOLUNTEER')} « Frais des bénévoles », remboursé comme les autres.
+                      </HelpTip>
+                    ) : undefined
+                  }
+                >
+                  <Select value={claimant.kind ?? optionsState.options.kinds[0]} onValueChange={(v) => setClaimant({ ...claimant, kind: v as Kind })}>
+                    <SelectTrigger id="claimant-kind" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {optionsState.options.kinds.map((k) => (
+                        <SelectItem key={k} value={k}>
+                          {CLAIMANT_KIND_LABELS[k]} (compte {claimantAccount(k)})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label="Personne ou membre" htmlFor="claimant-link" optional>
+                  <Select value={claimant.link} onValueChange={(v) => setClaimant({ ...claimant, link: v })}>
+                    <SelectTrigger id="claimant-link" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Aucun lien</SelectItem>
+                      {optionsState.options.members.map((m) => (
+                        <SelectItem key={m.userId} value={`member:${m.userId}`}>
+                          Membre&nbsp;: {m.name}
+                        </SelectItem>
+                      ))}
+                      {optionsState.options.persons.map((p) => (
+                        <SelectItem key={p.id} value={`person:${p.id}`}>
+                          Personne&nbsp;: {p.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field
+                  label="Compte"
+                  optional
+                  hint={`Vide\u00a0: le compte de sa qualité. Sinon ${withVolunteers ? ASSOCIATION_CLAIMANT_ACCOUNTS : CLAIMANT_ACCOUNTS} et leurs sous-comptes.`}
+                >
+                  <Input
+                    value={claimant.accountCode}
+                    onChange={(e) => setClaimant({ ...claimant, accountCode: e.target.value.trim() })}
+                    placeholder={withVolunteers ? 'ex. 4681' : 'ex. 4551'}
+                    className="font-mono"
+                  />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Button type="submit" size="sm" disabled={busy || !claimant.name.trim()}>
+                    <Plus aria-hidden />
+                    Ajouter le bénéficiaire
+                  </Button>
+                </div>
+              </form>
+            )
           ) : null}
         </CardContent>
       </Card>

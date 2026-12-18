@@ -14,6 +14,7 @@ import { AccessNotice, useCompanyAccess } from '@/components/features/companies/
 import { responseError, useCursorList } from '@/hooks/use-cursor-list'
 import {
   CLAIMANT_KIND_LABELS,
+  type ClaimantKind,
   EXPENSE_STATUS_LABELS,
   EXPENSE_STATUS_TONES,
   type ExpenseReportStatus,
@@ -28,7 +29,7 @@ interface ReportRow {
   periodStart: string
   periodEnd: string
   status: ExpenseReportStatus
-  claimant: { id: string; name: string; kind: 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE' }
+  claimant: { id: string; name: string; kind: ClaimantKind }
   totalInclTaxCents: number
   recoverableVatCents: number
   lineCount: number

@@ -37,7 +37,7 @@ import { INDICATIVE_NOTICE } from '@/lib/group/labels'
 import { participationThresholds } from '@/lib/group/periods'
 import { INVOICE_STATUS_LABELS, INVOICE_STATUS_TONES, type InvoiceStatus } from '@/lib/invoices/status'
 import { qontoStanding } from '@/lib/invoices/origin'
-import { EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ExpenseReportStatus } from '@/lib/expense-reports/status'
+import { CLAIMANT_KIND_LABELS, EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ExpenseReportStatus } from '@/lib/expense-reports/status'
 import type {
   ActionsView,
   ChartColor,
@@ -732,7 +732,6 @@ interface ExpenseReportLike {
   lettering: string | null
 }
 
-const CLAIMANT_KINDS: Record<string, string> = { EMPLOYEE: 'Salarié', DIRIGEANT: 'Dirigeant', ASSOCIE: 'Associé' }
 
 export function expenseReportDocument(companyId: string, report: ExpenseReportLike): DocumentView {
   return {
@@ -746,7 +745,7 @@ export function expenseReportDocument(companyId: string, report: ExpenseReportLi
       {
         role: 'Bénéficiaire',
         name: report.claimant.name,
-        details: [CLAIMANT_KINDS[report.claimant.kind] ?? report.claimant.kind, report.claimant.auxiliaryAccountNumber ? `Compte ${report.claimant.auxiliaryAccountNumber}` : null].filter((d): d is string => !!d),
+        details: [CLAIMANT_KIND_LABELS[report.claimant.kind as keyof typeof CLAIMANT_KIND_LABELS] ?? report.claimant.kind, report.claimant.auxiliaryAccountNumber ? `Compte ${report.claimant.auxiliaryAccountNumber}` : null].filter((d): d is string => !!d),
       },
     ],
     facts: [

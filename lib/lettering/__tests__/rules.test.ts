@@ -10,11 +10,11 @@ import { describe, expect, it } from 'vitest'
 import { checkSelection, compareCodes, formatEuros, isLetterableAccount, isSequenceCode, nextLetteringCode, successorCode } from '../rules'
 
 describe('letterable accounts', () => {
-  it.each(['411000', '4111DUPONT', '401000', '4081', '4181', '409', '419', '421', '425', '455', '4551', '467000', '471', '475'])('%s can be lettered', (code) => {
+  it.each(['411000', '4111DUPONT', '401000', '4081', '4181', '409', '419', '421', '425', '455', '4551', '467000', '4681', '4681B', '471', '475'])('%s can be lettered', (code) => {
     expect(isLetterableAccount(code)).toBe(true)
   })
 
-  it.each(['512000', '445660', '44571', '431', '606100', '706000', '101300', '42', '486'])('%s cannot', (code) => {
+  it.each(['512000', '445660', '44571', '431', '606100', '706000', '101300', '42', '486', '468', '4686'])('%s cannot', (code) => {
     expect(isLetterableAccount(code)).toBe(false)
   })
 

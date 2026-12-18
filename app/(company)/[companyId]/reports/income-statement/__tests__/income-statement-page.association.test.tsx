@@ -381,7 +381,7 @@ describe('income statement page of an association: contributions volontaires en 
   })
 
   it('shows an alert that names the account and the year when an account has no row', async () => {
-    statements['fy-2026'] = withBlock(statement(5000, 3800), buildVolunteerContributions([credit('8651', 100_00), debit('8651', 0)]))
+    statements['fy-2026'] = withBlock(statement(5000, 3800), buildVolunteerContributions([debit('8651', 100_00)]))
     statements['fy-2025'] = withBlock(statement(2000, 2300), buildVolunteerContributions([debit('8651', 40_00)]))
     render(<IncomeStatementPage />)
     await screen.findByRole('table', { name: 'Produits' })

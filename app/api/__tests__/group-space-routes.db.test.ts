@@ -276,14 +276,26 @@ describe.skipIf(!available)('group space routes (PostgreSQL)', () => {
   })
 
   it('counts what needs attention in each company', async () => {
-    const report = await json<GroupAlerts>('group', 'alerts')
-    expect(report.companies.map((c) => [c.company.name, c.unreconciled, c.drafts])).toEqual([
-      ['grp-holding', 1, 0],
-      ['grp-nord', 2, 1],
-      ['grp-sud', 1, 0],
-    ])
-    expect(report.totals).toMatchObject({ unreconciled: 4, drafts: 1 })
-    expect(report.overdue.every((d) => d.companyId === nord.companyId)).toBe(true)
+    // The route reads the real date, so the day is frozen (Date only: the promises, timers and Prisma keep running).
+    // 25 March 2026 (lib/deadlines/engine.ts): Nord, with the normal VAT regime and the normal IS, has its
+    // February CA3 (due 19 March) and its first IS acompte (16 March) late, within the 15 days the widget keeps.
+    // The holding and Sud have no regime, so only their CFE of 15 December, their approval of 30 June and their
+    // filing of 31 July are in the engine: none of them is within 15 days before 25 March.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-03-25T12:00:00Z'))
+      const report = await json<GroupAlerts>('group', 'alerts')
+      expect(report.companies.map((c) => [c.company.name, c.unreconciled, c.drafts])).toEqual([
+        ['grp-holding', 1, 0],
+        ['grp-nord', 2, 1],
+        ['grp-sud', 1, 0],
+      ])
+      expect(report.totals).toMatchObject({ unreconciled: 4, drafts: 1 })
+      expect(report.overdue.length).toBeGreaterThan(0)
+      expect(report.overdue.every((d) => d.companyId === nord.companyId)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('merges the transactions of the companies newest first, page by page', async () => {

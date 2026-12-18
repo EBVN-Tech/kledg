@@ -19,6 +19,8 @@ import type { DedicatedFund } from '@/lib/dedicated-funds/compute'
 import { DedicatedFundsPage } from '../dedicated-funds-page'
 
 const plain = (text: string | null) => (text ?? '').replace(/[\s  ]+/g, ' ').trim()
+/** The cells of a row, one space between them. */
+const rowText = (row: HTMLElement) => plain(within(row).queryAllByRole('cell').map((cell) => cell.textContent).join(' '))
 
 const YEARS = [
   { id: 'fy27', year: 2027 },
@@ -239,12 +241,12 @@ describe('Fonds dédiés page, the table', () => {
     const t = await table()
     expect(t.getAllByRole('columnheader').map((h) => plain(h.textContent))).toEqual([
       'Projet',
-      'Nature Aide : Nature',
+      'Nature',
       "À l'ouverture",
       'Reports',
       'Utilisations',
-      "À la clôture Aide : À la clôture",
-      "Résultat de l'exercice Aide : Résultat de l'exercice",
+      'À la clôture',
+      "Résultat de l'exercice",
     ])
     expect(screen.getByRole('table', { name: 'Fonds dédiés par projet, exercice 2027' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Gérer les étiquettes' })).toHaveAttribute('href', '/co1/analytique/axes')
@@ -274,10 +276,10 @@ describe('Fonds dédiés page, the table', () => {
     const t = await table()
     const main = t.getByRole('row', { name: /Chantier jeunes/ })
     expect(within(main).getByText('Plusieurs natures')).toBeInTheDocument()
-    const detail = t.getAllByRole('row').filter((r) => plain(r.textContent).startsWith('dont '))
-    expect(detail.map((r) => plain(r.textContent))).toEqual([
-      expect.stringContaining("dont Subventions d'exploitation (194) 3 000,00 € 1 000,00 € 2 500,00 € 1 500,00 €"),
-      expect.stringContaining('dont Ressources liées à la générosité du public (196) 1 000,00 € 500,00 € 0,00 € 1 500,00 €'),
+    const detail = t.getAllByRole('row').filter((r) => rowText(r).startsWith('dont '))
+    expect(detail.map(rowText)).toEqual([
+      "dont Subventions d'exploitation 194 3 000,00 € 1 000,00 € 2 500,00 € 1 500,00 €",
+      'dont Ressources liées à la générosité du public 196 1 000,00 € 500,00 € 0,00 € 1 500,00 €',
     ])
   })
 
@@ -285,7 +287,7 @@ describe('Fonds dédiés page, the table', () => {
     renderPage(overview())
     const row = (await table()).getByRole('row', { name: /Projet dépassé/ })
     expect(within(row).getByText('Solde négatif')).toBeInTheDocument()
-    expect(within(row).getByRole('button', { name: 'Aide : Solde négatif' })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Aide\u00a0: Solde négatif' })).toBeInTheDocument()
     expect(plain(row.textContent)).toContain('-200,00 €')
   })
 
@@ -300,7 +302,7 @@ describe('Fonds dédiés page, the table', () => {
     const row = (await table()).getByRole('row', { name: /Sans étiquette/ })
     expect(within(row).getByText("Subventions d'exploitation")).toBeInTheDocument()
     expect(within(row).getByRole('link', { name: 'Lignes à étiqueter' })).toHaveAttribute('href', '/co1/analytique/lignes')
-    expect(within(row).getByRole('button', { name: 'Aide : Sans étiquette' })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Aide\u00a0: Sans étiquette' })).toBeInTheDocument()
     expect(plain(within(row).getAllByRole('cell')[6].textContent)).toBe('-')
   })
 
@@ -314,7 +316,7 @@ describe('Fonds dédiés page, the table', () => {
     renderPage(overview())
     const t = await table()
     const total = t.getByRole('row', { name: /Total des fonds dédiés/ })
-    expect(plain(total.textContent)).toBe('Total des fonds dédiés 4 900,00 € 7 600,00 € 2 800,00 € 9 700,00 € -')
+    expect(rowText(total)).toBe('Total des fonds dédiés 4 900,00 € 7 600,00 € 2 800,00 € 9 700,00 € -')
     expect(total.closest('tfoot')).not.toBeNull()
   })
 
@@ -322,9 +324,9 @@ describe('Fonds dédiés page, the table', () => {
     renderPage(overview())
     await table()
     for (const term of ['Nature', 'À la clôture', "Résultat de l'exercice", 'Sans étiquette', 'Solde négatif']) {
-      expect(screen.getAllByRole('button', { name: `Aide : ${term}` }).length, term).toBeGreaterThan(0)
+      expect(screen.getAllByRole('button', { name: `Aide\u00a0: ${term}` }).length, term).toBeGreaterThan(0)
     }
-    screen.getAllByRole('button', { name: 'Aide : À la clôture' })[0].focus()
+    screen.getAllByRole('button', { name: 'Aide\u00a0: À la clôture' })[0].focus()
     await userEvent.keyboard('{Enter}')
     expect(await screen.findByText(/À l'ouverture, plus les reports, moins les utilisations/)).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')

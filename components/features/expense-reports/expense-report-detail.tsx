@@ -20,7 +20,7 @@ import { responseError } from '@/hooks/use-cursor-list'
 import { formatVatRate } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
-import { CLAIMANT_KIND_LABELS, EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ExpenseReportStatus } from '@/lib/expense-reports/status'
+import { CLAIMANT_KIND_LABELS, DEFAULT_CLAIMANT_ACCOUNT, EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ClaimantKind, type ExpenseReportStatus } from '@/lib/expense-reports/status'
 import { ExpenseTotals } from './expense-totals'
 import type { MealLineTreatment, MealTaker } from '@/lib/expense-reports/exploitant-meals'
 import { MealTreatmentNote } from './meal-split-note'
@@ -42,7 +42,7 @@ export interface ExpenseReportDetailData {
   vatExempt: boolean
   /** Coefficient de déduction of each year (CGI ann. II art. 205); null: full deduction. */
   deductionPercentByYear?: Record<string, number | null>
-  claimant: { id: string; name: string; kind: 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE'; auxiliaryAccountNumber: string; accountCode: string | null }
+  claimant: { id: string; name: string; kind: ClaimantKind; auxiliaryAccountNumber: string; accountCode: string | null }
   totalInclTaxCents: number
   recoverableVatCents: number
   totalExpenseCents: number
@@ -439,7 +439,7 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
           <CardHeader>
             <CardTitle>Totaux</CardTitle>
             <CardDescription>
-              Crédit au compte {report.claimant.accountCode ?? { EMPLOYEE: '421', DIRIGEANT: '467', ASSOCIE: '455' }[report.claimant.kind]} du bénéficiaire, compte auxiliaire{' '}
+              Crédit au compte {report.claimant.accountCode ?? DEFAULT_CLAIMANT_ACCOUNT[report.claimant.kind].root} du bénéficiaire, compte auxiliaire{' '}
               <span className="font-mono text-xs">{report.claimant.auxiliaryAccountNumber}</span>.
             </CardDescription>
           </CardHeader>

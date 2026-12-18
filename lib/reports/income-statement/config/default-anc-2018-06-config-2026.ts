@@ -9,8 +9,9 @@
  * (dons en nature, parrainages) are sub-lines of their heading next to an
  * "Autres" sub-line that carries the rest, so no amount is counted twice
  * (art. 410-2 allows a more detailed subdivision); their notes say so.
- * "Contributions volontaires en nature" is not built: the engine places
- * classes 6 and 7 only, and art. 410-2 omits a block without amount.
+ * "Contributions volontaires en nature" is not in this layout: the engine
+ * places classes 6 and 7 only. The block is built from class 8 outside the
+ * editable layout, in lib/reports/statements/volunteer-contributions.ts.
  *
  * Account mapping: a row that is also a row of the PCG model reuses the
  * account codes of default-pcg-config-complete-2026.ts (financial and

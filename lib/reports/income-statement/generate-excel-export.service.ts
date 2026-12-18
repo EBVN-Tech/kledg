@@ -4,6 +4,8 @@
 
 import ExcelJS from 'exceljs'
 import { roundEuros } from '../amounts'
+import { fromCents } from '@/lib/utils/money'
+import type { VolunteerContributionSide, VolunteerContributionsBlock } from '../statements/volunteer-contributions'
 import type { IncomeStatementData, IncomeStatementLine } from './types'
 
 function renderLinesToRows(
@@ -25,6 +27,22 @@ function renderLinesToRows(
   }
 
   return rows
+}
+
+function addVolunteerContributionSide(sheet: ExcelJS.Worksheet, name: string, side: VolunteerContributionSide): void {
+  sheet.addRow([name])
+  sheet.addRow(['Libellé', 'Montant'])
+  for (const row of side.rows) sheet.addRow([row.label, fromCents(row.amountCents)])
+  sheet.addRow(['Total', fromCents(side.totalCents)])
+}
+
+/** "Contributions volontaires en nature", under the result (ANC 2018-06, art. 211-3). */
+function addVolunteerContributions(sheet: ExcelJS.Worksheet, block: VolunteerContributionsBlock): void {
+  sheet.addRow([])
+  sheet.addRow(['CONTRIBUTIONS VOLONTAIRES EN NATURE'])
+  addVolunteerContributionSide(sheet, 'Par catégorie', block.byCategory)
+  addVolunteerContributionSide(sheet, 'Par destination', block.byDestination)
+  for (const warning of block.warnings) sheet.addRow([warning])
 }
 
 /**
@@ -76,6 +94,9 @@ export async function generateIncomeStatementExcel(
   }
 
   resultSheet.addRow(['RÉSULTAT NET', roundEuros(incomeStatement.netResult)])
+  if (incomeStatement.volunteerContributions) {
+    addVolunteerContributions(resultSheet, incomeStatement.volunteerContributions)
+  }
   resultSheet.columns = [{ width: 40 }, { width: 18 }]
 
   const arrayBuffer = await workbook.xlsx.writeBuffer()

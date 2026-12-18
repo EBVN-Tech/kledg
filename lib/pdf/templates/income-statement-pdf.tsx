@@ -16,6 +16,11 @@ import type { IncomeStatementPDFData } from '../generate-income-statement-pdf-da
 import type { IncomeStatementLine } from '@/lib/reports/income-statement/types'
 import { formatAmount as formatAmountUtil } from '../utils'
 import { amountsByLineId } from '../previous-year'
+import { fromCents } from '@/lib/utils/money'
+import {
+  compareVolunteerContributions,
+  type VolunteerContributionComparisonRow,
+} from '@/lib/reports/statements/volunteer-contributions'
 
 const styles = StyleSheet.create({
   page: {
@@ -201,15 +206,73 @@ function renderLine(
   )
 }
 
+function VolunteerContributionTable({
+  name,
+  rows,
+}: {
+  name: string
+  rows: VolunteerContributionComparisonRow[]
+}) {
+  const bold = { fontWeight: 'bold' } as const
+  return (
+    <View style={{ marginTop: 4 }}>
+      <Text style={styles.subtitle}>{name}</Text>
+      <View style={styles.tableHeader}>
+        <View style={[styles.tableHeaderCell, { flex: 2.5 }]}>
+          <Text>Libellé</Text>
+        </View>
+        <View style={styles.tableHeaderCell}>
+          <Text>Exercice N</Text>
+        </View>
+        <View style={styles.tableHeaderCell}>
+          <Text>Exercice N-1</Text>
+        </View>
+      </View>
+      {rows.map((row) => (
+        <View key={row.label} style={[styles.tableRow, ...(row.isTotal ? [styles.totalRow] : [])]}>
+          <View style={styles.tableCellLabel}>
+            <Text style={row.isTotal ? bold : {}}>{row.label}</Text>
+          </View>
+          <View style={styles.tableCellValue}>
+            <Text style={row.isTotal ? bold : {}}>{formatAmount(fromCents(row.currentCents))}</Text>
+          </View>
+          <View style={styles.tableCellValuePrevious}>
+            {row.previousCents !== null && (
+              <Text style={row.isTotal ? bold : {}}>{formatAmount(fromCents(row.previousCents))}</Text>
+            )}
+          </View>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+/** « Contributions volontaires en nature », after the result (ANC 2018-06, art. 211-3), in one piece. */
+function VolunteerContributionsSection({ data }: { data: IncomeStatementPDFData }) {
+  const comparison = compareVolunteerContributions(
+    data.incomeStatement.volunteerContributions ?? null,
+    data.previousIncomeStatement ? (data.previousIncomeStatement.volunteerContributions ?? null) : undefined,
+  )
+  if (!comparison) return null
+
+  return (
+    <View wrap={false} style={{ marginTop: 10 }}>
+      <Text style={styles.subtitle}>Contributions volontaires en nature</Text>
+      <VolunteerContributionTable name="Par catégorie" rows={comparison.byCategory} />
+      <VolunteerContributionTable name="Par destination" rows={comparison.byDestination} />
+      {comparison.warnings.map((warning) => (
+        <Text key={`${warning.year}-${warning.message}`} style={styles.companyInfo}>
+          Exercice {warning.year}&nbsp;: {warning.message}
+        </Text>
+      ))}
+    </View>
+  )
+}
+
 interface IncomeStatementPDFProps extends IncomeStatementPDFData {}
 
-export function IncomeStatementPDF({
-  company,
-  fiscalYear,
-  incomeStatement,
-  statementModel,
-  previousIncomeStatement,
-}: IncomeStatementPDFProps) {
+export function IncomeStatementPDF(props: IncomeStatementPDFProps) {
+  const { company, fiscalYear, incomeStatement, statementModel, previousIncomeStatement } = props
   // An association has one model, whatever the variant: « Compte de résultat », no form code, the N-1 column.
   // Its layout already carries the totals and « EXCEDENT OU DEFICIT » (art. 422-1).
   const isAssociation = statementModel === 'anc-2018-06'
@@ -362,6 +425,8 @@ export function IncomeStatementPDF({
             </Text>
           </View>
         )}
+
+        {isAssociation && <VolunteerContributionsSection data={props} />}
 
         {/* Validation warning */}
         {incomeStatement.validation && !incomeStatement.validation.matches && (

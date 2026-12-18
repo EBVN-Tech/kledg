@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { docsUrl } from '@/lib/docs-links'
 import { Label } from '@/components/ui/label'
 import { PageHeader } from '@/components/shared'
@@ -40,6 +40,13 @@ import { useCompanyLegalType } from '@/hooks/use-company-legal-type'
 import { useHideZeroLines } from '@/hooks/use-hide-zero-lines'
 import { usePreviousStatement } from '@/hooks/use-previous-statement'
 import { statementModelOf } from '@/lib/reports/statements/statement-model'
+import {
+  compareVolunteerContributions,
+  type VolunteerContributionComparison,
+  type VolunteerContributionComparisonRow,
+} from '@/lib/reports/statements/volunteer-contributions'
+import { fromCents } from '@/lib/utils/money'
+import type { StatementRow } from '@/components/features/reports/statement-rows'
 
 const AMOUNT_COLUMNS: StatementColumn[] = [{ key: 'montant', label: 'Montant' }]
 // An association's income statement shows N and N-1 (ANC 2018-06 art. 422-1)
@@ -211,7 +218,21 @@ export default function IncomeStatementPage() {
   const columns = isAssociation ? ASSOCIATION_COLUMNS : AMOUNT_COLUMNS
   const previousTotal = (total: number | undefined): Record<string, number> =>
     isAssociation && previous.status === 'ready' && total !== undefined ? { previous: total } : {}
-  const hiddenCount = (produits?.hiddenCount ?? 0) + (charges?.hiddenCount ?? 0)
+  // « Contributions volontaires en nature » (art. 211-3), outside the editable layout: N, and N-1 when it loaded
+  const volunteer =
+    incomeStatement && isAssociation
+      ? compareVolunteerContributions(
+          incomeStatement.volunteerContributions ?? null,
+          previous.status === 'ready' ? (previous.data.volunteerContributions ?? null) : undefined,
+        )
+      : null
+  const volunteerCategory = volunteer ? volunteerRows('categorie', volunteer.byCategory, hideZeroLines) : null
+  const volunteerDestination = volunteer ? volunteerRows('destination', volunteer.byDestination, hideZeroLines) : null
+  const hiddenCount =
+    (produits?.hiddenCount ?? 0) +
+    (charges?.hiddenCount ?? 0) +
+    (volunteerCategory?.hiddenCount ?? 0) +
+    (volunteerDestination?.hiddenCount ?? 0)
 
   if (!companyId) {
     return (
@@ -412,27 +433,36 @@ export default function IncomeStatementPage() {
       ) : null}
 
       {!loading && incomeStatement && isAssociation ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Excédent ou déficit</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-6 sm:grid-cols-2">
-            <ResultFigure
-              label="Exercice N"
-              amount={incomeStatement.netResult}
-              word={resultWord(incomeStatement.netResult, legalType)}
-            />
-            {previous.status === 'ready' ? (
+        <>
+          <Card>
+            <CardHeader>
+              <CardTitle>Excédent ou déficit</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-6 sm:grid-cols-2">
               <ResultFigure
-                label="Exercice N-1"
-                amount={previous.data.netResult}
-                word={resultWord(previous.data.netResult, legalType)}
+                label="Exercice N"
+                amount={incomeStatement.netResult}
+                word={resultWord(incomeStatement.netResult, legalType)}
               />
-            ) : (
-              <ResultFigure label="Exercice N-1" empty={previous.status === 'none' ? 'Aucun exercice précédent' : previous.status === 'error' ? 'Indisponible' : ''} />
-            )}
-          </CardContent>
-        </Card>
+              {previous.status === 'ready' ? (
+                <ResultFigure
+                  label="Exercice N-1"
+                  amount={previous.data.netResult}
+                  word={resultWord(previous.data.netResult, legalType)}
+                />
+              ) : (
+                <ResultFigure label="Exercice N-1" empty={previous.status === 'none' ? 'Aucun exercice précédent' : previous.status === 'error' ? 'Indisponible' : ''} />
+              )}
+            </CardContent>
+          </Card>
+          {volunteer && volunteerCategory && volunteerDestination && (
+            <VolunteerContributionsCard
+              volunteer={volunteer}
+              category={volunteerCategory.rows}
+              destination={volunteerDestination.rows}
+            />
+          )}
+        </>
       ) : incomeStatement && legalTypeSettled && !isAssociation ? (
         <Card>
           <CardHeader>
@@ -461,5 +491,104 @@ function ResultFigure({ label, amount, word, empty }: { label: string; amount?: 
         </>
       )}
     </div>
+  )
+}
+
+/** Rows of one side of the block: a row at zero in N and in N-1 follows « Masquer les lignes à zéro »; the total is the footer. */
+function volunteerRows(
+  side: string,
+  rows: VolunteerContributionComparisonRow[],
+  hideZeroLines: boolean,
+): { rows: StatementRow[]; hiddenCount: number } {
+  const lines = rows.filter((row) => !row.isTotal)
+  const shown = lines.filter(
+    (row) => !hideZeroLines || !(isZeroAmount(fromCents(row.currentCents)) && isZeroAmount(fromCents(row.previousCents ?? 0))),
+  )
+  return {
+    rows: shown.map((row) => ({
+      id: `${side}-${row.label}`,
+      level: 0,
+      label: row.label,
+      kind: 'line',
+      values: volunteerValues(row),
+    })),
+    hiddenCount: lines.length - shown.length,
+  }
+}
+
+function volunteerValues(row: VolunteerContributionComparisonRow): StatementRow['values'] {
+  const values: StatementRow['values'] = { montant: fromCents(row.currentCents) }
+  // Without N-1 (none, or failed to load) the cell stays empty
+  if (row.previousCents !== null) values.previous = fromCents(row.previousCents)
+  return values
+}
+
+function VolunteerContributionsCard({
+  volunteer,
+  category,
+  destination,
+}: {
+  volunteer: VolunteerContributionComparison
+  category: StatementRow[]
+  destination: StatementRow[]
+}) {
+  const totalOf = (rows: VolunteerContributionComparisonRow[]) => {
+    const total = rows.find((row) => row.isTotal)
+    return total ? volunteerValues(total) : {}
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle role="heading" aria-level={2}>
+          Contributions volontaires en nature
+        </CardTitle>
+        <CardDescription>
+          Bénévolat, dons et prestations reçus gratuitement, valorisés hors bilan. Ces montants ne changent pas l&apos;excédent
+          ou le déficit.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {volunteer.warnings.length > 0 && (
+          <Alert>
+            <AlertTriangle className="h-4 w-4" aria-hidden />
+            <AlertTitle>Contributions volontaires en nature à vérifier</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc list-inside space-y-1">
+                {volunteer.warnings.map((warning) => (
+                  <li key={`${warning.year}-${warning.message}`} className="break-words">
+                    Exercice {warning.year}&nbsp;: {warning.message}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2">Vérifiez le compte utilisé dans vos écritures de contributions volontaires.</p>
+            </AlertDescription>
+          </Alert>
+        )}
+        <div className="@container/statements">
+          <div className="grid grid-cols-1 gap-6 @min-[68rem]/statements:grid-cols-2">
+            <div className="min-w-0 space-y-2">
+              <h3 className="text-sm font-semibold">Par catégorie</h3>
+              <StatementTable
+                label="Par catégorie"
+                columns={ASSOCIATION_COLUMNS}
+                rows={category}
+                describedBy="is-periods"
+                footer={{ label: 'Total', values: totalOf(volunteer.byCategory) }}
+              />
+            </div>
+            <div className="min-w-0 space-y-2">
+              <h3 className="text-sm font-semibold">Par destination</h3>
+              <StatementTable
+                label="Par destination"
+                columns={ASSOCIATION_COLUMNS}
+                rows={destination}
+                describedBy="is-periods"
+                footer={{ label: 'Total', values: totalOf(volunteer.byDestination) }}
+              />
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   )
 }

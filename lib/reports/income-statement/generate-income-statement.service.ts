@@ -6,8 +6,12 @@
 import { getIncomeStatementConfig } from './config/get-income-statement-config.service'
 import { buildIncomeStatement, type IncomeStatementRule } from '../statements/income-statement'
 import { loadFiscalYearOf, loadStatementAccounts } from '../statements/load'
+import type { AccountTotals } from '../statements/allocation'
 import type { IncomeStatementData } from './types'
 import { upgradeLayoutIfUntouched } from '../statements/layout-upgrade'
+import { prisma } from '@/lib/prisma'
+import { statementModelOf } from '../statements/statement-model'
+import { buildVolunteerContributions } from '../statements/volunteer-contributions'
 import { parseStatementRules } from '../config/shared/config-schema'
 
 /**
@@ -32,5 +36,21 @@ export async function generateIncomeStatement(
     rules: parseStatementRules<IncomeStatementRule>(config.lines, 'du compte de résultat', { companyId, reportVariant }),
     accounts,
   })
-  return { ...statement, layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus }
+  const volunteerContributions = await volunteerContributionsOf(companyId, accounts)
+  return {
+    ...statement,
+    volunteerContributions,
+    layoutStatus: layoutStatus === 'empty' ? 'default' : layoutStatus,
+  }
+}
+
+/**
+ * The "Contributions volontaires en nature" block, for an association only
+ * (the company is read only when a 86 or 87 account has a balance).
+ */
+async function volunteerContributionsOf(companyId: string, accounts: AccountTotals[]) {
+  const block = buildVolunteerContributions(accounts)
+  if (!block) return null
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+  return statementModelOf(company?.legalType) === 'anc-2018-06' ? block : null
 }

@@ -56,6 +56,19 @@ async function postWaiver(reportId: string, fields: WaiverFields = {}, as: keyof
   return routes.waivers.POST(request, { params: Promise.resolve({ id: reportId }) })
 }
 
+async function getDeclaration(reportId: string, waiverId: string, as: keyof typeof USERS = 'treasurer') {
+  state.user = USERS[as]
+  const request = new NextRequest(`http://localhost/api/expense-reports/${reportId}/waivers/${waiverId}/declaration`)
+  return routes.declaration.GET(request, { params: Promise.resolve({ id: reportId, waiverId }) })
+}
+
+async function listReports(companyId: string, status = 'all') {
+  state.user = USERS.treasurer
+  const response = await routes.list.GET(new NextRequest(`http://localhost/api/expense-reports?companyId=${companyId}&status=${status}`))
+  expect(response.status).toBe(200)
+  return (await response.json()) as { items: Array<{ id: string; status: string; waivedCents: number }> }
+}
+
 async function getWaivers(reportId: string, as: keyof typeof USERS = 'treasurer') {
   state.user = USERS[as]
   const request = new NextRequest(`http://localhost/api/expense-reports/${reportId}/waivers`)
@@ -113,6 +126,9 @@ describe.skipIf(!available)('expense waiver routes (PostgreSQL)', () => {
     Object.assign(routes, {
       waivers: await import('@/app/api/expense-reports/[id]/waivers/route'),
       post: await import('@/app/api/expense-reports/[id]/post/route'),
+      declaration: await import('@/app/api/expense-reports/[id]/waivers/[waiverId]/declaration/route'),
+      list: await import('@/app/api/expense-reports/route'),
+      detail: await import('@/app/api/expense-reports/[id]/route'),
     })
   })
 
@@ -311,5 +327,64 @@ describe.skipIf(!available)('expense waiver routes (PostgreSQL)', () => {
     // A member who only reads does not see another person's report
     expect((await getWaivers(reportId, 'member')).status).toBe(404)
     expect(await written()).toEqual(before)
+  })
+
+  it('shows « abandoned » and the waived amount in the list and the detail of a fully waived report, lettered or not', async () => {
+    const full = await postedReport()
+    expect((await postWaiver(full.reportId, { amount: '100' })).status).toBe(201)
+    const partial = await postedReport()
+    expect((await postWaiver(partial.reportId, { amount: '30' })).status).toBe(201)
+    const untouched = await postedReport()
+
+    const items = (await listReports(books.companyId)).items
+    const byId = (id: string) => items.find((i) => i.id === id)
+    expect(byId(full.reportId)).toMatchObject({ status: 'abandoned', waivedCents: 10_000 })
+    expect(byId(partial.reportId)).toMatchObject({ status: 'posted', waivedCents: 3_000 })
+    expect(byId(untouched.reportId)).toMatchObject({ status: 'posted', waivedCents: 0 })
+
+    // Whether or not the claimant line is lettered (the lettering of the waivers can stay pending)
+    await prisma.entryLine.updateMany({ where: { auxiliaryAccountNumber: full.claimantAux, accountingEntry: { companyId: books.companyId } }, data: { letteringCode: null, letteringDate: null } })
+    expect((await listReports(books.companyId)).items.find((i) => i.id === full.reportId)?.status).toBe('abandoned')
+
+    state.user = USERS.treasurer
+    const detail = await routes.detail.GET(new NextRequest(`http://localhost/api/expense-reports/${full.reportId}`), { params: Promise.resolve({ id: full.reportId }) })
+    expect(await detail.json()).toMatchObject({ status: 'abandoned', waivedCents: 10_000 })
+  })
+
+  it('filters the list on « abandoned », and keeps abandoned reports out of the posted and reimbursed filters', async () => {
+    const full = await postedReport()
+    await postWaiver(full.reportId, { amount: '100' })
+    const partial = await postedReport()
+    await postWaiver(partial.reportId, { amount: '30' })
+    const lettered = await postedReport()
+    await prisma.entryLine.updateMany({ where: { accountingEntryId: lettered.entryId, credit: { gt: 0 } }, data: { letteringCode: 'AA', letteringDate: new Date('2026-04-01T00:00:00Z') } })
+
+    const ids = async (status: string) => (await listReports(books.companyId, status)).items.map((i) => i.id).sort()
+    expect(await ids('abandoned')).toEqual([full.reportId])
+    expect(await ids('posted')).toEqual([partial.reportId])
+    expect(await ids('reimbursed')).toEqual([lettered.reportId])
+    // Another company never sees them
+    expect((await listReports(other.companyId, 'abandoned')).items).toEqual([])
+  })
+
+  it('serves the signed declaration inline with its content type, and 404 for a waiver of another report or of another company', async () => {
+    const mine = await postedReport()
+    await postWaiver(mine.reportId, { amount: '30' })
+    const waiver = await prisma.expenseWaiver.findFirstOrThrow({ where: { reportId: mine.reportId } })
+    const response = await getDeclaration(mine.reportId, waiver.id)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('application/pdf')
+    expect(response.headers.get('content-disposition')).toMatch(/^inline/)
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PDF)
+
+    // Another report of the same company
+    const another = await postedReport()
+    expect((await getDeclaration(another.reportId, waiver.id)).status).toBe(404)
+    // Another company
+    expect((await getDeclaration(mine.reportId, waiver.id, 'outsider')).status).toBe(404)
+    // A member who only reads does not see another person's report
+    expect((await getDeclaration(mine.reportId, waiver.id, 'member')).status).toBe(404)
+    // An unknown waiver
+    expect((await getDeclaration(mine.reportId, 'nope')).status).toBe(404)
   })
 })

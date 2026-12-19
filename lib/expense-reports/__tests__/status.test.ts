@@ -28,6 +28,11 @@ describe('expenseReportStatus with waivers', () => {
     expect(expenseReportStatus({ status: 'VALIDATED', posted: true, lettered: false, totalCents: 0, waivedCents: 0 })).toBe('posted')
   })
 
+  it('derives comptabilisée and remboursée from the entry and its lettering when nothing is waived', () => {
+    expect(expenseReportStatus({ ...posted, lettered: false, waivedCents: 0 })).toBe('posted')
+    expect(expenseReportStatus({ ...posted, lettered: true, waivedCents: 0 })).toBe('reimbursed')
+  })
+
   it('leaves the workflow statuses of a report that is not posted unchanged', () => {
     expect(expenseReportStatus({ status: 'DRAFT', posted: false, lettered: false, totalCents: 10_000, waivedCents: 0 })).toBe('draft')
     expect(expenseReportStatus({ status: 'VALIDATED', posted: false, lettered: false, totalCents: 10_000, waivedCents: 0 })).toBe('validated')

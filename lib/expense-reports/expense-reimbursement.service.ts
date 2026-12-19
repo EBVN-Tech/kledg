@@ -12,11 +12,16 @@
  *   is derived from the lettering (status.ts), never stored, so lettering
  *   the lines by hand in Lettrage reimburses it too, and unlettering them
  *   brings it back to comptabilisée;
+ * - what the report owes is its claimant line minus the waivers recorded on
+ *   it (expense-waiver.service.ts); the waiver lines are found through
+ *   expense_waivers.entryId, never by matching amounts. A report waived in
+ *   full owes nothing and is never reimbursed (409);
  * - lettering goes through the lettering service (lib/lettering: validated
  *   entries, same account hence same fiscal year, balanced group to the
  *   cent, lock per account). Kledg has no partial lettering
  *   (docs/lettrage-et-tiers.md): the payments chosen must make exactly what
- *   the report owes, one transfer or several;
+ *   the report owes, one transfer or several, and the group lettered is the
+ *   claimant line, the waiver lines and the payments, in one go;
  * - the payment lines are taken from the company only, and each must be a
  *   reconciled bank line: an entry typed by hand is not a payment.
  */
@@ -46,6 +51,8 @@ async function loadClaimantLine(companyId: string, reportId: string) {
       number: true,
       totalInclTax: true,
       claimant: { select: { auxiliaryAccountNumber: true } },
+      // The debit line of each waiver entry (the volunteer's account), found through the waiver
+      waivers: { select: { entry: { select: { lines: { where: { debit: { gt: 0 } }, select: { id: true, debit: true } } } } } },
       entry: {
         select: {
           id: true,
@@ -62,7 +69,18 @@ async function loadClaimantLine(companyId: string, reportId: string) {
   if (!report.entry) throw new ConflictError(`La note de frais ${report.number} n’est pas comptabilisée\u00a0: comptabilisez-la avant d’enregistrer son remboursement.`)
   const line = report.entry.lines.find((l) => l.auxiliaryAccountNumber === report.claimant.auxiliaryAccountNumber)
   if (!line) throw new ConflictError('L’écriture de cette note de frais n’a plus de ligne au compte du bénéficiaire\u00a0: vérifiez-la dans Écritures.')
-  return { report, entry: report.entry, line, amountCents: cents(line.credit) }
+  const waiverLines = report.waivers.flatMap((w) => w.entry.lines)
+  const totalCents = cents(line.credit)
+  const waivedCents = waiverLines.reduce((sum, l) => sum + cents(l.debit), 0)
+  // amountCents is what remains to reimburse: the claimant line minus the waivers
+  return { report, entry: report.entry, line, totalCents, waivedCents, waiverLineIds: waiverLines.map((l) => l.id), amountCents: totalCents - waivedCents }
+}
+
+/** 409 when the waivers make the whole report: there is nothing left to reimburse. */
+function assertNotWaivedInFull(claimed: { report: { number: string }; totalCents: number; waivedCents: number }) {
+  if (claimed.waivedCents > 0 && claimed.waivedCents >= claimed.totalCents) {
+    throw new ConflictError(`Note abandonnée en totalité\u00a0: il n’y a plus rien à rembourser sur la note de frais ${claimed.report.number}.`)
+  }
 }
 
 /** Entries of the company reconciled with a bank transaction, among `entryIds`. */
@@ -82,7 +100,7 @@ export interface ReimbursementCandidate {
   date: string
   description: string
   amountCents: number
-  /** Same amount as the report. */
+  /** Same amount as what the report still owes. */
   exact: boolean
 }
 
@@ -104,9 +122,15 @@ async function candidatesOf(companyId: string, accountId: string, aux: string, e
   return rows.filter((r) => reconciled.has(r.accountingEntry.id))
 }
 
-/** Bank payments that may reimburse the report: exact amounts first, then by date. */
+/**
+ * Bank payments that may reimburse the report: exact amounts first, then by
+ * date. `amountCents` is what remains to reimburse (the report minus its
+ * waivers); a payment above it is not offered.
+ */
 export async function listReimbursementCandidates(companyId: string, reportId: string): Promise<{ amountCents: number; lettered: boolean; candidates: ReimbursementCandidate[] }> {
-  const { report, entry, line, amountCents } = await loadClaimantLine(companyId, reportId)
+  const claimed = await loadClaimantLine(companyId, reportId)
+  assertNotWaivedInFull(claimed)
+  const { report, entry, line, amountCents } = claimed
   if (line.letteringCode) return { amountCents, lettered: true, candidates: [] }
   const rows = await candidatesOf(companyId, line.accountId, report.claimant.auxiliaryAccountNumber, entry.id)
   const candidates = rows
@@ -126,10 +150,11 @@ export async function listReimbursementCandidates(companyId: string, reportId: s
 }
 
 /**
- * Letters the claimant line of the report with the bank payments chosen:
- * the report becomes remboursée. 400 when they do not make the amount
- * owed, 409 when the report's entry is still a draft or a line was lettered
- * meanwhile (the lettering service rechecks everything under its lock).
+ * Letters the claimant line of the report, its waiver lines and the bank
+ * payments chosen together: the report becomes remboursée. 400 when the
+ * payments do not make the amount owed (the report minus its waivers), 409
+ * when the report is waived in full, its entry is still a draft or a line was
+ * lettered meanwhile (the lettering service rechecks everything under its lock).
  */
 export async function reimburseExpenseReport(
   companyId: string,
@@ -137,7 +162,9 @@ export async function reimburseExpenseReport(
   entryLineIds: string[],
   options: { now?: Date; source?: string } = {},
 ): Promise<LetteredGroup> {
-  const { report, entry, line, amountCents } = await loadClaimantLine(companyId, reportId)
+  const claimed = await loadClaimantLine(companyId, reportId)
+  assertNotWaivedInFull(claimed)
+  const { report, entry, line, amountCents, waivedCents, waiverLineIds } = claimed
   if (line.letteringCode) throw new ConflictError(`La note de frais ${report.number} est déjà remboursée (lettrage ${line.letteringCode}).`)
   if (entry.status !== 'validated') throw new ConflictError('Validez l’écriture de la note de frais dans Écritures avant de la lettrer avec son remboursement.')
   const unique = [...new Set(entryLineIds)]
@@ -151,11 +178,15 @@ export async function reimburseExpenseReport(
   }
   const paid = payments.reduce((sum, p) => sum + cents(p.debit), 0)
   if (paid !== amountCents) {
-    throw new ValidationError(`Les virements choisis font ${formatCentsFr(paid)}, la note de frais ${formatCentsFr(amountCents)}\u00a0: Kledg ne lettre que des montants égaux.`)
+    const owed =
+      waivedCents > 0
+        ? `le reste dû de la note de frais ${report.number} est de ${formatCentsFr(amountCents)} (${formatCentsFr(waivedCents)} abandonnés)`
+        : `la note de frais ${formatCentsFr(amountCents)}`
+    throw new ValidationError(`Les virements choisis font ${formatCentsFr(paid)}, ${owed}\u00a0: Kledg ne lettre que des montants égaux.`)
   }
   return letterLines(
     companyId,
-    { accountId: line.accountId, lineIds: [line.id, ...unique] },
+    { accountId: line.accountId, lineIds: [line.id, ...waiverLineIds, ...unique] },
     // An approved MCP action letters the report as the user saw it (KLEDG-R3-MCP-01)
     { now: options.now, source: options.source ?? 'expense-report', inTx: (tx) => checkApprovedState(tx, { kind: 'expenseReport', companyId, id: reportId }) },
   )

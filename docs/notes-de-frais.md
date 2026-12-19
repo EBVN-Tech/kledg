@@ -107,6 +107,17 @@ Barème forfaitaire du CGI, annexe IV, art. 6 B, fixé chaque année par un arr�
 - Une année absente du tableau est refusée : Kledg ne devine jamais un barème. Ajoutez l'année et sa source à la publication de l'arrêté.
 - Pas de TVA ; compte 6251.
 
+### Barème des bénévoles
+
+Réservé aux associations. Carte **Barème des bénévoles** de la page Notes de frais, Bénéficiaires et catégories (entre « Bénéficiaires » et « Catégories automatiques », visible de qui a le droit `expenses:validate`), API `GET|PUT /api/expense-reports/volunteer-mileage-rates`, code `lib/expense-reports/volunteer-mileage-rates.service.ts` (règles et messages partagés avec le formulaire dans `volunteer-mileage-rate-rules.ts`), outil MCP `manage_expense_settings` (actions `set_volunteer_rate` et `list_volunteer_rates`).
+
+Aucun barème officiel des bénévoles n'est publié depuis la loi 2022-1157 du 16 août 2022, art. 21 (CGI art. 200 renvoie au barème des salariés, ci-dessus). Décision du propriétaire du 2026-12-18 (plan, Q26) : l'association fixe elle-même ses taux. **Kledg n'en propose et n'en pré-remplit aucun** : une année sans taux n'en a pas.
+
+- Un taux par société, année et type de véhicule : **Voiture** (`CAR`) et **Deux-roues** (`TWO_WHEELER`, moto, scooter, cyclomoteur), chacun avec sa **source** (qui a fixé ce taux, et quand), affichée avec lui. Enregistrer de nouveau la même année et le même type remplace le taux ; il n'y a pas de suppression, un taux se remplace.
+- Le taux est un entier en millièmes d'euro par km (`rateMilli`), comme `mileage-scale.ts`, saisi avec au plus 3 décimales (« 0,335 » ou « 0.335 »), jamais en flottant. Bornes : supérieur à 0, 10 € par km au plus (garde contre « 335 » saisi pour « 0,335 »), année de 2000 à l'an prochain, source de 1 à 255 caractères. Ces deux dernières bornes sont une proposition à confirmer par le propriétaire. Un refus répond 400 avec un message en français, le même que celui du formulaire.
+- `GET` renvoie `{ years: [{ year, rates: [{ vehicleClass, rateMilli, rate, source }] }] }`, l'année la plus récente en premier, et `{ years: [] }` quand rien n'est saisi. Une société qui n'est pas une association est refusée (400, « réservé aux associations »), un membre sans le droit `expenses:validate` reçoit 403.
+- Table `volunteer_mileage_rates` (clé unique société, année, type ; contrôles sur le type et sur `rateMilli > 0`), isolée par société comme les autres tables (RLS, [docs/rls.md](rls.md)). `volunteerRatesOf(db, companyId, years)` donne les taux de quelques années au calcul des trajets des bénévoles.
+
 ### Justificatifs
 
 Kledg ne stocke aucun fichier (il n'a pas de stockage de fichiers, comme pour les factures). Une ligne garde :
@@ -193,5 +204,6 @@ Un remboursement payé par Qonto arrive comme une transaction bancaire, rapproch
 - Pas de note en devise : une dépense à l'étranger se saisit pour le montant débité en euros, à 0 % de TVA.
 - Pas d'avance sur frais ni de lettrage partiel : un remboursement partiel attend d'être complété pour lettrer la note.
 - La limite des cadeaux s'applique au total de l'année seulement aux lignes qui nomment leur bénéficiaire ; une ligne qui regroupe plusieurs objets ou bénéficiaires est vérifiée comme un seul cadeau.
+- Le barème des bénévoles est saisi à la main, année par année ; il n'est pas encore utilisé pour calculer un trajet (sous-ticket suivant de l'epic).
 - Le cumul kilométrique de l'année compte les notes saisies dans Kledg : des trajets remboursés hors de Kledg dans l'année ne sont pas connus.
 - Repas de l'exploitant : les circonstances exceptionnelles qui justifieraient une dépense au-delà de la limite (BOI-BNC-BASE-40-60-60, § 150) ne sont pas saisies ; le comptable les apprécie et corrige l'écriture. Les seuils ne s'appliquent qu'au compte 62568 : Kledg ne prépare pas la 2031-SD ni la 2035-SD.

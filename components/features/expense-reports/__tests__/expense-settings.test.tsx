@@ -50,6 +50,8 @@ function serve(server: Server) {
       if (server.options === 'fail') return json({ error: 'boom' }, 500)
       return json({ persons: [], members: [], legalType: server.legalType, kinds: server.kinds })
     }
+    // The rates of the « Barème des bénévoles » card (its own tests are in volunteer-rates-section.test.tsx)
+    if (url.startsWith('/api/expense-reports/volunteer-mileage-rates')) return json({ years: [] })
     if (url.startsWith('/api/expense-claimants') && method === 'POST') {
       if (server.post) return server.post
       claimants = [

@@ -19,6 +19,7 @@ import type { CategoryRule } from '@/lib/expense-reports/category-rules'
 import { allowedClaimantKinds, CLAIMANT_KIND_LABELS, type ClaimantKind } from '@/lib/expense-reports/status'
 import { claimantAccount } from './claimant-accounts'
 import { plural } from '@/lib/utils/plural'
+import { VolunteerRatesSection } from './volunteer-rates-section'
 
 // LAW-MISSING: the advances account 425 a claimant may also be credited on, PCG list art. 1121-1 (no article assigns it)
 const CLAIMANT_ACCOUNTS = `${claimantAccount('EMPLOYEE')}, 425, ${claimantAccount('ASSOCIE')} ou ${claimantAccount('DIRIGEANT')}`
@@ -299,6 +300,8 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
           ) : null}
         </CardContent>
       </Card>
+
+      {mayManage && legalTypeKnown && legalType === 'ASSOCIATION' ? <VolunteerRatesSection companyId={companyId} /> : null}
 
       <Card>
         <CardHeader>

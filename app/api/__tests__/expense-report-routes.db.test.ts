@@ -1,5 +1,6 @@
 /**
- * Routes of expense reports, claimants and category rules against
+ * Routes of expense reports, claimants, category rules and volunteer
+ * mileage rates against
  * PostgreSQL, with only the session mocked (roles come from the members of
  * the database): status codes, French messages, input validation, amounts
  * computed on the server whatever the client sends, the roles of the
@@ -79,6 +80,7 @@ describe.skipIf(!available)('expense report routes (PostgreSQL)', () => {
       options: await import('@/app/api/expense-claimants/options/route'),
       rules: await import('@/app/api/expense-category-rules/route'),
       rule: await import('@/app/api/expense-category-rules/[id]/route'),
+      volunteerRates: await import('@/app/api/expense-reports/volunteer-mileage-rates/route'),
     })
   })
 
@@ -244,5 +246,34 @@ describe.skipIf(!available)('expense report routes (PostgreSQL)', () => {
     expect(receipts.receipts.map((r: { fileName: string }) => r.fileName)).toEqual(['ticket-a.pdf'])
     const all = await (await call('boss', 'receipts', 'GET', `/api/expense-reports/receipts?companyId=${books.companyId}`)).json()
     expect(all.receipts.map((r: { fileName: string }) => r.fileName).sort()).toEqual(['photo-collegue.jpg', 'ticket-a.pdf'])
+  })
+
+  it('sets and lists the volunteer mileage rates of an association (validators), refusing a viewer, a company and another company', async () => {
+    const rate = { companyId: books.companyId, year: 2026, vehicleClass: 'CAR', rate: 0.335, source: 'décision du bureau du 12/01/2026' }
+    const url = `/api/expense-reports/volunteer-mileage-rates?companyId=${books.companyId}`
+    // A company has no volunteers: refused with its reason, before and after the association is declared
+    const refused = await call('boss', 'volunteerRates', 'PUT', '/api/expense-reports/volunteer-mileage-rates', rate)
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).error).toMatch(/réservé aux associations/)
+    expect((await call('boss', 'volunteerRates', 'GET', url)).status).toBe(400)
+
+    await prisma.company.update({ where: { id: books.companyId }, data: { legalType: 'ASSOCIATION' } })
+    expect(await (await call('boss', 'volunteerRates', 'GET', url)).json()).toEqual({ years: [] })
+    const saved = await call('boss', 'volunteerRates', 'PUT', '/api/expense-reports/volunteer-mileage-rates', rate)
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toEqual({ year: 2026, vehicleClass: 'CAR', rateMilli: 335, rate: 0.335, source: 'décision du bureau du 12/01/2026' })
+    await call('boss', 'volunteerRates', 'PUT', '/api/expense-reports/volunteer-mileage-rates', { ...rate, rate: 0.4, source: 'AG' })
+    const { years } = await (await call('boss', 'volunteerRates', 'GET', url)).json()
+    expect(years).toEqual([{ year: 2026, rates: [{ year: 2026, vehicleClass: 'CAR', rateMilli: 400, rate: 0.4, source: 'AG' }] }])
+
+    const invalid = await call('boss', 'volunteerRates', 'PUT', '/api/expense-reports/volunteer-mileage-rates', { ...rate, rate: 0.3355 })
+    expect(invalid.status).toBe(400)
+    expect((await invalid.json()).error).toMatch(/plus de 3 décimales/)
+    expect((await call('employee', 'volunteerRates', 'PUT', '/api/expense-reports/volunteer-mileage-rates', rate)).status).toBe(403)
+    expect((await call('employee', 'volunteerRates', 'GET', url)).status).toBe(403)
+    // Another company's member neither reads nor writes: 404, like an unknown company
+    expect((await call('outsider', 'volunteerRates', 'GET', url)).status).toBe(404)
+    expect((await call('outsider', 'volunteerRates', 'PUT', '/api/expense-reports/volunteer-mileage-rates', { ...rate, rate: 9 })).status).toBe(404)
+    expect(await prisma.volunteerMileageRate.count({ where: { companyId: books.companyId } })).toBe(1)
   })
 })

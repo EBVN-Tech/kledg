@@ -36,6 +36,7 @@ export const EXCLUSIONS = {
   inboundEmail: 'Webhook du fournisseur d\'e-mails entrants (adresse des justificatifs), authentifié par sa signature, jamais appelé par un utilisateur.',
   receiptMailbox: 'Boîte e-mail relevée pour les justificatifs (serveur, identifiant, mot de passe ou compte Google ou Microsoft)\u00a0; ses identifiants restent dans l\'interface, comme ceux d\'une banque.',
   receiptInbox: 'Adresse e-mail des justificatifs de la société\u00a0: qui la connaît peut envoyer des justificatifs, elle reste dans l\'interface.',
+  dedicatedFunds: 'Fonds dédiés d\'une association (lot 2.1 de l\'epic associations)\u00a0: l\'axe et les soldes se gèrent dans Kledg, les outils MCP viendront avec la proposition des écritures de report.',
   ui: 'Préférence ou aide de l\'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu\'un autre outil ne donne pas.',
 } as const
 
@@ -276,6 +277,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'DELETE /api/dashboard/layout': { excluded: 'ui' },
   'GET /api/dashboard/widgets': { excluded: 'ui' },
   'GET /api/deadlines': { tools: ['list_tax_deadlines'] },
+  'GET /api/dedicated-funds': { excluded: 'dedicatedFunds' },
+  'POST /api/dedicated-funds/axis': { excluded: 'dedicatedFunds' },
   'POST /api/entries/[id]/duplicate': { tools: ['duplicate_entry'] },
   'POST /api/entries/[id]/reverse': { tools: ['reverse_entry'] },
   'GET /api/entries/[id]': { tools: ['get_entry'] },

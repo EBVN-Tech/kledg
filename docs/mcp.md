@@ -488,6 +488,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | E-mails entrants | Webhook du fournisseur d'e-mails entrants (adresse des justificatifs), authentifié par sa signature, jamais appelé par un utilisateur. | 1 (1) |
 | Boîte e-mail des justificatifs | Boîte e-mail relevée pour les justificatifs (serveur, identifiant, mot de passe ou compte Google ou Microsoft) ; ses identifiants restent dans l'interface, comme ceux d'une banque. | 7 (5) |
 | Adresse des justificatifs | Adresse e-mail des justificatifs de la société : qui la connaît peut envoyer des justificatifs, elle reste dans l'interface. | 2 (1) |
+| Fonds dédiés d'une association | Fonds dédiés d'une association (lot 2.1 de l'epic associations) : l'axe et les soldes se gèrent dans Kledg, les outils MCP viendront avec la proposition des écritures de report. | 2 (1) |
 | Aides de l'interface | Préférence ou aide de l'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu'un autre outil ne donne pas. | 11 (4) |
 
 ### Table des routes
@@ -726,6 +727,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/dashboard/layout` | reports:read | Exclu : aides de l'interface |
 | `GET /api/dashboard/widgets` | reports:read | Exclu : aides de l'interface |
 | `GET /api/deadlines` | reports:read | `list_tax_deadlines` (L) |
+| `GET /api/dedicated-funds` | reports:read | Exclu : fonds dédiés d'une association |
+| `POST /api/dedicated-funds/axis` | ledger:manage | Exclu : fonds dédiés d'une association |
 | `POST /api/entries/[id]/duplicate` | entries:create | `duplicate_entry` (B) |
 | `POST /api/entries/[id]/reverse` | entries:create, entries:validate | `reverse_entry` (CT) |
 | `GET /api/entries/[id]` | entries:read | `get_entry` (L) |

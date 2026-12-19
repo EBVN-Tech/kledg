@@ -37,7 +37,7 @@ export interface AssociationNotesInput {
 
 export const VOLUNTEER_METHODS_ITEM = {
   id: 'volunteerContributionMethods',
-  label: 'Contributions volontaires en nature : modalités de recensement, de quantification et de valorisation',
+  label: 'Contributions volontaires en nature : modalités de recensement, de quantification et de valorisation',
   source: 'ANC 2018-06 art. 431-10',
 }
 
@@ -73,10 +73,10 @@ function dedicatedFundsNote({ funds, untagged, inactive }: AnnexeDedicatedFunds)
     blocks: [
       { kind: 'heading', text: 'Variation des fonds dédiés issus de' },
       table(['Origine des fonds', "À l'ouverture", 'Reports', 'Utilisations', 'À la clôture'], rows, [1, 2, 3, 4]),
-      p(`Dont remboursements aux financeurs : ${eur(0)}. Transferts entre fonds : ${eur(0)}.`),
+      p(`Dont remboursements aux financeurs : ${eur(0)}. Transferts entre fonds : ${eur(0)}.`),
       { kind: 'note', text: 'Kledg ne suit pas les transferts entre fonds ni les remboursements aux financeurs.' },
-      p(`Dont fonds dédiés correspondant à des projets sans dépense au cours des deux derniers exercices : ${eur(inactive.closingCents)}.`),
-      ...(inactive.closingCents > 0 ? [p(`Fonds concernés : ${inactive.names.join(', ')}.`)] : []),
+      p(`Dont fonds dédiés correspondant à des projets sans dépense au cours des deux derniers exercices : ${eur(inactive.closingCents)}.`),
+      ...(inactive.closingCents > 0 ? [p(`Fonds concernés : ${inactive.names.join(', ')}.`)] : []),
     ],
   }
 }
@@ -88,7 +88,7 @@ function sideTable(side: VolunteerContributionSide): Block {
 }
 
 /** The unlisted-account line of the income statement block, worded for the annexe. */
-const warningOf = (w: string) => `Contributions volontaires en nature : ${w.charAt(0).toLowerCase()}${w.slice(1)}`
+const warningOf = (w: string) => `Contributions volontaires en nature : ${w.charAt(0).toLowerCase()}${w.slice(1)}`
 
 export function associationNotes(
   data: AssociationNotesInput,
@@ -98,7 +98,7 @@ export function associationNotes(
 ): AnnexeNote[] {
   if (data.legalType !== 'ASSOCIATION') return []
   const notes: AnnexeNote[] = []
-  const funds = data.dedicatedFunds ? dedicatedFundsNote(data.dedicatedFunds) : null
+  const funds = data.dedicatedFunds ? dedicatedFundsNote(data.dedicatedFunds) : null
   if (funds) notes.push(funds)
 
   const block = data.volunteerContributions

@@ -207,7 +207,7 @@ describe('note "Contributions volontaires en nature" (ANC 2018-06 art. 211-3, 43
 
   it('asks the method text as a missing item and shows "À compléter" until it is answered', () => {
     const annexe = buildAnnexe(data(withVolunteer()), answered())
-    expect(annexe.missing).toContainEqual({
+    expect(annexe.missing.map((m) => ({ ...m, label: plain(m.label) }))).toContainEqual({
       id: METHOD_ITEM,
       label: 'Contributions volontaires en nature : modalités de recensement, de quantification et de valorisation',
       source: 'ANC 2018-06 art. 431-10',
@@ -227,7 +227,7 @@ describe('note "Contributions volontaires en nature" (ANC 2018-06 art. 211-3, 43
   it('warns, on screen only, of an 86 or 87 account with no row of its own', () => {
     const accounts = [...VOLUNTEER_ACCOUNTS, acc('865100', 100_000, 0)]
     const annexe = buildAnnexe(data({ accounts: [...BASE_ACCOUNTS, ...accounts], volunteerContributions: buildVolunteerContributions(accounts) }), answered({ volunteerContributionMethods: METHOD_TEXT }))
-    expect(annexe.warnings).toContain('Contributions volontaires en nature : compte 865100 sans ligne dans ce bloc, son solde est compté dans le total.')
+    expect(annexe.warnings.map(plain)).toContain('Contributions volontaires en nature : compte 865100 sans ligne dans ce bloc, son solde est compté dans le total.')
     const md = renderMarkdown(annexeDocument(annexe, { name: 'Association Lumen', siren: '111111111' }, { year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' }))
     expect(md).not.toContain('sans ligne dans ce bloc')
   })

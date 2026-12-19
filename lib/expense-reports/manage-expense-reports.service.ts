@@ -200,7 +200,7 @@ function summaryOf(row: SummaryRow, actor: ExpenseActor): ExpenseReportSummary {
 }
 
 /** The reports an actor may see: all of the company for a validator, their own otherwise. */
-function visibleTo(companyId: string, actor: ExpenseActor, mine = false): Prisma.ExpenseReportWhereInput {
+export function visibleTo(companyId: string, actor: ExpenseActor, mine = false): Prisma.ExpenseReportWhereInput {
   return { companyId, ...(!actor.canManage || mine ? { claimant: { userId: actor.userId } } : {}) }
 }
 

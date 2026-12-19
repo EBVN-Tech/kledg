@@ -71,6 +71,7 @@ describe.skipIf(!available)('expense report routes (PostgreSQL)', () => {
       report: await import('@/app/api/expense-reports/[id]/route'),
       workflow: await import('@/app/api/expense-reports/[id]/workflow/route'),
       post: await import('@/app/api/expense-reports/[id]/post/route'),
+      waiver: await import('@/app/api/expense-reports/[id]/waiver-declaration/route'),
       reimbursement: await import('@/app/api/expense-reports/[id]/reimbursement/route'),
       receipts: await import('@/app/api/expense-reports/receipts/route'),
       claimants: await import('@/app/api/expense-claimants/route'),
@@ -193,6 +194,20 @@ describe.skipIf(!available)('expense report routes (PostgreSQL)', () => {
     expect((await call('outsider', 'reports', 'GET', `/api/expense-reports?companyId=${books.companyId}`)).status).toBe(404)
     // Deleting a draft: its author or a validator
     expect((await call('boss', 'report', 'DELETE', `/api/expense-reports/${boss.id}`, undefined, { id: boss.id })).status).toBe(204)
+  })
+
+  it('refuses the waiver declaration of a report that is not posted (409), a bad amount (400) and another company or person (404)', async () => {
+    const boss = await (await call('boss', 'reports', 'POST', '/api/expense-reports', { companyId: books.companyId, periodStart: '2026-03-01', periodEnd: '2026-03-31', lines: [line()] })).json()
+    const params = { id: boss.id }
+    const path = `/api/expense-reports/${boss.id}/waiver-declaration`
+    const draft = await call('boss', 'waiver', 'GET', path, undefined, params)
+    expect(draft.status).toBe(409)
+    expect((await draft.json()).error).toBe('La déclaration d’abandon se fait sur une note comptabilisée.')
+    const zero = await call('boss', 'waiver', 'GET', `${path}?amount=0`, undefined, params)
+    expect(zero.status).toBe(400)
+    expect((await zero.json()).error).toBe('Le montant abandonné doit être supérieur à 0')
+    expect((await call('outsider', 'waiver', 'GET', path, undefined, params)).status).toBe(404)
+    expect((await call('employee', 'waiver', 'GET', path, undefined, params)).status).toBe(404)
   })
 
   it('manages claimants and category rules (validators), lists receipts of the company only', async () => {

@@ -151,6 +151,7 @@ const SUMMARY_SELECT = {
   createdAt: true,
   claimant: { select: { id: true, name: true, kind: true, auxiliaryAccountNumber: true, userId: true } },
   entry: { select: { id: true, entryNumber: true, status: true, lines: LETTERED_LINES } },
+  waivers: { select: { amount: true } },
   _count: { select: { lines: true } },
 } satisfies Prisma.ExpenseReportSelect
 
@@ -169,6 +170,8 @@ export interface ExpenseReportSummary {
   totalInclTaxCents: number
   recoverableVatCents: number
   totalExpenseCents: number
+  /** The sum of the waivers recorded on the report (expense-waiver.service.ts), 0 without waiver. */
+  waivedCents: number
   lineCount: number
   letteringCode: string | null
   entry: { id: string; entryNumber: string; status: string } | null
@@ -180,18 +183,21 @@ export interface ExpenseReportSummary {
 
 function summaryOf(row: SummaryRow, actor: ExpenseActor): ExpenseReportSummary {
   const letteringCode = row.entry?.lines[0]?.letteringCode ?? null
+  const totalInclTaxCents = cents(row.totalInclTax)
+  const waivedCents = row.waivers.reduce((sum, w) => sum + cents(w.amount), 0)
   return {
     id: row.id,
     number: row.number,
     label: row.label,
     periodStart: calendarDayOf(row.periodStart) as string,
     periodEnd: calendarDayOf(row.periodEnd) as string,
-    status: expenseReportStatus({ status: row.status, posted: row.entry !== null, lettered: letteringCode !== null }),
+    status: expenseReportStatus({ status: row.status, posted: row.entry !== null, lettered: letteringCode !== null, totalCents: totalInclTaxCents, waivedCents }),
     claimant: { id: row.claimant.id, name: row.claimant.name, kind: row.claimant.kind, auxiliaryAccountNumber: row.claimant.auxiliaryAccountNumber },
     own: row.claimant.userId === actor.userId,
-    totalInclTaxCents: cents(row.totalInclTax),
+    totalInclTaxCents,
     recoverableVatCents: cents(row.recoverableVat),
     totalExpenseCents: cents(row.totalExpense),
+    waivedCents,
     lineCount: row._count.lines,
     letteringCode,
     entry: row.entry ? { id: row.entry.id, entryNumber: row.entry.entryNumber, status: row.entry.status } : null,
@@ -206,7 +212,18 @@ export function visibleTo(companyId: string, actor: ExpenseActor, mine = false):
   return { companyId, ...(!actor.canManage || mine ? { claimant: { userId: actor.userId } } : {}) }
 }
 
-function statusWhere(filter: ExpenseStatusFilter): Prisma.ExpenseReportWhereInput {
+/** Reports whose waivers make their whole total: derived like the status, in one statement (never stored). */
+async function abandonedReportIds(companyId: string): Promise<string[]> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT r."id" FROM "expense_reports" r
+    JOIN "expense_waivers" w ON w."reportId" = r."id"
+    WHERE r."companyId" = ${companyId}
+    GROUP BY r."id", r."totalInclTax"
+    HAVING SUM(w."amount") >= r."totalInclTax"`
+  return rows.map((r) => r.id)
+}
+
+async function statusWhere(companyId: string, filter: ExpenseStatusFilter): Promise<Prisma.ExpenseReportWhereInput> {
   const lettered = { lines: { some: { letteringCode: { not: null } } } } satisfies Prisma.AccountingEntryWhereInput
   switch (filter) {
     case 'draft':
@@ -216,9 +233,11 @@ function statusWhere(filter: ExpenseStatusFilter): Prisma.ExpenseReportWhereInpu
     case 'validated':
       return { status: 'VALIDATED', entryId: null }
     case 'posted':
-      return { status: 'VALIDATED', entry: { is: { NOT: lettered } } }
+      return { status: 'VALIDATED', entry: { is: { NOT: lettered } }, id: { notIn: await abandonedReportIds(companyId) } }
     case 'reimbursed':
-      return { status: 'VALIDATED', entry: { is: lettered } }
+      return { status: 'VALIDATED', entry: { is: lettered }, id: { notIn: await abandonedReportIds(companyId) } }
+    case 'abandoned':
+      return { status: 'VALIDATED', id: { in: await abandonedReportIds(companyId) } }
     default:
       return {}
   }
@@ -235,7 +254,7 @@ export async function listExpenseReports(companyId: string, actor: ExpenseActor,
   const where: Prisma.ExpenseReportWhereInput = {
     AND: [
       visibleTo(companyId, actor, query.mine),
-      statusWhere(query.status),
+      await statusWhere(companyId, query.status),
       query.claimantId ? { claimantId: query.claimantId } : {},
       term
         ? {

@@ -8,11 +8,14 @@
  * - remboursée: the claimant line of that entry is lettered, with the bank
  *   payment of the reimbursement (expense-reimbursement.service.ts) or by
  *   hand in Lettrage. Derived, never stored, like the paid status of an
- *   invoice.
+ *   invoice;
+ * - abandonnée: the waivers of a volunteer (expense-waiver.service.ts) make
+ *   the whole total of the report, whether or not its claimant line is
+ *   lettered yet. Derived from the waived total, never stored.
  */
 
 export type StoredExpenseStatus = 'DRAFT' | 'SUBMITTED' | 'VALIDATED'
-export type ExpenseReportStatus = 'draft' | 'submitted' | 'validated' | 'posted' | 'reimbursed'
+export type ExpenseReportStatus = 'draft' | 'submitted' | 'validated' | 'posted' | 'reimbursed' | 'abandoned'
 
 export const EXPENSE_STATUS_LABELS: Record<ExpenseReportStatus, string> = {
   draft: 'Brouillon',
@@ -20,6 +23,7 @@ export const EXPENSE_STATUS_LABELS: Record<ExpenseReportStatus, string> = {
   validated: 'Validée',
   posted: 'Comptabilisée',
   reimbursed: 'Remboursée',
+  abandoned: 'Abandonnée',
 }
 
 export const EXPENSE_STATUS_TONES: Record<ExpenseReportStatus, 'neutral' | 'info' | 'warning' | 'success'> = {
@@ -28,15 +32,28 @@ export const EXPENSE_STATUS_TONES: Record<ExpenseReportStatus, 'neutral' | 'info
   validated: 'info',
   posted: 'info',
   reimbursed: 'success',
+  // Settled and closed like a closed year, and not a refund: not success
+  abandoned: 'neutral',
 }
 
-export function expenseReportStatus(input: { status: StoredExpenseStatus; posted: boolean; lettered: boolean }): ExpenseReportStatus {
-  if (input.status === 'VALIDATED' && input.posted) return input.lettered ? 'reimbursed' : 'posted'
+export function expenseReportStatus(input: {
+  status: StoredExpenseStatus
+  posted: boolean
+  lettered: boolean
+  /** What the report owes the claimant. */
+  totalCents: number
+  /** The sum of the waivers recorded on the report. */
+  waivedCents: number
+}): ExpenseReportStatus {
+  if (input.status === 'VALIDATED' && input.posted) {
+    if (input.waivedCents > 0 && input.waivedCents >= input.totalCents) return 'abandoned'
+    return input.lettered ? 'reimbursed' : 'posted'
+  }
   return input.status === 'DRAFT' ? 'draft' : input.status === 'SUBMITTED' ? 'submitted' : 'validated'
 }
 
 /** Filters of the lists, matched in the database. */
-export const EXPENSE_STATUS_FILTERS = ['all', 'draft', 'submitted', 'validated', 'posted', 'reimbursed'] as const
+export const EXPENSE_STATUS_FILTERS = ['all', 'draft', 'submitted', 'validated', 'posted', 'reimbursed', 'abandoned'] as const
 export type ExpenseStatusFilter = (typeof EXPENSE_STATUS_FILTERS)[number]
 
 export type ClaimantKind = 'EMPLOYEE' | 'DIRIGEANT' | 'ASSOCIE' | 'VOLUNTEER'

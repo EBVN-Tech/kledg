@@ -20,6 +20,7 @@ import {
   type ExpenseReportStatus,
   type ExpenseStatusFilter,
 } from '@/lib/expense-reports/status'
+import { formatCentsFr } from '@/lib/utils/money'
 import { plural } from '@/lib/utils/plural'
 
 interface ReportRow {
@@ -32,7 +33,13 @@ interface ReportRow {
   claimant: { id: string; name: string; kind: ClaimantKind }
   totalInclTaxCents: number
   recoverableVatCents: number
+  waivedCents: number
   lineCount: number
+}
+
+/** « Montant abandonné » of a report with a waiver, in muted text under its amount. */
+function WaivedNote({ cents }: { cents: number }) {
+  return cents > 0 ? <span className="text-muted-foreground block text-xs">{`Montant abandonné\u00a0: ${formatCentsFr(cents)}`}</span> : null
 }
 
 const FILTERS: Record<ExpenseStatusFilter, string> = {
@@ -42,6 +49,7 @@ const FILTERS: Record<ExpenseStatusFilter, string> = {
   validated: 'Validées',
   posted: 'Comptabilisées',
   reimbursed: 'Remboursées',
+  abandoned: 'Abandonnées',
 }
 
 /**
@@ -167,6 +175,7 @@ export function ExpenseReportList({ companyId, mine }: { companyId: string; mine
                         <span className="min-w-0 truncate font-medium">{showClaimant ? report.claimant.name : (report.label ?? report.number)}</span>
                         <Amount value={report.totalInclTaxCents / 100} />
                       </span>
+                      <WaivedNote cents={report.waivedCents} />
                       <span className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span>
                           {report.number}, du <DateDisplay value={report.periodStart} /> au <DateDisplay value={report.periodEnd} />
@@ -219,6 +228,7 @@ export function ExpenseReportList({ companyId, mine }: { companyId: string; mine
                           </TableCell>
                           <TableCell numeric>
                             <Amount value={report.totalInclTaxCents / 100} />
+                            <WaivedNote cents={report.waivedCents} />
                           </TableCell>
                           <TableCell>
                             <StatusBadge tone={EXPENSE_STATUS_TONES[report.status]}>{EXPENSE_STATUS_LABELS[report.status]}</StatusBadge>

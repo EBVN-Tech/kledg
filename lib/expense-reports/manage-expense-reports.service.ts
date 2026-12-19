@@ -41,6 +41,8 @@ import { calendarDayOf, formatIsoDateFr } from '@/lib/utils/date'
 import { centsToDecimal, parseCents } from '@/lib/utils/money'
 import type { ExpenseActor } from './actor'
 import { assignPriorDistances, computeReport, vehicleKey, type LineInput } from './amounts'
+import { volunteerClassOf } from './volunteer-mileage-rate-rules'
+import { volunteerRatesOf } from './volunteer-mileage-rates.service'
 import { deductionPercentByYear, withDeduction } from './deduction'
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_KEYS, isExpenseAccountCode, type ExpenseCategory } from './categories'
 import { matchCategoryRule } from './category-rules'
@@ -295,8 +297,9 @@ const DETAIL_SELECT = {
 
 type DetailRow = Prisma.ExpenseReportGetPayload<{ select: typeof DETAIL_SELECT }>
 
-function lineInputOf(line: DetailRow['lines'][number]): LineInput {
+function lineInputOf(line: DetailRow['lines'][number], volunteer = false): LineInput {
   return {
+    volunteer,
     kind: line.kind,
     date: calendarDayOf(line.date) as string,
     category: line.category as ExpenseCategory,
@@ -316,7 +319,7 @@ export async function getExpenseReport(companyId: string, id: string, actor: Exp
   const row = await prisma.expenseReport.findFirst({ where: { id, ...visibleTo(companyId, actor) }, select: DETAIL_SELECT })
   if (!row) throw new NotFoundError(REPORT_NOT_FOUND)
   // Franchise and coefficient de déduction on each line's day (deduction.ts); the editor previews with the year's
-  const computed = computeReport(await withDeduction(companyId, row.lines.map(lineInputOf)), { vatExempt: false })
+  const computed = computeReport(await withDeduction(companyId, row.lines.map((l) => lineInputOf(l, row.claimant.kind === 'VOLUNTEER'))), { vatExempt: false })
   const today = todayParis()
   const years = row.lines.map((l) => Number((calendarDayOf(l.date) as string).slice(0, 4)))
   const deduction = await deductionPercentByYear(companyId, Math.min(Number(today.slice(0, 4)), ...years), Number(today.slice(0, 4)), today)
@@ -444,6 +447,12 @@ interface PreparedReport {
   totals: { totalInclTaxCents: number; recoverableVatCents: number; totalExpenseCents: number }
 }
 
+/** The claimant is a volunteer of an association: their trips are paid at the association's rate (plan Q25). */
+async function isVolunteer(tx: Prisma.TransactionClient, companyId: string, claimantId: string): Promise<boolean> {
+  const claimant = await tx.expenseClaimant.findFirst({ where: { id: claimantId, companyId }, select: { kind: true } })
+  return claimant?.kind === 'VOLUNTEER'
+}
+
 /** Checks the lines and computes every amount; throws one French 400 listing every problem. */
 async function prepareLines(
   tx: Prisma.TransactionClient,
@@ -528,7 +537,11 @@ async function prepareLines(
   })
   if (companyPaid.length > 0) throw new ConflictError(`${companyPaid.join(' ')} Une note de frais rembourse une dépense payée par le salarié ou le dirigeant\u00a0: choisissez un autre justificatif.`)
 
-  const baselines = await mileageBaselines(tx, companyId, claimantId, reportId, input.lines.filter((l) => l.kind === 'MILEAGE').map((l) => l.date))
+  const volunteer = await isVolunteer(tx, companyId, claimantId)
+  const mileageDays = input.lines.filter((l) => l.kind === 'MILEAGE').map((l) => l.date)
+  // A volunteer's trip is paid at the association's rate: no annual bands, so no distance counted before
+  const baselines = volunteer ? {} : await mileageBaselines(tx, companyId, claimantId, reportId, mileageDays)
+  const rates = volunteer && mileageDays.length > 0 ? await volunteerRatesOf(tx, companyId, [...new Set(mileageDays.map((d) => Number(d.slice(0, 4))))]) : null
   const lineInputs = assignPriorDistances(
     prepared.map<LineInput>(({ body, category, mileage }) => ({
       kind: body.kind,
@@ -539,9 +552,11 @@ async function prepareLines(
       vatCents: mileage ? 0 : (body.vatCents ?? null),
       receiptKind: body.receiptKind,
       vehicleType: mileage ? (body.vehicleType ?? null) : null,
-      fiscalPower: mileage && body.vehicleType !== 'MOPED' ? (body.fiscalPower ?? null) : null,
-      electric: mileage ? body.electric : false,
+      fiscalPower: mileage && !volunteer && body.vehicleType !== 'MOPED' ? (body.fiscalPower ?? null) : null,
+      electric: mileage && !volunteer ? body.electric : false,
       distanceKm: mileage ? (body.distanceKm ?? null) : null,
+      volunteer: mileage && volunteer,
+      volunteerRateMilli: mileage && rates ? (rates.get(`${body.date.slice(0, 4)}:${volunteerClassOf(body.vehicleType)}`)?.rateMilli ?? null) : null,
     })),
     baselines,
   )

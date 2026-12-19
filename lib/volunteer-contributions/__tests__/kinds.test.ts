@@ -67,7 +67,8 @@ describe('valuation of volunteer hours', () => {
   })
 
   it('stays exact on large products', () => {
-    expect(valueVolunteerHours(10_000_000, 999_999)).toBe(9_999_990_000)
+    // 100 000 h x 9 999,99 € = 999 999 000,00 €
+    expect(valueVolunteerHours(10_000_000, 999_999)).toBe(99_999_900_000)
   })
 })
 

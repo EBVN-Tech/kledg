@@ -56,7 +56,8 @@ function WaiverForm({ report, remainingCents, warnings, onSaved }: { report: Wai
   const [date, setDate] = React.useState(() => parisIsoDay(new Date()))
   const [dateError, setDateError] = React.useState<string | null>(null)
   const [file, setFile] = React.useState<File | null>(null)
-  const [errors, setErrors] = React.useState<FormErrors>({})
+  // Validated on submit, then on every change (docs/design-system.md, Forms)
+  const [submitted, setSubmitted] = React.useState(false)
   const [serverError, setServerError] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
 
@@ -73,11 +74,12 @@ function WaiverForm({ report, remainingCents, warnings, onSaved }: { report: Wai
     return found
   }
 
+  const errors = submitted ? check() : {}
+
   const submit = async () => {
-    const found = check()
-    setErrors(found)
+    setSubmitted(true)
     setServerError(null)
-    if (Object.keys(found).length > 0 || !file || cents === null) return
+    if (Object.keys(check()).length > 0 || !file || cents === null) return
     const ok = await confirm({
       title: `Enregistrer l’abandon de ${formatCentsFr(cents)}${NBSP}?`,
       description: `L’abandon est définitif${NBSP}: il crée une écriture validée (${formatCentsFr(cents)} en don à l’association, compte 75412) qui ne peut être ni modifiée ni supprimée.`,
@@ -97,6 +99,11 @@ function WaiverForm({ report, remainingCents, warnings, onSaved }: { report: Wai
         return
       }
       const result = (await response.json()) as { letteringPending?: string | null }
+      // Reset now: the form never stays filled under the success toast (the reload of the waivers resets it again)
+      setAmount(centsToDecimal(Math.max(0, remainingCents - cents)).replace('.', ','))
+      setDate(parisIsoDay(new Date()))
+      setFile(null)
+      setSubmitted(false)
       if (result.letteringPending) toast.warning(`Abandon enregistré. La note n’a pas pu être lettrée${NBSP}: ${result.letteringPending}`)
       else toast.success(`Abandon de ${formatCentsFr(cents)} enregistré`)
       onSaved()

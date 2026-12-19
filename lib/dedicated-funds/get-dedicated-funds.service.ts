@@ -17,7 +17,7 @@ import { GUARDED_FISCAL_YEAR_SELECT, isFiscalYearClosed } from '@/lib/accounting
 import { parseCents } from '@/lib/utils/money'
 import { buildDedicatedFunds, type DedicatedFund, type DedicatedFundsComputation, type LedgerFundTotals, type TaggedSum } from './compute'
 import { FUND_NATURES, classifyFundAccount, type FundNature } from './natures'
-import { proposeClosureEntry, taggedResourcesByNature, type ClosureKind, type ClosureProposal } from './proposal'
+import { proposeClosureEntry, taggedResourcesByNature, type ClosureInput, type ClosureKind, type ClosureProposal } from './proposal'
 
 /** A 689x or 789x line of the year tagged to the fund, draft or validated (the entry the closing preparation made, or the treasurer's own). */
 export interface ClosureEntryView {
@@ -29,6 +29,8 @@ export interface ClosureEntryView {
 }
 
 export interface FundClosure {
+  /** What the proposal and the amount checks of the preparation read. */
+  input: ClosureInput
   /** Null when the year is closed, the tag or the axis archived, or the year already holds an entry for the fund. */
   proposal: ClosureProposal | null
   entries: ClosureEntryView[]
@@ -69,8 +71,13 @@ async function taggedSums(companyId: string, fiscalYearId: string, axisId: strin
 const byNature = (): Record<FundNature, number> => ({ '194': 0, '195': 0, '196': 0 })
 
 /** The 689x and 789x lines of the year tagged on the axis, draft or validated, by tag. */
-async function closureEntries(companyId: string, fiscalYearId: string, axisId: string): Promise<Map<string, ClosureEntryView[]>> {
-  const rows = await prisma.entryLineAllocation.findMany({
+export async function closureEntries(
+  companyId: string,
+  fiscalYearId: string,
+  axisId: string,
+  db: Pick<typeof prisma, 'entryLineAllocation'> = prisma,
+): Promise<Map<string, ClosureEntryView[]>> {
+  const rows = await db.entryLineAllocation.findMany({
     where: {
       companyId,
       axisId,
@@ -96,19 +103,16 @@ async function closureEntries(companyId: string, fiscalYearId: string, axisId: s
 
 /** What the page offers for a fund at the closing: its entries of the year, and a proposal when there is none and the year, the tag and the axis are open. */
 function closureOf(fund: DedicatedFund, yearRows: TaggedSum[], entries: ClosureEntryView[], blocked: boolean): FundClosure {
-  if (entries.length > 0 || blocked) return { proposal: null, entries }
   const rows = yearRows.filter((r) => r.tagId === fund.tagId)
   const opening = byNature()
   for (const n of fund.byNature) opening[n.nature] = n.openingCents
-  return {
-    proposal: proposeClosureEntry({
-      resultCents: fund.resultCents,
-      resourcesCents: taggedResourcesByNature(rows),
-      openingCents: opening,
-      hasTaggedLines: rows.some((r) => r.code.startsWith('6') || r.code.startsWith('7')),
-    }),
-    entries,
+  const input: ClosureInput = {
+    resultCents: fund.resultCents,
+    resourcesCents: taggedResourcesByNature(rows),
+    openingCents: opening,
+    hasTaggedLines: rows.some((r) => r.code.startsWith('6') || r.code.startsWith('7')),
   }
+  return { input, proposal: entries.length > 0 || blocked ? null : proposeClosureEntry(input), entries }
 }
 
 /** The books of 689x, 789x and 19x of the year (tagged or not), by nature. */

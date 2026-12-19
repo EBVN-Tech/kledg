@@ -92,8 +92,9 @@ describe.skipIf(!available)('prepare the entry of a dedicated fund (PostgreSQL)'
     const tagged = entry.lines.find((l) => l.account.code === '6894')!
     expect(tagged.allocations.map((a) => [a.tagId, a.axisId, a.amount.toString()])).toEqual([[b.tags.camp, b.axisId, '5000']])
     expect(entry.lines.find((l) => l.account.code === '194')!.allocations).toEqual([])
-    const audit = await prisma.auditLog.findMany({ where: { companyId: b.companyId, action: { in: ['ANALYTIC_ALLOCATIONS_UPDATE', 'PREPARE_DEDICATED_FUND_ENTRY'] } }, select: { action: true } })
-    expect(audit.map((a) => a.action).sort()).toEqual(['ANALYTIC_ALLOCATIONS_UPDATE', 'PREPARE_DEDICATED_FUND_ENTRY'])
+    const audit = await prisma.auditLog.findMany({ where: { companyId: b.companyId, action: { in: ['ANALYTIC_ALLOCATIONS_UPDATE', 'PREPARE_DEDICATED_FUND_ENTRY'] } }, select: { action: true, metadata: true } })
+    const ofEntry = audit.filter((a) => (a.metadata as { entryId?: string } | null)?.entryId === entryId)
+    expect(ofEntry.map((a) => a.action).sort()).toEqual(['ANALYTIC_ALLOCATIONS_UPDATE', 'PREPARE_DEDICATED_FUND_ENTRY'])
   })
 
   it('books the amount the treasurer corrected', async () => {

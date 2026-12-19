@@ -143,6 +143,18 @@ describe('AnnexePage, contributions volontaires en nature', () => {
     expect(screen.getByText('Prête')).toBeInTheDocument()
   })
 
+  it('keeps the field on screen when an answered text is emptied, so it can be typed again', async () => {
+    stubApi(view(answers({ volunteerContributionMethods: 'Relevé des heures' })))
+    const user = userEvent.setup()
+    render(<AnnexePage companyId="acme" />)
+    const field = await screen.findByLabelText(LABEL)
+    await user.clear(field)
+    expect(screen.getByLabelText(LABEL)).toBe(field)
+    expect(field).toHaveFocus()
+    await user.type(field, 'Nouveau relevé')
+    expect(screen.getByLabelText(LABEL)).toHaveValue('Nouveau relevé')
+  })
+
   it('renders the field for a micro list too', async () => {
     stubApi(view(answers(), { size: { category: 'micro', confirmed: true } }))
     render(<AnnexePage companyId="acme" />)

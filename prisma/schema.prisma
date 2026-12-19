@@ -178,6 +178,7 @@ model Company {
   expenseClaimants           ExpenseClaimant[]
   expenseReports             ExpenseReport[]
   expenseCategoryRules       ExpenseCategoryRule[]
+  volunteerMileageRates      VolunteerMileageRate[]
   budgets                    Budget[]
   analyticAxes               AnalyticAxis[]
   analyticTags               AnalyticTag[]
@@ -2254,6 +2255,28 @@ model ExpenseClaimant {
   @@index([personId])
   @@index([userId])
   @@map("expense_claimants")
+}
+
+/// The mileage rate (thousandths of a euro per km) an association reimburses
+/// its volunteers for a year and a class of personal vehicle, with its
+/// source. Set by the association, never by Kledg: no official volunteer
+/// scale is published (lib/expense-reports/volunteer-mileage-rates.service.ts).
+model VolunteerMileageRate {
+  id           String   @id @default(cuid())
+  companyId    String
+  year         Int
+  /// CAR or TWO_WHEELER (checked by the database).
+  vehicleClass String
+  /// Thousandths of a euro per km, above 0.
+  rateMilli    Int
+  source       String   @db.VarChar(255)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, year, vehicleClass])
+  @@map("volunteer_mileage_rates")
 }
 
 /// An expense report (note de frais) of one claimant for one period

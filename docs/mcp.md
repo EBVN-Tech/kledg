@@ -331,7 +331,7 @@ L'assistant agit comme vous, dans la limite de votre rôle dans chaque société
 | `delete_budget_items` | Supprimer un budget ou une ligne | `budgets:manage` | Oui |
 | `delete_year_end_items` | Supprimer une provision, une évaluation ou une subvention, avec leurs brouillons | `entries:delete` | Oui |
 | `manage_expense_report` | Soumettre, renvoyer, valider, rouvrir une note de frais, la comptabiliser (brouillon) ou l'annuler, constater son remboursement, la supprimer ; paiements candidats (lecture) | `expenses:submit`, `expenses:validate`, `entries:create`, `entries:delete` ou `entries:update` selon l'action, comme les routes | Oui (sauf la lecture) |
-| `manage_expense_settings` | Bénéficiaires des notes de frais et règles de mots-clés des catégories | `expenses:validate` | Oui (suppressions) |
+| `manage_expense_settings` | Bénéficiaires des notes de frais, règles de mots-clés des catégories et taux au km des bénévoles d'une association | `expenses:validate` | Oui (suppressions) |
 | `manage_management_fee_convention` | Créer, remplacer ou supprimer une convention de frais de gestion (droits vérifiés dans chaque filiale) ; la génération des factures reste dans Kledg | `entries:create` (création), `entries:update` (remplacement), `entries:delete` (suppression) | Oui |
 | `auto_letter_account` | Lettrage automatique d'un compte de tiers (toutes les propositions) | `entries:update` | Oui |
 | `manage_fixed_asset` | Modifier une immobilisation, la supprimer avec ses brouillons de dotation | `ledger:manage` | Oui (suppression) |
@@ -427,7 +427,7 @@ Ce que l'assistant peut faire de chaque fonctionnalité récente (L : lecture, `
 | Comptabilité analytique ([analytique](analytique.md)) | `list_analytic_axes`, `list_lines_to_tag`, `get_entry_analytics`, `get_analytic_report`, `export_report` (`analytic_excel`) | `create_analytic_axis`, `create_analytic_tag`, `manage_analytic_axes`, `manage_analytic_keys`, `set_entry_analytics`, `tag_lines`, `apply_rule_analytics`, `set_document_analytics` | | |
 | Abonnements détectés ([abonnements](abonnements.md)) | `list_detected_subscriptions` | `classify_subscription`, `add_subscription_to_budget` | `create_rule` (règle depuis un abonnement) | |
 | Frais de gestion ([frais de gestion](frais-de-gestion.md)) | `list_management_fee_conventions` (conventions, périodes facturées, filiales), `preview_management_fees` | | `manage_management_fee_convention` | Génération des factures (décision documentée ci-dessus) |
-| Notes de frais ([notes de frais](notes-de-frais.md)) | `list_expense_reports`, `get_expense_report`, `list_expense_claimants`, `list_expense_category_rules` | `create_draft_expense_report`, `update_draft_expense_report` | `manage_expense_report` (soumettre, renvoyer, valider, rouvrir, comptabiliser, rembourser, supprimer), `manage_expense_settings` (bénéficiaires et mots-clés) | |
+| Notes de frais ([notes de frais](notes-de-frais.md)) | `list_expense_reports`, `get_expense_report`, `list_expense_claimants`, `list_expense_category_rules` | `create_draft_expense_report`, `update_draft_expense_report` | `manage_expense_report` (soumettre, renvoyer, valider, rouvrir, comptabiliser, rembourser, supprimer), `manage_expense_settings` (bénéficiaires, mots-clés et taux au km des bénévoles) | |
 | Factures et tiers ([factures et tiers](factures-et-tiers.md)) | `list_tiers`, `get_tiers_flows`, `list_invoices`, `get_invoice` | `manage_tiers`, `update_draft_invoice` | `create_draft_invoice`, `manage_invoice`, `delete_tiers`, `import_qonto_invoices`, `import_stripe_invoices`, `import_e_invoice` | |
 | Lettrage ([lettrage et tiers](lettrage-et-tiers.md)) | | | `list_unlettered_lines`, `letter_entry_lines`, `unletter_entry_lines`, `auto_letter_account` | |
 | Balance âgée et balance auxiliaire | `get_aged_balance`, `get_auxiliary_balance`, `export_report` (Excel) | | | |
@@ -759,6 +759,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `DELETE /api/expense-reports/[id]` | expenses:submit | `manage_expense_report` (CT) |
 | `POST /api/expense-reports/[id]/workflow` | expenses:submit | `manage_expense_report` (CT) |
 | `GET /api/expense-reports/receipts` | expenses:submit, banking:read | Exclu : aides de l'interface |
+| `GET /api/expense-reports/volunteer-mileage-rates` | expenses:validate | `manage_expense_settings` (CT) ; Action list_volunteer_rates, en lecture. |
+| `PUT /api/expense-reports/volunteer-mileage-rates` | expenses:validate | `manage_expense_settings` (CT) ; Action set_volunteer_rate. |
 | `GET /api/expense-reports/meal-rule` | expenses:submit | `get_expense_report` (L), `create_draft_expense_report` (B) ; le partage des repas de l'exploitant est dans `meal` et `mealRule`. |
 | `GET /api/expense-reports` | entries:read | `list_expense_reports` (L) |
 | `POST /api/expense-reports` | expenses:submit | `create_draft_expense_report` (B) |

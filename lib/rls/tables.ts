@@ -55,6 +55,7 @@ export const COMPANY_TABLES: readonly string[] = [
   'expense_claimants',
   'expense_reports',
   'expense_category_rules',
+  'volunteer_mileage_rates',
   'budgets',
   'analytic_axes',
   'analytic_tags',

@@ -28,6 +28,7 @@ import { ReimburseBodySchema, listReimbursementCandidates, reimburseExpenseRepor
 import { expenseActorOf } from '@/lib/expense-reports/actor'
 import { CreateClaimantBodySchema, UpdateClaimantBodySchema, createClaimant, deleteClaimant, listClaimantOptions, updateClaimant } from '@/lib/expense-reports/manage-expense-claimants.service'
 import { CategoryRuleBodySchema, UpdateCategoryRuleBodySchema, createCategoryRule, deleteCategoryRule, updateCategoryRule } from '@/lib/expense-reports/manage-category-rules.service'
+import { VolunteerRateBodySchema, listVolunteerRates, setVolunteerRate } from '@/lib/expense-reports/volunteer-mileage-rates.service'
 import { ConventionBodySchema, createConvention, deleteConvention, getConvention, updateConvention } from '@/lib/management-fees/manage-conventions.service'
 import { autoLetterAccount, getLetteringSuggestions } from '@/lib/lettering/lettering.service'
 import { UpdateFixedAssetSchema } from '@/lib/fixed-assets/schemas'
@@ -277,13 +278,14 @@ const manageExpenseReportTool = fullControlTool({
 const manageExpenseSettingsTool = fullControlTool({
   name: 'manage_expense_settings',
   title: 'Bénéficiaires et règles des notes de frais',
-  description: `Settings of the expense reports (validators): claimants (create with kind, name, linked person or user and accounts; update; delete one without reports; claimant_options lists the users and persons that may be linked) and the keyword rules giving the category of expense lines (create, update, delete; list them with list_expense_category_rules). Claimant ids: list_expense_claimants. ${ACTS_AS_USER} Deletions are high impact: ${TWO_STEP}`,
+  description: `Settings of the expense reports (validators): claimants (create with kind, name, linked person or user and accounts; update; delete one without reports; claimant_options lists the users and persons that may be linked), the keyword rules giving the category of expense lines (create, update, delete; list them with list_expense_category_rules) and, for an association, the mileage rate its volunteers are reimbursed per km (set_volunteer_rate: year, vehicleClass CAR or TWO_WHEELER, rate in euros per km with at most 3 decimals, and its source, replacing the one of that year and class; list_volunteer_rates reads them; the association sets its own rates, Kledg proposes none). Claimant ids: list_expense_claimants. ${ACTS_AS_USER} Deletions are high impact: ${TWO_STEP}`,
   input: {
-    action: z.enum(['create_claimant', 'update_claimant', 'delete_claimant', 'claimant_options', 'create_rule', 'update_rule', 'delete_rule']),
+    action: z.enum(['create_claimant', 'update_claimant', 'delete_claimant', 'claimant_options', 'create_rule', 'update_rule', 'delete_rule', 'set_volunteer_rate', 'list_volunteer_rates']),
     claimantId: z.string().max(64).optional(),
     claimant: assistantInput(CreateClaimantBodySchema.partial()).optional().describe('create_claimant (kind and name required) and update_claimant: the fields.'),
     ruleId: z.string().max(64).optional(),
     rule: assistantInput(CategoryRuleBodySchema.partial()).optional().describe('create_rule (keyword and category required) and update_rule: the fields.'),
+    volunteerRate: assistantInput(VolunteerRateBodySchema.partial()).optional().describe('set_volunteer_rate (year, vehicleClass, rate in euros per km and source required): the fields.'),
   },
   permission: { expenses: ['validate'] },
   amounts: 'none',
@@ -293,8 +295,12 @@ const manageExpenseSettingsTool = fullControlTool({
   highImpactActions: ['delete_claimant', 'delete_rule'],
   destructive: true,
   preview: async ({ action, claimantId, ruleId }) => ({ action, claimantId: claimantId ?? null, ruleId: ruleId ?? null }),
-  async execute({ companyId, action, claimantId, claimant, ruleId, rule }) {
+  async execute({ companyId, action, claimantId, claimant, ruleId, rule, volunteerRate }) {
     switch (action) {
+      case 'set_volunteer_rate':
+        return { action, volunteerRate: forAssistant(await setVolunteerRate(companyId, routeBody(VolunteerRateBodySchema, volunteerRate ?? {}))) }
+      case 'list_volunteer_rates':
+        return { action, ...(forAssistant(await listVolunteerRates(companyId)) as object) }
       case 'claimant_options':
         return { action, ...(forAssistant(await listClaimantOptions(companyId)) as object) }
       case 'create_claimant':

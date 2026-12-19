@@ -18,6 +18,7 @@ import { EXPENSE_CATEGORIES, EXPENSE_LINE_CATEGORIES, type ExpenseCategory } fro
 import type { CategoryRule } from '@/lib/expense-reports/category-rules'
 import { allowedClaimantKinds, CLAIMANT_KIND_LABELS, DEFAULT_CLAIMANT_ACCOUNT, type ClaimantKind } from '@/lib/expense-reports/status'
 import { plural } from '@/lib/utils/plural'
+import { VolunteerRatesSection } from './volunteer-rates-section'
 
 type Kind = ClaimantKind
 
@@ -293,6 +294,8 @@ export function ExpenseSettings({ companyId }: { companyId: string }) {
           ) : null}
         </CardContent>
       </Card>
+
+      {mayManage && legalTypeKnown && legalType === 'ASSOCIATION' ? <VolunteerRatesSection companyId={companyId} /> : null}
 
       <Card>
         <CardHeader>

@@ -23,6 +23,7 @@ CREATE TABLE "expense_waivers" (
 CREATE UNIQUE INDEX "expense_waivers_entryId_key" ON "expense_waivers"("entryId");
 CREATE INDEX "expense_waivers_reportId_idx" ON "expense_waivers"("reportId");
 CREATE INDEX "expense_waivers_companyId_idx" ON "expense_waivers"("companyId");
+CREATE INDEX "expense_waivers_declarationFileId_idx" ON "expense_waivers"("declarationFileId");
 
 -- AddForeignKey (NO ACTION: checked at the end of the statement, so deleting a company removes everything at once)
 ALTER TABLE "expense_waivers" ADD CONSTRAINT "expense_waivers_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "companies"("id") ON DELETE CASCADE ON UPDATE CASCADE;

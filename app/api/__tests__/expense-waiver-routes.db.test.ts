@@ -90,7 +90,7 @@ describe.skipIf(!available)('expense waiver routes (PostgreSQL)', () => {
       },
     })
     if (options.mileage) {
-      await prisma.expenseLine.create({ data: { reportId: report.id, position: 2, kind: 'MILEAGE', date: new Date('2026-03-12T00:00:00Z'), label: 'Lyon, Grenoble', category: 'TRANSPORT', amountInclTax: 0, vehicleType: 'CAR', distanceKm: 100 } })
+      await prisma.expenseLine.create({ data: { reportId: report.id, position: 2, kind: 'MILEAGE', date: new Date('2026-03-12T00:00:00Z'), label: 'Lyon, Grenoble', category: 'TRANSPORT', amountInclTax: 0, vehicleType: 'CAR', distanceKm: 100, scaleYear: 2026 } })
     }
     state.user = USERS.treasurer
     const posted = await routes.post.POST(new NextRequest(`http://localhost/api/expense-reports/${report.id}/post`, { method: 'POST' }), { params: Promise.resolve({ id: report.id }) })
@@ -195,7 +195,7 @@ describe.skipIf(!available)('expense waiver routes (PostgreSQL)', () => {
     expect((await missing.json()).error).toMatch(/exercice/)
     const closed = await postWaiver(reportId, { date: '2025-06-01' })
     expect(closed.status).toBe(409)
-    expect((await closed.json()).error).toMatch(/clos/)
+    expect((await closed.json()).error).toMatch(/clôtur/)
     // The report's entry is dated 2026-03-31
     const early = await postWaiver(reportId, { date: '2026-03-15' })
     expect(early.status).toBe(400)

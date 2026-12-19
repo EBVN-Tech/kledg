@@ -11,7 +11,8 @@
  *   §170 to 240: the volunteer waives in writing, the association keeps the
  *   declaration to support its accounts;
  * - the amount is positive, in whole cents, and at most what remains of the
- *   report (remainingCents), 400 otherwise;
+ *   report (remainingCents: its total minus the waivers recorded), 400
+ *   otherwise;
  * - the amount asked for is the one declared: absent, it is the remainder.
  */
 
@@ -31,29 +32,30 @@ const AMOUNT_NOT_POSITIVE = 'Le montant abandonné doit être supérieur à 0'
 const NOT_POSTED = 'La déclaration d’abandon se fait sur une note comptabilisée.'
 const NOT_A_VOLUNTEER = 'Seul un bénévole peut abandonner ses frais.'
 
+/** A waiver amount typed in euros ("12.34" or "12,34"): whole positive cents, or the French reason it is not. */
+export function parseWaiverAmount(raw: string): { ok: true; cents: number } | { ok: false; error: string } {
+  const parsed = parseAmount(raw, { allowNegative: true })
+  if (!parsed.ok) return parsed
+  if (parsed.cents === null) return { ok: false, error: AMOUNT_ERRORS.invalid }
+  if (parsed.cents <= 0) return { ok: false, error: AMOUNT_NOT_POSITIVE }
+  return { ok: true, cents: parsed.cents }
+}
+
 /** ?amount= in euros ("12.34" or "12,34"); absent: the remainder. */
 export const WaiverDeclarationQuerySchema = z.object({ amount: z.string().optional() }).transform(({ amount }, ctx) => {
   if (amount === undefined) return { amountCents: undefined as number | undefined }
-  const parsed = parseAmount(amount, { allowNegative: true })
+  const parsed = parseWaiverAmount(amount)
   if (!parsed.ok) {
     ctx.addIssue({ code: 'custom', message: parsed.error })
-    return z.NEVER
-  }
-  if (parsed.cents === null) {
-    ctx.addIssue({ code: 'custom', message: AMOUNT_ERRORS.invalid })
-    return z.NEVER
-  }
-  if (parsed.cents <= 0) {
-    ctx.addIssue({ code: 'custom', message: AMOUNT_NOT_POSITIVE })
     return z.NEVER
   }
   return { amountCents: parsed.cents as number | undefined }
 })
 export type WaiverDeclarationQuery = z.infer<typeof WaiverDeclarationQuerySchema>
 
-/** What can still be waived on a report: its total (recorded waivers will come off it). */
-export function remainingCents(report: { totalCents: number }): number {
-  return report.totalCents
+/** What can still be waived on a report: its total minus the waivers recorded. */
+export function remainingCents(report: { totalCents: number; waivedCents: number }): number {
+  return Math.max(0, report.totalCents - report.waivedCents)
 }
 
 async function renderPdf(document: Parameters<typeof renderToStream>[0]): Promise<Buffer> {
@@ -68,7 +70,7 @@ export async function generateWaiverDeclaration(companyId: string, id: string, a
   const [row, company] = await Promise.all([
     prisma.expenseReport.findFirst({
       where: { id, ...visibleTo(companyId, actor) },
-      select: { number: true, periodStart: true, periodEnd: true, totalInclTax: true, entryId: true, claimant: { select: { name: true, kind: true } } },
+      select: { number: true, periodStart: true, periodEnd: true, totalInclTax: true, entryId: true, waivers: { select: { amount: true } }, claimant: { select: { name: true, kind: true } } },
     }),
     prisma.company.findUnique({ where: { id: companyId }, select: { name: true } }),
   ])
@@ -77,7 +79,8 @@ export async function generateWaiverDeclaration(companyId: string, id: string, a
   if (row.claimant.kind !== 'VOLUNTEER') throw new ConflictError(NOT_A_VOLUNTEER)
 
   const totalCents = parseCents(row.totalInclTax) ?? 0
-  const remaining = remainingCents({ totalCents })
+  const waivedCents = row.waivers.reduce((sum, w) => sum + (parseCents(w.amount) ?? 0), 0)
+  const remaining = remainingCents({ totalCents, waivedCents })
   const waived = amountCents ?? remaining
   if (waived > remaining) {
     throw new ValidationError(`Le montant abandonné (${formatCentsFr(waived)}) dépasse le montant restant de la note (${formatCentsFr(remaining)}).`)

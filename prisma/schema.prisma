@@ -2355,6 +2355,7 @@ model ExpenseWaiver {
 
   @@index([reportId])
   @@index([companyId])
+  @@index([declarationFileId])
   @@map("expense_waivers")
 }
 

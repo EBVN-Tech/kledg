@@ -14,8 +14,14 @@ import type { BankTransaction } from '@prisma/client';
 export const DONATION_SOURCES = ['transfer', 'helloasso'] as const;
 export type DonationSource = (typeof DONATION_SOURCES)[number];
 
-/** Stub: the sources an entry can carry (KL-138 adds 'expense_waiver'). */
-export const ENTRY_DONATION_SOURCES = DONATION_SOURCES;
+/**
+ * The sources an entry can carry: those of the rules, and 'expense_waiver', a
+ * volunteer's waiver of an expense report (credit to 75412 "Abandons de frais
+ * par les bénévoles", Règlement ANC 2018-06 art. 141-4 and 320-2). Not a bank
+ * flow: no rule can carry it (DONATION_SOURCES is unchanged).
+ */
+export const ENTRY_DONATION_SOURCES = [...DONATION_SOURCES, 'expense_waiver'] as const;
+export type EntryDonationSource = (typeof ENTRY_DONATION_SOURCES)[number];
 
 export function isDonationSource(value: unknown): value is DonationSource {
   return typeof value === 'string' && (DONATION_SOURCES as readonly string[]).includes(value);

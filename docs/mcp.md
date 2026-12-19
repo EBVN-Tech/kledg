@@ -731,6 +731,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/dedicated-funds` | reports:read | Exclu : fonds dédiés d'une association |
 | `POST /api/dedicated-funds/axis` | ledger:manage | Exclu : fonds dédiés d'une association |
 | `POST /api/dedicated-funds/entries` | entries:create | Exclu : fonds dédiés d'une association |
+| `GET /api/volunteer-contributions` | entries:read | Exclu : contributions volontaires en nature d'une association |
+| `POST /api/volunteer-contributions` | entries:create | Exclu : contributions volontaires en nature d'une association |
 | `POST /api/entries/[id]/duplicate` | entries:create | `duplicate_entry` (B) |
 | `POST /api/entries/[id]/reverse` | entries:create, entries:validate | `reverse_entry` (CT) |
 | `GET /api/entries/[id]` | entries:read | `get_entry` (L) |

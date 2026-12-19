@@ -145,8 +145,9 @@ export function DedicatedFundsPage({ companyId }: { companyId: string }) {
     )
   }
 
-  // The selector stays while the table reloads or fails: it is how the user leaves a year that fails
-  const showSelector = hasRows && data !== null && data.fiscalYears.length > 0
+  // The selector stays while the table reloads or fails, and on a year without any row (every tag
+  // archived and at zero): it is how the user leaves that year
+  const showSelector = report?.axis != null && data !== null && data.fiscalYears.length > 0
 
   return (
     <div className="space-y-6">

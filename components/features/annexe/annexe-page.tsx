@@ -101,6 +101,8 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
   const [error, setError] = React.useState<string | null>(null)
   const set = <K extends keyof AnnexeDetails>(key: K, value: AnnexeDetails[K]) => setDetails((d) => ({ ...d, [key]: value }))
   const asked = new Set(view.annexe.missing.map((m) => m.id))
+  // Decided once from the loaded view: emptying an answered text must not unmount the field being typed in
+  const [askMethods] = React.useState(() => asked.has(VOLUNTEER_METHODS_ITEM.id) || view.details.volunteerContributionMethods !== null)
   const micro = view.annexe.list === 'micro'
   const full = view.annexe.list === 'full'
   const commitments = details.commitments
@@ -320,7 +322,7 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
             </fieldset>
           ) : null}
 
-          {asked.has(VOLUNTEER_METHODS_ITEM.id) || details.volunteerContributionMethods ? (
+          {askMethods ? (
             <Field label={VOLUNTEER_METHODS_ITEM.label} htmlFor="annexe-volunteer-methods" hint={`${VOLUNTEER_METHODS_ITEM.source}. Dites comment vous relevez le bénévolat et les dons en nature, comment vous les quantifiez (heures, quantités) et d'où vient le taux ou le prix retenu. Kledg ne fournit aucun barème.`}>
               <Textarea id="annexe-volunteer-methods" rows={4} maxLength={6000} value={details.volunteerContributionMethods ?? ''} onChange={(e) => set('volunteerContributionMethods', e.target.value || null)} />
             </Field>

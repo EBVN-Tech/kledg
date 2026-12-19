@@ -41,7 +41,7 @@ import { writeAuditLog } from '@/lib/audit'
 import { accountByRoot, accountsByCode } from '@/lib/invoices/ledger-accounts'
 import { letterLines } from '@/lib/lettering/lettering.service'
 import { RECEIPT_FILE_MESSAGES, RECEIPT_MAX_BYTES, checkReceiptFile } from '@/lib/receipts/file-type'
-import { discardObject, putReceiptObject, receiptFileData, sha256Hex, type PendingObject } from '@/lib/receipts/receipt-file-store'
+import { discardObject, putReceiptObject, readReceiptFile, receiptFileData, sha256Hex, type PendingObject } from '@/lib/receipts/receipt-file-store'
 import { configuredStorageDriver } from '@/lib/storage'
 import type { EntryDonationSource } from '@/lib/transactions/types'
 import { calendarDayOf, formatIsoDateFr, isIsoDate, isoDateToUtc } from '@/lib/utils/date'
@@ -296,4 +296,22 @@ export async function listExpenseWaivers(companyId: string, reportId: string, ac
     waivers,
     warnings: report.lines.length > 0 ? [WAIVER_MESSAGES.mileageWarning] : [],
   }
+}
+
+const DECLARATION_EXTENSIONS: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }
+
+/**
+ * The signed declaration of a waiver, for the report's own readers (the
+ * report is visible to the actor): its bytes, content type and a file name.
+ * 404 for a waiver of another report or of another company.
+ */
+export async function readWaiverDeclaration(companyId: string, reportId: string, waiverId: string, actor: ExpenseActor) {
+  const waiver = await prisma.expenseWaiver.findFirst({
+    where: { id: waiverId, reportId, report: visibleTo(companyId, actor) },
+    select: { declarationFileId: true, date: true, report: { select: { number: true } } },
+  })
+  if (!waiver) throw new NotFoundError(REPORT_NOT_FOUND)
+  const file = await readReceiptFile(companyId, waiver.declarationFileId)
+  const extension = DECLARATION_EXTENSIONS[file.contentType] ?? 'bin'
+  return { bytes: file.bytes, contentType: file.contentType, fileName: `declaration-abandon-${waiver.report.number}-${calendarDayOf(waiver.date)}.${extension}` }
 }

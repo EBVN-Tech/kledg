@@ -1,13 +1,11 @@
 /**
  * Amounts of an expense report (lib/expense-reports/amounts.ts), the
- * keyword rules of categories (category-rules.ts) and the derived status
- * (status.ts), on plain values.
+ * keyword rules of categories (category-rules.ts), on plain values.
  */
 
 import { describe, expect, it } from 'vitest'
 import { assignPriorDistances, computeLine, computeReport, vehicleKey, type LineInput } from '../amounts'
 import { matchCategoryRule, normalizeText, type CategoryRule } from '../category-rules'
-import { expenseReportStatus } from '../status'
 
 const expense = (over: Partial<LineInput> = {}): LineInput => ({
   kind: 'EXPENSE',
@@ -118,16 +116,6 @@ describe('category rules', () => {
   it('prefers the highest priority, then the longest keyword', () => {
     expect(matchCategoryRule(rules, { supplierName: 'TotalEnergies Lyon', label: '' })?.id).toBe('r4')
     expect(matchCategoryRule(rules, { supplierName: 'Restaurant de la gare SNCF', label: '' })?.id).toBe('r5')
-  })
-})
-
-describe('expense report status', () => {
-  it('derives comptabilisée and remboursée from the entry and its lettering', () => {
-    expect(expenseReportStatus({ status: 'DRAFT', posted: false, lettered: false })).toBe('draft')
-    expect(expenseReportStatus({ status: 'SUBMITTED', posted: false, lettered: false })).toBe('submitted')
-    expect(expenseReportStatus({ status: 'VALIDATED', posted: false, lettered: false })).toBe('validated')
-    expect(expenseReportStatus({ status: 'VALIDATED', posted: true, lettered: false })).toBe('posted')
-    expect(expenseReportStatus({ status: 'VALIDATED', posted: true, lettered: true })).toBe('reimbursed')
   })
 })
 

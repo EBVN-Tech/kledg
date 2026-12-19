@@ -70,7 +70,7 @@ export function registerExpenseReportReadTools(server: McpServer, access: McpAcc
       title: 'Notes de frais',
       description: describeTool({
         summary:
-          'Lists the expense reports (notes de frais) of a company, latest period first: number, claimant (salarié, dirigeant or associé), period, total owed, recoverable VAT and status (draft, submitted, validated, posted, reimbursed: reimbursed is derived from the lettering of the claimant account). A user who cannot validate reports only sees their own.',
+          'Lists the expense reports (notes de frais) of a company, latest period first: number, claimant (salarié, dirigeant or associé), period, total owed, recoverable VAT and status (draft, submitted, validated, posted, reimbursed, abandoned: reimbursed is derived from the lettering of the claimant account, abandoned when the waivers of a volunteer make the whole total). A user who cannot validate reports only sees their own.',
         access: 'read',
         permission: { entries: ['read'] },
         amounts: 'euros',

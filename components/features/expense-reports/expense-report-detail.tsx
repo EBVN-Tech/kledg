@@ -21,10 +21,12 @@ import { formatVatRate } from '@/lib/invoices/amounts'
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from '@/lib/expense-reports/categories'
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
 import { CLAIMANT_KIND_LABELS, EXPENSE_STATUS_LABELS, EXPENSE_STATUS_TONES, type ClaimantKind, type ExpenseReportStatus } from '@/lib/expense-reports/status'
+import { formatCentsFr } from '@/lib/utils/money'
 // LAW-MISSING: the account of meals while travelling (6256 missions), PCG list art. 1121-1: no @kledg/law function
 // gives it; Kledg's categories set it (the claimant accounts: ./claimant-accounts)
 const MEALS_ACCOUNT = EXPENSE_CATEGORIES.MEALS.account as string
 import { ExpenseTotals } from './expense-totals'
+import { ExpenseWaivers } from './expense-waivers'
 import type { MealLineTreatment, MealTaker } from '@/lib/expense-reports/exploitant-meals'
 import { MealTreatmentNote } from './meal-split-note'
 import { claimantAccount } from './claimant-accounts'
@@ -50,6 +52,8 @@ export interface ExpenseReportDetailData {
   totalInclTaxCents: number
   recoverableVatCents: number
   totalExpenseCents: number
+  /** The sum of the waivers recorded on the report (abandon de frais), 0 without waiver. */
+  waivedCents: number
   vatByRate: Array<{ vatRateBp: number; recoverableVatCents: number }>
   letteringCode: string | null
   entry: { id: string; entryNumber: string; status: string } | null
@@ -304,6 +308,7 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge tone={EXPENSE_STATUS_TONES[report.status]}>{EXPENSE_STATUS_LABELS[report.status]}</StatusBadge>
           {report.letteringCode ? <StatusBadge tone="success">Lettrée {report.letteringCode}</StatusBadge> : null}
+          {report.waivedCents > 0 ? <span className="text-sm">{`Montant abandonné\u00a0: ${formatCentsFr(report.waivedCents)}`}</span> : null}
           {report.entry ? (
             <Link href={`/${companyId}/entries/${report.entry.id}`} className="text-link text-sm underline-offset-4 hover:underline">
               Écriture n° {report.entry.entryNumber} ({report.entry.status === 'validated' ? 'validée' : 'brouillon'})
@@ -332,7 +337,18 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
           Renvoyée par le valideur&nbsp;: {report.returnNote}
         </p>
       ) : null}
+      {report.status === 'abandoned' && !report.letteringCode ? (
+        <p role="note" className="border-warning max-w-prose rounded-md border px-3 py-2 text-sm">
+          Tous les frais sont abandonnés, mais la note n’est pas lettrée avec ses écritures d’abandon. Lettrez-la{' '}
+          <Link href={`/${companyId}/lettering`} className="text-link underline-offset-4 hover:underline">
+            dans Lettrage
+          </Link>
+          .
+        </p>
+      ) : null}
       {report.status === 'validated' && !mayPost ? <AccessNotice>{denied('comptabiliser les notes de frais')}</AccessNotice> : null}
+
+      <ExpenseWaivers companyId={companyId} report={report} onChanged={reload} />
 
       <Card>
         <CardHeader>

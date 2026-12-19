@@ -24,7 +24,7 @@ export interface FundEntryLine {
 }
 
 export function fundEntryDescription(kind: ClosureKind, tagName: string): string {
-  return `${kind === 'report' ? 'Report en fonds dédiés' : 'Utilisation de fonds dédiés'} : ${tagName}`
+  return `${kind === 'report' ? 'Report en fonds dédiés' : 'Utilisation de fonds dédiés'}\u00a0: ${tagName}`
 }
 
 const labelOf = (code: string): string => ANC_2018_06_ACCOUNTS.find((a) => a.code === code)?.label ?? code

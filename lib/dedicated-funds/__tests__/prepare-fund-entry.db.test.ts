@@ -73,7 +73,7 @@ describe.skipIf(!available)('prepare the entry of a dedicated fund (PostgreSQL)'
     expect(entry.status).toBe('draft')
     expect(entry.journal.code).toBe('OD')
     expect(entry.date.toISOString().slice(0, 10)).toBe('2026-12-31')
-    expect(entry.description).toBe("Report en fonds dédiés : Camp d'été")
+    expect(entry.description).toBe("Report en fonds dédiés\u00a0: Camp d'été")
     expect(entry.lines.map((l) => [l.account.code, l.debit.toString(), l.credit.toString()])).toEqual([
       ['6894', '5000', '0'],
       ['194', '0', '5000'],
@@ -126,7 +126,7 @@ describe.skipIf(!available)('prepare the entry of a dedicated fund (PostgreSQL)'
     })
     const { entryId } = await prepare.prepareFundEntry(b.companyId, utilisation)
     const entry = await entryOf(entryId)
-    expect(entry.description).toBe("Utilisation de fonds dédiés : Camp d'été")
+    expect(entry.description).toBe("Utilisation de fonds dédiés\u00a0: Camp d'été")
     expect(entry.date.toISOString().slice(0, 10)).toBe('2027-12-31')
     expect(entry.lines.map((l) => [l.account.code, l.debit.toString(), l.credit.toString()])).toEqual([
       ['194', '3000', '0'],

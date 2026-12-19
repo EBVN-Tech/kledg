@@ -38,7 +38,7 @@ export const PrepareFundEntrySchema = z.object({
   companyId: z.string().min(1).max(64),
   fiscalYearId: z.string({ error: "L'exercice est requis" }).min(1, "L'exercice est requis").max(64),
   tagId: z.string({ error: "L'étiquette est requise" }).min(1, "L'étiquette est requise").max(64),
-  kind: z.enum(['report', 'utilisation'], { error: 'Type invalide : report ou utilisation' }),
+  kind: z.enum(['report', 'utilisation'], { error: 'Type invalide\u00a0: report ou utilisation' }),
   amountCents: z.number({ error: 'Montant invalide' }).int('Montant en centimes attendu'),
 })
 export type PrepareFundEntryInput = Omit<z.infer<typeof PrepareFundEntrySchema>, 'companyId'>

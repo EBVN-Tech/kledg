@@ -21,7 +21,7 @@ describe('draft entry of a report or a utilisation (ANC 2018-06 art. 132-1, 132-
   })
 
   it('labels the entry with the project', () => {
-    expect(fundEntryDescription('report', "Camp d'été")).toBe("Report en fonds dédiés : Camp d'été")
-    expect(fundEntryDescription('utilisation', "Camp d'été")).toBe("Utilisation de fonds dédiés : Camp d'été")
+    expect(fundEntryDescription('report', "Camp d'été")).toBe("Report en fonds dédiés\u00a0: Camp d'été")
+    expect(fundEntryDescription('utilisation', "Camp d'été")).toBe("Utilisation de fonds dédiés\u00a0: Camp d'été")
   })
 })

@@ -65,6 +65,7 @@ export function isVolunteerKind(value: unknown): value is VolunteerKind {
 /** Bounds shared by the API and the dialog. */
 export const MAX_HOURS_HUNDREDTHS = 10_000_000 // 100 000 h
 export const MAX_RATE_CENTS = 999_999 // 9 999,99 € per hour
+export const MAX_AMOUNT_CENTS = 99_999_999_999 // 999 999 999,99 €
 export const MAX_SOURCE_LENGTH = 120
 export const MAX_DESCRIPTION_LENGTH = 200
 

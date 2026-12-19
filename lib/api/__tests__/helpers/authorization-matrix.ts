@@ -558,6 +558,7 @@ export const ROUTE_MODULES = {
   expenseWorkflow: () => import('@/app/api/expense-reports/[id]/workflow/route'),
   expensePost: () => import('@/app/api/expense-reports/[id]/post/route'),
   expenseReimbursement: () => import('@/app/api/expense-reports/[id]/reimbursement/route'),
+  expenseWaiverDeclaration: () => import('@/app/api/expense-reports/[id]/waiver-declaration/route'),
   expenseReceipts: () => import('@/app/api/expense-reports/receipts/route'),
   expenseMealRule: () => import('@/app/api/expense-reports/meal-rule/route'),
   expenseClaimants: () => import('@/app/api/expense-claimants/route'),
@@ -1156,7 +1157,9 @@ export const READS: Call[] = [
 /**
  * Reads of company A that do not answer 200 with the seeded data: those that
  * reach the bank (Qonto, Ponto: the call fails locally, closed port) and the
- * fee preview of a convention without subsidiary (400). The viewer is let
+ * fee preview of a convention without subsidiary (400), and the waiver
+ * declaration of a report that is not posted (409 for a validator, 404 for a
+ * viewer, who sees no one else's report). The viewer is let
  * through (not 401 nor 403), the non-member gets a 404, anonymous a 401.
  * KLEDG-R3-AUTHZ-06.
  */
@@ -1170,6 +1173,7 @@ export const READS_LET_THROUGH: Call[] = [
   { label: 'read Qonto statement', route: 'qontoStatement', method: 'GET', path: () => `/api/qonto/statements/st-1?companyId=${A()}`, params: () => ({ id: 'st-1' }) },
   { label: 'download Qonto statement', route: 'qontoStatementProxy', method: 'GET', path: () => `/api/qonto/statements/st-1/proxy?companyId=${A()}`, params: () => ({ id: 'st-1' }) },
   { label: 'list Qonto receipts of a transaction', route: 'qontoTransactionAttachments', method: 'GET', path: () => `/api/qonto/transactions/${ids.aTransaction}/attachments?companyId=${A()}`, params: p({ id: () => ids.aTransaction }) },
+  { label: 'expense waiver declaration', route: 'expenseWaiverDeclaration', method: 'GET', path: () => `/api/expense-reports/${ids.aValidatedReport}/waiver-declaration`, params: p({ id: () => ids.aValidatedReport }) },
 ]
 
 /** The user's own dashboard of company A: every member, a viewer included (a preference); non-member 404, anonymous 401. */

@@ -465,8 +465,8 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | | Gestionnaires | Couverts par un outil | Exclus |
 | --- | --- | --- | --- |
 | Qui modifient des données (POST, PUT, PATCH, DELETE) | 252 | 202 | 50 |
-| Lectures (GET) | 192 | 159 | 33 |
-| Total | 444 | 361 | 83 |
+| Lectures (GET) | 193 | 159 | 34 |
+| Total | 445 | 361 | 84 |
 
 ### Exclusions
 
@@ -483,6 +483,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | Suppression d'une société | Suppression définitive d'une société : les livres sont conservés 10 ans (Code de commerce art. L123-22) ; une société qui en tient s'archive (archive_company), seule une société vide se supprime, dans Kledg. | 1 (1) |
 | Connexion d'une banque | Connexion d'une banque et identifiants des prestataires (consentement et authentification forte à la banque, secrets) ; restent dans l'interface. | 16 (11) |
 | Documents de l'approbation | Documents de l'approbation des comptes, générés et signés dans Kledg (voir « Ce que le serveur ne fait pas »). | 1 (0) |
+| Déclaration d'abandon de frais | Déclaration d'abandon de frais d'un bénévole : un PDF que le trésorier imprime et fait signer, sans donnée comptable qu'un assistant ne trouve pas dans la note de frais. | 1 (0) |
 | Factures de frais de gestion | Génération des factures de frais de gestion, décision du mainteneur du 2026-10-04 (voir « Ce que le serveur ne fait pas »). | 1 (1) |
 | E-mails entrants | Webhook du fournisseur d'e-mails entrants (adresse des justificatifs), authentifié par sa signature, jamais appelé par un utilisateur. | 1 (1) |
 | Boîte e-mail des justificatifs | Boîte e-mail relevée pour les justificatifs (serveur, identifiant, mot de passe ou compte Google ou Microsoft) ; ses identifiants restent dans l'interface, comme ceux d'une banque. | 7 (5) |
@@ -748,6 +749,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `POST /api/expense-claimants` | expenses:validate | `manage_expense_settings` (CT) |
 | `POST /api/expense-reports/[id]/post` | entries:create | `manage_expense_report` (CT) |
 | `DELETE /api/expense-reports/[id]/post` | entries:delete | `manage_expense_report` (CT) |
+| `GET /api/expense-reports/[id]/waiver-declaration` | entries:read | Exclu : déclaration d'abandon de frais |
 | `GET /api/expense-reports/[id]/reimbursement` | expenses:validate, entries:read | `manage_expense_report` (CT) ; Action reimbursement_candidates, en lecture. |
 | `POST /api/expense-reports/[id]/reimbursement` | expenses:validate, entries:update | `manage_expense_report` (CT) |
 | `GET /api/expense-reports/[id]/analytics` | entries:read | `set_document_analytics` (B) |

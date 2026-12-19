@@ -13,9 +13,12 @@ const db = vi.hoisted(() => ({
   company: { findUnique: vi.fn() },
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
+// The report lookup lives next to the workflow service: keep its audit import (session, auth) out of this test
+vi.mock('@/lib/audit', () => ({ writeAuditLog: vi.fn() }))
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 import { pdfTextLines } from '@/lib/receipts/read/pdf-text'
+import { AMOUNT_ERRORS } from '@/lib/utils/money'
 import type { ExpenseActor } from '../actor'
 import { generateWaiverDeclaration, remainingCents, WaiverDeclarationQuerySchema } from '../waiver-declaration.service'
 
@@ -57,7 +60,7 @@ describe('WaiverDeclarationQuerySchema', () => {
     ['0.00', 'Le montant abandonné doit être supérieur à 0'],
     ['-5', 'Le montant abandonné doit être supérieur à 0'],
     ['12.345', 'Deux décimales au maximum'],
-    ['abc', 'Montant invalide (exemple : 1 234,56)'],
+    ['abc', AMOUNT_ERRORS.invalid],
   ])('refuses the amount %s with a French message', (amount, message) => {
     const result = WaiverDeclarationQuerySchema.safeParse({ amount })
     expect(result.success).toBe(false)

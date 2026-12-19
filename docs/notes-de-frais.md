@@ -163,6 +163,14 @@ Bloc **Remboursement** de la fiche, `GET|POST /api/expense-reports/[id]/reimburs
 - Les lignes choisies doivent faire exactement le montant de la note (un ou plusieurs virements) : Kledg n'a pas de lettrage partiel ([lettrage et tiers](lettrage-et-tiers.md#lettrage)). Le service de lettrage lettre la ligne du bénéficiaire avec elles (écritures validées, même exercice, groupe équilibré, verrou par compte), et la note devient **remboursée**.
 - Le statut se déduit du lettrage : lettrer les lignes à la main dans Lettrage rembourse aussi la note, et les délettrer la ramène à comptabilisée. Un remboursement sur l'exercice suivant se lettre avec les à-nouveaux dans Lettrage.
 
+## Déclaration d'abandon de frais
+
+`GET /api/expense-reports/[id]/waiver-declaration?amount=12.34` (association, bénévole). Le PDF que le trésorier imprime et fait signer : l'association, le bénévole, le numéro et la période de la note, le total de la note, le montant abandonné, la phrase « certifie renoncer au remboursement des frais ci-dessus et les laisser à l'association en tant que don », puis des blancs pour la date et la signature. Générée à la demande, jamais stockée (`lib/expense-reports/waiver-declaration.service.tsx`, gabarit `lib/pdf/templates/expense-waiver-declaration-pdf.tsx`).
+
+- **Montant** : `amount` en euros (`12.34` ou `12,34`), strictement positif, deux décimales au plus, au plus le montant restant de la note (400 avec un message en français sinon). Sans `amount`, la déclaration porte sur le montant restant, qui est le total de la note tant que les abandons ne sont pas enregistrés (`remainingCents`).
+- **Note** : comptabilisée et d'un bénéficiaire Bénévole, sinon 409 ; une note d'une autre société donne 404, comme pour un membre qui ne voit que ses propres notes. Même droit que `GET /api/expense-reports/[id]` (`entries:read`, 403 sinon).
+- **Source** : BOI-IR-RICI-250-20 §170 à 240 : le bénévole renonce par écrit, l'association conserve la déclaration à l'appui de sa comptabilité.
+
 ## Catégories automatiques
 
 `GET|POST /api/expense-category-rules`, `PATCH|DELETE /api/expense-category-rules/[id]`. Un mot-clé trouvé dans le fournisseur ou le libellé, sans tenir compte des majuscules ni des accents, propose la catégorie (et le compte s'il est donné) : « sncf » pour Transport par exemple. La plus forte priorité l'emporte, puis le mot-clé le plus long. L'éditeur applique la règle quand la ligne est encore en « Autre dépense » ; le serveur l'applique à une ligne reçue sans catégorie (outil MCP). Les règles d'affectation des transactions (`lib/transactions`) servent un autre besoin (plusieurs champs bancaires, écriture complète) : une simple table de mots-clés par société suffit et reste prévisible. Aucun mot-clé n'est compilé en expression régulière.

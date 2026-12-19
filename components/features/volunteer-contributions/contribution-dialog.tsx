@@ -84,6 +84,7 @@ export function ContributionDialog({ companyId, fiscalYear, open, onOpenChange, 
   const [saving, setSaving] = React.useState(false)
   const [serverError, setServerError] = React.useState<string | null>(null)
   const [confirmLeave, setConfirmLeave] = React.useState(false)
+  const errorAlert = React.useRef<HTMLDivElement>(null)
   const refs = React.useRef<Partial<Record<ContributionField, HTMLInputElement | null>>>({})
   const ref = React.useCallback(
     (field: ContributionField) => (node: HTMLInputElement | null) => {
@@ -103,6 +104,11 @@ export function ContributionDialog({ companyId, fiscalYear, open, onOpenChange, 
     }
     wasOpen.current = open
   }, [open, fiscalYear.startDate, fiscalYear.endDate])
+
+  // The focused control is disabled while saving: after a refusal the focus goes to the message
+  React.useEffect(() => {
+    if (serverError) errorAlert.current?.focus()
+  }, [serverError])
 
   const check = validateContribution(values, year)
   // Errors appear after a first submit, then follow the typing; the typed-text errors of the inputs show at once
@@ -260,7 +266,7 @@ export function ContributionDialog({ companyId, fiscalYear, open, onOpenChange, 
                   Montant valorisé&nbsp;: {check.amountCents === null ? 'à calculer' : formatCentsFr(check.amountCents)}
                 </p>
                 {errors.amount ? (
-                  <p role="alert" className="text-destructive text-sm">
+                  <p aria-live="polite" className="text-destructive text-sm">
                     {errors.amount}
                   </p>
                 ) : null}
@@ -271,7 +277,7 @@ export function ContributionDialog({ companyId, fiscalYear, open, onOpenChange, 
             ) : null}
 
             {serverError ? (
-              <Alert variant="destructive" role="alert">
+              <Alert ref={errorAlert} tabIndex={-1} variant="destructive" role="alert">
                 <AlertDescription>{serverError}</AlertDescription>
               </Alert>
             ) : null}

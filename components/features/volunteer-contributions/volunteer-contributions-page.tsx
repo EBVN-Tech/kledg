@@ -84,6 +84,7 @@ function Totals({ destinationCents, categoryCents }: { destinationCents: number;
  */
 export function VolunteerContributionsPage({ companyId }: { companyId: string }) {
   const { can, denied } = useCompanyAccess()
+  const canRead = can({ entries: ['read'] })
   const canCreate = can({ entries: ['create'] })
   const [fiscalYearId, setFiscalYearId] = React.useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = React.useState(false)
@@ -91,7 +92,7 @@ export function VolunteerContributionsPage({ companyId }: { companyId: string })
 
   const query = new URLSearchParams({ companyId })
   if (fiscalYearId) query.set('fiscalYearId', fiscalYearId)
-  const { data, error, loading, reload } = useJson<VolunteerContributionsOverview>(`/api/volunteer-contributions?${query}`, LOAD_FALLBACK)
+  const { data, error, loading, reload } = useJson<VolunteerContributionsOverview>(canRead ? `/api/volunteer-contributions?${query}` : null, LOAD_FALLBACK)
 
   const report = data?.report ?? null
   const closed = report?.fiscalYear.closed ?? false
@@ -99,6 +100,7 @@ export function VolunteerContributionsPage({ companyId }: { companyId: string })
   const open = () => setDialogOpen(true)
 
   function body() {
+    if (!canRead) return null
     if (loading || (!data && !error)) return <ContributionsSkeleton />
     if (error || !data) {
       return <EmptyState bordered title="Les contributions ne se sont pas chargées" description={error ?? LOAD_FALLBACK} action={<Button size="sm" onClick={reload}>Réessayer</Button>} />
@@ -152,7 +154,7 @@ export function VolunteerContributionsPage({ companyId }: { companyId: string })
         description={DESCRIPTION}
         actions={
           report ? (
-            <Button ref={valoriser} onClick={open} disabled={!canValue}>
+            <Button ref={valoriser} onClick={open} disabled={!canValue} aria-describedby={closed ? 'contributions-closed' : undefined}>
               Valoriser
             </Button>
           ) : null
@@ -175,9 +177,14 @@ export function VolunteerContributionsPage({ companyId }: { companyId: string })
               ))}
             </SelectContent>
           </Select>
-          {closed ? <p className="text-muted-foreground w-max max-w-prose text-sm">{CLOSED_YEAR}</p> : null}
         </div>
       ) : null}
+      {closed ? (
+        <p id="contributions-closed" className="text-muted-foreground max-w-prose text-sm">
+          {CLOSED_YEAR}
+        </p>
+      ) : null}
+      {!canRead ? <AccessNotice>{denied('consulter les contributions en nature')}</AccessNotice> : null}
       {report && !canCreate ? <AccessNotice>{denied('valoriser une contribution')}</AccessNotice> : null}
       {body()}
       {report ? <ContributionDialog companyId={companyId} fiscalYear={{ id: report.fiscalYear.id, startDate: report.fiscalYear.startDate, endDate: report.fiscalYear.endDate }} open={dialogOpen} onOpenChange={setDialogOpen} onCreated={reload} returnFocusTo={valoriser} /> : null}

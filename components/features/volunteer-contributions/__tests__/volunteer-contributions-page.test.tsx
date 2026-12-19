@@ -121,7 +121,7 @@ describe('Contributions en nature page', () => {
     const line = await screen.findByText('Cet exercice est clôturé : aucune contribution ne peut y être valorisée.')
     expect(line.closest('.w-48')).toBeNull()
     expect(line.className).not.toContain('w-max')
-    expect(screen.getByRole('button', { name: 'Valoriser' })).toHaveAccessibleDescription('Cet exercice est clôturé : aucune contribution ne peut y être valorisée.')
+    expect(screen.getByRole('button', { name: 'Valoriser' })).toHaveAccessibleDescription('Cet exercice est clôturé\u00a0: aucune contribution ne peut y être valorisée.')
   })
 
   it('shows the access notice, no retry and no request when the role cannot read entries', async () => {

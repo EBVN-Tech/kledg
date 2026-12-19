@@ -144,3 +144,37 @@ describe('coefficient de déduction', () => {
     expect(computeLine(expense({ franchise: true }), company)).toMatchObject({ recoverableVatCents: 0, reason: 'franchise' })
   })
 })
+
+describe('volunteer trips at the association rate (plan Q25)', () => {
+  const volunteerTrip = (over: Partial<LineInput> = {}): LineInput =>
+    trip({ date: '2026-03-10', fiscalPower: null, electric: false, distanceKm: 120, volunteer: true, volunteerRateMilli: 335, ...over })
+
+  it('pays 120 km by car at 0,335 €/km of 2026 40,20 €', () => {
+    expect(computeLine(volunteerTrip(), company)).toMatchObject({ amountInclTaxCents: 4_020, expenseCents: 4_020, vatCents: 0, scaleYear: 2026, powerClass: null, error: null })
+  })
+
+  it('rounds distance x rate half up to the cent (7 km at 0,335 is 2,35 €)', () => {
+    expect(computeLine(volunteerTrip({ distanceKm: 7 }), company).amountInclTaxCents).toBe(235)
+  })
+
+  it('ignores fiscal power, electric and the distance already counted (no annual bands)', () => {
+    const noisy = volunteerTrip({ fiscalPower: 7, electric: true, priorDistanceKm: 30_000 })
+    expect(computeLine(noisy, company).amountInclTaxCents).toBe(4_020)
+  })
+
+  it('refuses a year without a rate, naming the year and the vehicle, never falling back to the salaried scale', () => {
+    expect(computeLine(volunteerTrip({ volunteerRateMilli: null }), company)).toMatchObject({
+      amountInclTaxCents: 0,
+      error: 'Aucun taux au km des bénévoles n’est saisi pour 2026 (voiture). Ajoutez-le dans les réglages des notes de frais, carte « Barème des bénévoles ».',
+    })
+    expect(computeLine(volunteerTrip({ vehicleType: 'MOPED', volunteerRateMilli: null }), company).error).toContain('pour 2026 (deux-roues)')
+  })
+
+  it('leaves a salaried trip exactly as before when the line is not a volunteer one', () => {
+    expect(computeLine(trip({ volunteerRateMilli: 335 }), company)).toMatchObject({ powerClass: '5 CV' })
+  })
+
+  it('ignores a volunteer rate on an expense line', () => {
+    expect(computeLine(expense({ volunteer: true, volunteerRateMilli: 335 }), company)).toMatchObject({ amountInclTaxCents: 11_000, error: null })
+  })
+})

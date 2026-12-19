@@ -13,6 +13,8 @@ import {
   SOURCE_MAX_LENGTH,
   formatRate,
   maxRateYear,
+  missingRateMessage,
+  volunteerClassOf,
   parseRateText,
   rateMilliOf,
   sourceError,
@@ -114,5 +116,21 @@ describe('source and year', () => {
     expect(yearError(2028, NOW)).toBe(RATE_MESSAGES.yearRange(2027))
     expect(yearError(2026.5, NOW)).toBe('Saisissez une année à quatre chiffres, par exemple 2026.')
     expect(yearError('2026', NOW)).toBe(RATE_MESSAGES.year)
+  })
+})
+
+describe('missingRateMessage (the refusal shared by the editor and the server)', () => {
+  it('names the year and the vehicle and points to the expense settings', () => {
+    expect(missingRateMessage(2026, 'CAR')).toBe('Aucun taux au km des bénévoles n’est saisi pour 2026 (voiture). Ajoutez-le dans les réglages des notes de frais, carte « Barème des bénévoles ».')
+    expect(missingRateMessage(2025, 'TWO_WHEELER')).toContain('pour 2025 (deux-roues)')
+  })
+})
+
+describe('volunteerClassOf', () => {
+  it('maps a car to CAR, and a motorcycle or a moped to TWO_WHEELER', () => {
+    expect(volunteerClassOf('CAR')).toBe('CAR')
+    expect(volunteerClassOf('MOTORCYCLE')).toBe('TWO_WHEELER')
+    expect(volunteerClassOf('MOPED')).toBe('TWO_WHEELER')
+    expect(volunteerClassOf(null)).toBe('CAR')
   })
 })

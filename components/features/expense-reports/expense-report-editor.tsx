@@ -15,6 +15,7 @@ import { DateInput } from '@/components/ui/date-input'
 import { Input } from '@/components/ui/input'
 import { AmountInput } from '@/components/ui/amount-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Amount, Field, HelpTip } from '@/components/shared'
 import { responseError } from '@/hooks/use-cursor-list'
 import { commonVatRatesBp, formatVatRate, frenchVatRatesBp } from '@/lib/invoices/amounts'
@@ -27,11 +28,15 @@ import { matchCategoryRule, type CategoryRule } from '@/lib/expense-reports/cate
 import { VEHICLE_LABELS, type VehicleType } from '@/lib/expense-reports/mileage-scale'
 import { CLAIMANT_KIND_LABELS, type ClaimantKind } from '@/lib/expense-reports/status'
 import { RECOVERY_LABELS } from '@/lib/expense-reports/vat-recovery'
+import { volunteerClassOf } from '@/lib/expense-reports/volunteer-mileage-rate-rules'
 import { localDateToIso } from '@/lib/utils/date'
 import { ExpenseTotals } from './expense-totals'
 import { mealLineTreatment } from '@/lib/expense-reports/exploitant-meals'
 import type { MealRuleView } from '@/lib/expense-reports/meal-rule.service'
 import { MealTreatmentNote } from './meal-split-note'
+import { useRefreshWhenVisible, useVolunteerRates } from './use-volunteer-rates'
+import { VolunteerTripOutcome } from './volunteer-trip-outcome'
+import { isUncounted, rateKey, volunteerTripView, type ClaimantMode, type VolunteerRatesState, type VolunteerTripView } from './volunteer-trip'
 import { lowValueGift, mileageAllowance, simplifiedInvoiceMentions, vatRates } from '@kledg/law'
 import { formatEuros, lawToday } from '@/lib/utils/law-format'
 
@@ -82,15 +87,17 @@ const lineSchema = z.object({
   giftBeneficiary: z.string().max(200),
 })
 
-const formSchema = z
-  .object({
-    claimantId: z.string(),
-    label: z.string().max(200),
-    periodStart: z.string().min(1, 'Le début de la période est requis'),
-    periodEnd: z.string().min(1, 'La fin de la période est requise'),
-    lines: z.array(lineSchema),
-  })
-  .superRefine((values, ctx) => {
+const formObject = z.object({
+  claimantId: z.string(),
+  label: z.string().max(200),
+  periodStart: z.string().min(1, 'Le début de la période est requis'),
+  periodEnd: z.string().min(1, 'La fin de la période est requise'),
+  lines: z.array(lineSchema),
+})
+
+/** The form rules; fiscal power is asked of every claimant but a volunteer (their trips are paid by the association's rate). */
+const formSchemaWith = (requireFiscalPower: () => boolean) =>
+  formObject.superRefine((values, ctx) => {
     values.lines.forEach((line, i) => {
       if (line.kind === 'EXPENSE' && (line.amountInclTaxCents === null || line.amountInclTaxCents <= 0)) {
         ctx.addIssue({ code: 'custom', path: ['lines', i, 'amountInclTaxCents'], message: 'Montant payé requis' })
@@ -98,13 +105,13 @@ const formSchema = z
       if (line.kind === 'MILEAGE' && !(Number(line.distanceKm) > 0 && Number.isInteger(Number(line.distanceKm)))) {
         ctx.addIssue({ code: 'custom', path: ['lines', i, 'distanceKm'], message: 'Distance en kilomètres entiers' })
       }
-      if (line.kind === 'MILEAGE' && line.vehicleType !== 'MOPED' && !(Number(line.fiscalPower) >= 1)) {
+      if (line.kind === 'MILEAGE' && requireFiscalPower() && line.vehicleType !== 'MOPED' && !(Number(line.fiscalPower) >= 1)) {
         ctx.addIssue({ code: 'custom', path: ['lines', i, 'fiscalPower'], message: 'Puissance fiscale requise' })
       }
     })
   })
 
-export type ExpenseFormValues = z.infer<typeof formSchema>
+export type ExpenseFormValues = z.infer<typeof formObject>
 export type ExpenseFormLine = ExpenseFormValues['lines'][number]
 
 interface ClaimantOption {
@@ -160,9 +167,17 @@ export const emptyExpenseLine = (kind: 'EXPENSE' | 'MILEAGE', date: string): Exp
   giftBeneficiary: '',
 })
 
-/** The lines as the amounts module reads them (invalid fields count as empty). */
-function lineInputsOf(lines: readonly ExpenseFormLine[]): LineInput[] {
+/**
+ * The lines as the amounts module reads them (invalid fields count as empty).
+ * `volunteerRates`: the claimant is a volunteer, their trips are paid at these
+ * rates (a missing one leaves the trip without an amount, never on the
+ * salaried scale); null: a salaried trip.
+ */
+function lineInputsOf(lines: readonly ExpenseFormLine[], volunteerRates: ReadonlyMap<string, { rateMilli: number }> | null): LineInput[] {
   return lines.map((line) => ({
+    ...(volunteerRates && line.kind === 'MILEAGE'
+      ? { volunteer: true, volunteerRateMilli: volunteerRates.get(rateKey(Number(line.date.slice(0, 4)), volunteerClassOf(line.vehicleType)))?.rateMilli ?? null }
+      : {}),
     kind: line.kind,
     date: line.date,
     category: (line.kind === 'MILEAGE' ? 'MILEAGE' : line.category) as ExpenseCategory,
@@ -173,12 +188,18 @@ function lineInputsOf(lines: readonly ExpenseFormLine[]): LineInput[] {
     // The lines of one receipt are one bill for the ceiling of a restaurant bill, as the server counts them
     receiptKey: line.receiptAttachmentId || line.receiptReference || null,
     vehicleType: line.vehicleType,
-    fiscalPower: Number(line.fiscalPower) || null,
-    electric: line.electric,
+    fiscalPower: volunteerRates ? null : Number(line.fiscalPower) || null,
+    electric: volunteerRates ? false : line.electric,
     distanceKm: Number(line.distanceKm) || null,
     giftBeneficiary: line.kind === 'EXPENSE' ? line.giftBeneficiary || null : null,
   }))
 }
+
+const NO_RATES: ReadonlyMap<string, { rateMilli: number }> = new Map()
+const CLAIMANTS_FAILED = 'Les bénéficiaires n’ont pas pu être chargés\u00a0: le calcul des trajets attend la qualité du bénéficiaire.'
+const RATES_FAILED = 'Le barème des bénévoles n’a pas pu être chargé\u00a0: l’indemnité des trajets n’est pas calculée.'
+const UNCOUNTED_TOTALS = 'Les totaux ne comptent pas encore les trajets dont l’indemnité n’est pas calculée.'
+const VOLUNTEER_VEHICLE_HINT = 'Pas de puissance fiscale\u00a0: le barème des bénévoles est un taux au km, et la moto comme le cyclomoteur comptent comme deux-roues.'
 
 /**
  * Editor of an expense report: claimant (for a validator), period, and its
@@ -205,9 +226,14 @@ export function ExpenseReportEditor({
   const [receipts, setReceipts] = React.useState<ReceiptOption[]>([])
   const [submitting, setSubmitting] = React.useState(false)
   const [formError, setFormError] = React.useState<string | null>(null)
+  const [claimantsFailed, setClaimantsFailed] = React.useState(false)
+  const [loadAttempt, setLoadAttempt] = React.useState(0)
 
+  // Fiscal power is asked of every claimant but a volunteer, whose kind is only known once the claimants load
+  const requireFiscalPower = React.useRef(true)
+  const resolver = React.useMemo(() => zodResolver(formSchemaWith(() => requireFiscalPower.current)), [])
   const form = useForm<ExpenseFormValues>({
-    resolver: zodResolver(formSchema),
+    resolver,
     defaultValues: initial ?? { claimantId: '', label: '', periodStart: `${today.slice(0, 8)}01`, periodEnd: today, lines: [emptyExpenseLine('EXPENSE', today)] },
   })
   const { control, register, handleSubmit, formState, setValue, getValues } = form
@@ -236,12 +262,13 @@ export function ExpenseReportEditor({
       .catch((e: Error) => {
         if (cancelled) return
         setClaimants((current) => current ?? [])
+        setClaimantsFailed(canManage)
         toast.error(e.message)
       })
     return () => {
       cancelled = true
     }
-  }, [companyId, canManage, canReadReceipts])
+  }, [companyId, canManage, canReadReceipts, loadAttempt])
 
   // Never lose typed data (docs/design-system.md, Forms)
   React.useEffect(() => {
@@ -251,12 +278,34 @@ export function ExpenseReportEditor({
     return () => window.removeEventListener('beforeunload', warn)
   }, [formState.isDirty, submitting])
 
+  // The claimant decides how a trip is paid: a volunteer by the association's rate of the trip's year (KL-137)
+  const claimantId = useWatch({ control, name: 'claimantId' })
+  const claimantMode: ClaimantMode = !canManage || !claimantId ? 'other' : claimants === null ? 'pending' : claimantsFailed ? 'unknown' : claimants.find((c) => c.id === claimantId)?.kind === 'VOLUNTEER' ? 'volunteer' : 'other'
+  requireFiscalPower.current = claimantMode === 'other'
+  const retryClaimants = () => {
+    setClaimantsFailed(false)
+    setClaimants(null)
+    setLoadAttempt((n) => n + 1)
+  }
+  const rates = useVolunteerRates(companyId, claimantMode === 'volunteer')
+  const ratesState: VolunteerRatesState = rates.state
+
   // The coefficient de déduction of the line's year: the server applies the one of its day when saving
-  const inputs = assignGiftTotals(assignPriorDistances(lineInputsOf(lines ?? []), mileageBaselines), giftBaselines).map((line) => ({ ...line, deductionPercent: deductionPercentByYear[line.date.slice(0, 4)] ?? null }))
+  const volunteerRates = claimantMode === 'volunteer' ? (ratesState.status === 'ready' ? ratesState.rates : NO_RATES) : null
+  const inputs = assignGiftTotals(assignPriorDistances(lineInputsOf(lines ?? [], volunteerRates), mileageBaselines), giftBaselines).map((line) => ({ ...line, deductionPercent: deductionPercentByYear[line.date.slice(0, 4)] ?? null }))
   const totals = computeReport(inputs, { vatExempt })
+  const tripViews: Array<VolunteerTripView | null> = (lines ?? []).map((line, i) =>
+    claimantMode !== 'other' && line.kind === 'MILEAGE' ? volunteerTripView(line, claimantMode, ratesState, totals.lines[i]?.amountInclTaxCents ?? 0) : null,
+  )
+  const hasTrips = tripViews.some((view) => view !== null)
+  const uncountedTrips = (claimantMode === 'volunteer' || claimantMode === 'unknown') && tripViews.some((view) => view !== null && isUncounted(view))
+  // A trip lacks a rate: the treasurer may be setting it in another tab
+  useRefreshWhenVisible(
+    tripViews.some((view) => view?.kind === 'refused'),
+    rates.refresh,
+  )
 
   // Meals of the exploitant at a company taxed at IR: the company side and the claimant's role, for the report's last day
-  const claimantId = useWatch({ control, name: 'claimantId' })
   const periodEnd = useWatch({ control, name: 'periodEnd' })
   const hasMeals = (lines ?? []).some((l) => l.kind === 'EXPENSE' && l.category === 'MEALS')
   const [mealRule, setMealRule] = React.useState<MealRuleView | null>(null)
@@ -302,8 +351,8 @@ export function ExpenseReportEditor({
                 category: 'MILEAGE',
                 accountCode: line.accountCode || null,
                 vehicleType: line.vehicleType,
-                fiscalPower: line.vehicleType === 'MOPED' ? null : Number(line.fiscalPower),
-                electric: line.electric,
+                fiscalPower: line.vehicleType === 'MOPED' || claimantMode === 'volunteer' ? null : Number(line.fiscalPower) || null,
+                electric: claimantMode === 'volunteer' ? false : line.electric,
                 distanceKm: Number(line.distanceKm),
               }
             : {
@@ -395,11 +444,29 @@ export function ExpenseReportEditor({
           <CardDescription>Une ligne par justificatif. Un ticket à deux taux de TVA se saisit sur deux lignes.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {hasTrips && claimantMode === 'unknown' ? (
+            <div role="alert" className="text-destructive flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm">
+              <p className="min-w-0 break-words">{CLAIMANTS_FAILED}</p>
+              <Button type="button" size="sm" variant="outline" onClick={retryClaimants}>
+                Réessayer
+              </Button>
+            </div>
+          ) : null}
+          {hasTrips && claimantMode === 'volunteer' && ratesState.status === 'failed' ? (
+            <div role="alert" className="text-destructive flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm">
+              <p className="min-w-0 break-words">{RATES_FAILED}</p>
+              <Button type="button" size="sm" variant="outline" onClick={rates.retry}>
+                Réessayer
+              </Button>
+            </div>
+          ) : null}
           {fields.map((item, index) => {
             const line = lines?.[index] ?? item
             const errors = formState.errors.lines?.[index]
             const computed = totals.lines[index]
             const mileage = line.kind === 'MILEAGE'
+            const tripView = tripViews[index]
+            const volunteerTrip = mileage && claimantMode === 'volunteer'
             const category = EXPENSE_CATEGORIES[(line.category as ExpenseCategory) ?? 'OTHER'] ?? EXPENSE_CATEGORIES.OTHER
             const meal =
               mealRule && !mileage && computed && !computed.error
@@ -431,13 +498,13 @@ export function ExpenseReportEditor({
                     <Field label="Distance (km)" required error={errors?.distanceKm?.message} className="lg:col-span-2">
                       <Input {...register(`lines.${index}.distanceKm`)} inputMode="numeric" autoComplete="off" className="text-right" />
                     </Field>
-                    <Field label="Véhicule" htmlFor={`line-${index}-vehicle`} className="lg:col-span-2">
+                    <Field label="Véhicule" htmlFor={`line-${index}-vehicle`} className={volunteerTrip ? 'sm:col-span-2 lg:col-span-4' : 'lg:col-span-2'} hint={volunteerTrip ? VOLUNTEER_VEHICLE_HINT : undefined}>
                       <Controller
                         control={control}
                         name={`lines.${index}.vehicleType`}
                         render={({ field }) => (
                           <Select value={field.value} onValueChange={field.onChange}>
-                            <SelectTrigger id={`line-${index}-vehicle`} className="w-full">
+                            <SelectTrigger id={`line-${index}-vehicle`} className="w-full" aria-describedby={volunteerTrip ? `line-${index}-vehicle-hint` : undefined}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -451,21 +518,28 @@ export function ExpenseReportEditor({
                         )}
                       />
                     </Field>
-                    {line.vehicleType !== 'MOPED' ? (
+                    {claimantMode === 'pending' ? (
+                      <div className="sm:col-span-2 lg:col-span-6" data-testid="trip-claimant-skeleton">
+                        <Skeleton className="h-9 w-full" />
+                      </div>
+                    ) : null}
+                    {claimantMode === 'other' && line.vehicleType !== 'MOPED' ? (
                       <Field label="Puissance (CV)" required error={errors?.fiscalPower?.message} className="lg:col-span-2" hint="Sur la carte grise (P.6).">
                         <Input {...register(`lines.${index}.fiscalPower`)} inputMode="numeric" autoComplete="off" className="text-right" />
                       </Field>
                     ) : null}
-                    <Controller
-                      control={control}
-                      name={`lines.${index}.electric`}
-                      render={({ field }) => (
-                        <label className="flex items-center gap-2 self-end text-sm sm:col-span-2 lg:col-span-4">
-                          <Checkbox checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} />
-                          Véhicule électrique{electricIncrease(line.date) ? ` (barème majoré de ${electricIncrease(line.date)})` : ''}
-                        </label>
-                      )}
-                    />
+                    {claimantMode === 'other' ? (
+                      <Controller
+                        control={control}
+                        name={`lines.${index}.electric`}
+                        render={({ field }) => (
+                          <label className="flex items-center gap-2 self-end text-sm sm:col-span-2 lg:col-span-4">
+                            <Checkbox checked={field.value} onCheckedChange={(checked) => field.onChange(checked === true)} />
+                            Véhicule électrique{electricIncrease(line.date) ? ` (barème majoré de ${electricIncrease(line.date)})` : ''}
+                          </label>
+                        )}
+                      />
+                    ) : null}
                   </>
                 ) : (
                   <>
@@ -616,21 +690,25 @@ export function ExpenseReportEditor({
                   <Input {...register(`lines.${index}.accountCode`)} placeholder={(mileage ? EXPENSE_CATEGORIES.MILEAGE : category).account ?? 'ex. 6068'} className="font-mono" autoComplete="off" />
                 </Field>
                 <div className="flex flex-wrap items-end justify-between gap-3 sm:col-span-2 lg:col-span-12">
-                  <p className="text-muted-foreground text-xs" data-testid="line-outcome">
-                    {computed?.error ? (
-                      <span className="text-destructive">{computed.error}</span>
-                    ) : mileage ? (
-                      <>
-                        Indemnité <Amount value={(computed?.amountInclTaxCents ?? 0) / 100} />
-                        {computed?.scaleYear ? `, barème ${computed.scaleYear}, ${computed.powerClass}` : ''}
-                        {inputs[index]?.priorDistanceKm ? `, ${inputs[index].priorDistanceKm} km déjà comptés dans l’année` : ''}
-                      </>
-                    ) : (
-                      <>
-                        {RECOVERY_LABELS[computed?.reason ?? 'no-vat']}&nbsp;: <Amount value={(computed?.recoverableVatCents ?? 0) / 100} />
-                      </>
-                    )}
-                  </p>
+                  {tripView ? (
+                    <VolunteerTripOutcome view={tripView} companyId={companyId} />
+                  ) : (
+                    <p className="text-muted-foreground text-xs" data-testid="line-outcome">
+                      {computed?.error ? (
+                        <span className="text-destructive">{computed.error}</span>
+                      ) : mileage ? (
+                        <>
+                          Indemnité <Amount value={(computed?.amountInclTaxCents ?? 0) / 100} />
+                          {computed?.scaleYear ? `, barème ${computed.scaleYear}, ${computed.powerClass}` : ''}
+                          {inputs[index]?.priorDistanceKm ? `, ${inputs[index].priorDistanceKm} km déjà comptés dans l’année` : ''}
+                        </>
+                      ) : (
+                        <>
+                          {RECOVERY_LABELS[computed?.reason ?? 'no-vat']}&nbsp;: <Amount value={(computed?.recoverableVatCents ?? 0) / 100} />
+                        </>
+                      )}
+                    </p>
+                  )}
                   {meal ? <MealTreatmentNote treatment={meal} account={line.accountCode || category.account || MEALS_ACCOUNT} /> : null}
                   <Button type="button" variant="ghost" size="sm" onClick={() => remove(index)}>
                     <Trash2 aria-hidden />
@@ -657,6 +735,7 @@ export function ExpenseReportEditor({
         <CardHeader>
           <CardTitle>Totaux</CardTitle>
           {vatExempt ? <CardDescription>La société est en franchise en base de TVA (CGI art. 293 B)&nbsp;: aucune TVA n’est récupérée.</CardDescription> : null}
+          {uncountedTrips ? <CardDescription>{UNCOUNTED_TOTALS}</CardDescription> : null}
         </CardHeader>
         <CardContent className="max-w-md">
           <ExpenseTotals totals={totals} />

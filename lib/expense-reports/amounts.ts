@@ -17,7 +17,11 @@
  *   what the expense costs it.
  * - A gift line naming its beneficiary is checked against the ceiling on
  *   the gifts of the year to that beneficiary (gift-ceiling.ts).
- * - A mileage line is paid by the scale (mileage-scale.ts), without VAT.
+ * - A mileage line is paid by the scale (mileage-scale.ts), without VAT. A
+ *   volunteer's trip is paid at the association's rate of the trip's year
+ *   instead (volunteer-mileage-rate-rules.ts): distance x rate, rounded half
+ *   up to the cent, no power class and no annual bands; a year without a rate
+ *   is refused, never paid by the salaried scale.
  * - The report owes the claimant the sum of the TTC amounts; its charges
  *   and its recoverable VAT add up to that sum to the cent.
  */
@@ -26,6 +30,7 @@ import { deductibleVat } from '@kledg/law'
 import { type ExpenseCategory } from './categories'
 import { mileageAllowance, type VehicleType } from './mileage-scale'
 import { formatCentsFr } from '@/lib/utils/money'
+import { missingRateMessage, volunteerClassOf } from './volunteer-mileage-rate-rules'
 import { recoverableVat, vatIncludedCents, VAT_TOLERANCE_CENTS, type ReceiptKind, type RecoveryReason } from './vat-recovery'
 
 export interface LineInput {
@@ -51,6 +56,10 @@ export interface LineInput {
   distanceKm?: number | null
   /** Distance of the same vehicle already counted in the year before this trip (assignPriorDistances). */
   priorDistanceKm?: number | null
+  /** The claimant is a volunteer: a trip is paid at the association's rate, not by the salaried scale. */
+  volunteer?: boolean
+  /** Volunteer trip: the association's rate of the trip's year for its class, in thousandths of a euro per km; null: none is set. */
+  volunteerRateMilli?: number | null
   /**
    * Provisional coefficient de déduction of the company on the line's day,
    * in whole percent (lib/vat-deduction/coefficient.ts); null or absent:
@@ -91,6 +100,20 @@ export interface ReportTotals {
 
 const yearOf = (day: string) => Number(day.slice(0, 4))
 
+/** distance x rate (thousandths of a euro per km) in cents, rounded half up: the one formula of the server and the editor. */
+export const volunteerAllowanceCents = (distanceKm: number, rateMilli: number): number => Math.floor((distanceKm * rateMilli + 5) / 10)
+
+function volunteerTrip(line: LineInput): ComputedLine {
+  const year = yearOf(line.date)
+  const base = { vatCents: 0, recoverableVatCents: 0, reason: 'no-vat' as const, powerClass: null }
+  if (line.volunteerRateMilli == null) {
+    const error = missingRateMessage(year, volunteerClassOf(line.vehicleType))
+    return { ...base, amountInclTaxCents: 0, expenseCents: 0, scaleYear: null, error }
+  }
+  const cents = volunteerAllowanceCents(Math.max(0, line.distanceKm ?? 0), line.volunteerRateMilli)
+  return { ...base, amountInclTaxCents: cents, expenseCents: cents, scaleYear: year, error: null }
+}
+
 /** The VAT deductible at a coefficient on a day (CGI ann. II art. 205 and 206, @kledg/law `deductibleVat`); null when the law holds no rule for the day. */
 function deductibleOn(day: string, vatCents: number, percent: number): number | null {
   const law = deductibleVat({ asOf: day, vatCents, deductionPercent: Math.max(0, Math.min(percent, 100)) })
@@ -120,6 +143,7 @@ function receiptTotals(lines: readonly LineInput[]): Array<number | null> {
 }
 
 export function computeLine(line: LineInput, company: { vatExempt: boolean }, receiptTotalExclTaxCents: number | null = null): ComputedLine {
+  if (line.kind === 'MILEAGE' && line.volunteer) return volunteerTrip(line)
   if (line.kind === 'MILEAGE') {
     const result = mileageAllowance({
       year: yearOf(line.date),

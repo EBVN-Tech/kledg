@@ -96,3 +96,22 @@ export function sourceError(source: string): string | null {
   if (trimmed === '') return RATE_MESSAGES.sourceMissing
   return trimmed.length > SOURCE_MAX_LENGTH ? RATE_MESSAGES.sourceTooLong : null
 }
+
+/** The class of rate of a trip's vehicle: a car, or a two-wheeler (moto and cyclomoteur alike). */
+export function volunteerClassOf(vehicle: 'CAR' | 'MOTORCYCLE' | 'MOPED' | null | undefined): VolunteerVehicleClass {
+  return vehicle === 'MOTORCYCLE' || vehicle === 'MOPED' ? 'TWO_WHEELER' : 'CAR'
+}
+
+const CLASS_IN_SENTENCE: Record<VolunteerVehicleClass, string> = { CAR: 'voiture', TWO_WHEELER: 'deux-roues' }
+
+/** The class as the trip sentences name it: « voiture » or « deux-roues ». */
+export const volunteerClassName = (vehicleClass: VolunteerVehicleClass): string => CLASS_IN_SENTENCE[vehicleClass]
+
+/**
+ * Why a volunteer's trip is refused when its year has no rate for the class
+ * (plan Q25). One sentence for the 400 of the service and for the editor, so
+ * the two never differ.
+ */
+export function missingRateMessage(year: number, vehicleClass: VolunteerVehicleClass): string {
+  return `Aucun taux au km des bénévoles n’est saisi pour ${year} (${CLASS_IN_SENTENCE[vehicleClass]}). Ajoutez-le dans les réglages des notes de frais, carte « Barème des bénévoles ».`
+}

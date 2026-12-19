@@ -118,6 +118,17 @@ Aucun barème officiel des bénévoles n'est publié depuis la loi 2022-1157 du 
 - `GET` renvoie `{ years: [{ year, rates: [{ vehicleClass, rateMilli, rate, source }] }] }`, l'année la plus récente en premier, et `{ years: [] }` quand rien n'est saisi. Une société qui n'est pas une association est refusée (400, « réservé aux associations »), un membre sans le droit `expenses:validate` reçoit 403.
 - Table `volunteer_mileage_rates` (clé unique société, année, type ; contrôles sur le type et sur `rateMilli > 0`), isolée par société comme les autres tables (RLS, [docs/rls.md](rls.md)). `volunteerRatesOf(db, companyId, years)` donne les taux de quelques années au calcul des trajets des bénévoles.
 
+### Trajets d'un bénévole
+
+Le trajet d'un bénéficiaire **Bénévole** n'est pas payé au barème officiel mais au taux de l'association pour l'année du trajet (plan, Q25 ; taux saisis dans la carte Barème des bénévoles, ci-dessus).
+
+- Montant = distance × taux (`rateMilli`, millièmes d'euro par km), arrondi au centime supérieur à la demi (`volunteerAllowanceCents`, `lib/expense-reports/amounts.ts`, le même code pour le serveur et l'éditeur). Pas de puissance fiscale, pas de majoration électrique, pas de tranches annuelles : la distance déjà comptée n'intervient pas (`priorDistanceKm` enregistré à 0).
+- Le type de véhicule du trajet donne la classe du taux : voiture donne `CAR`, moto et cyclomoteur donnent `TWO_WHEELER` (`volunteerClassOf`).
+- Une année sans taux pour la classe du trajet est **refusée** (400) : « Aucun taux au km des bénévoles n'est saisi pour 2026 (voiture). Ajoutez-le dans les réglages des notes de frais, carte « Barème des bénévoles ». » Kledg ne retombe jamais sur le barème des salariés. La phrase vient d'une seule fonction, `missingRateMessage` (`volunteer-mileage-rate-rules.ts`), pour le serveur et l'éditeur.
+- Le service charge les taux des années de la note avec `volunteerRatesOf`, ne garde ni puissance fiscale ni caractère électrique, et enregistre `scaleYear` = année du trajet, sans classe de puissance. Une note déjà enregistrée garde ses montants quand un taux change ensuite : ils ne sont recalculés qu'à la modification de la note.
+- L'éditeur (`expense-report-editor.tsx`) masque la puissance et l'électrique pour un bénévole, lit les taux par `GET /api/expense-reports/volunteer-mileage-rates` (une fois un bénévole choisi, jamais pour un autre bénéficiaire) et nomme le taux appliqué ; un trajet d'une année sans taux montre la phrase de refus et un lien vers les réglages, et les taux sont relus quand l'onglet redevient visible.
+- Les notes des salariés, dirigeants et associés se calculent comme avant.
+
 ### Justificatifs
 
 Kledg ne stocke aucun fichier (il n'a pas de stockage de fichiers, comme pour les factures). Une ligne garde :
@@ -215,6 +226,6 @@ Un remboursement payé par Qonto arrive comme une transaction bancaire, rapproch
 - Pas de note en devise : une dépense à l'étranger se saisit pour le montant débité en euros, à 0 % de TVA.
 - Pas d'avance sur frais ni de lettrage partiel : un remboursement partiel attend d'être complété pour lettrer la note.
 - La limite des cadeaux s'applique au total de l'année seulement aux lignes qui nomment leur bénéficiaire ; une ligne qui regroupe plusieurs objets ou bénéficiaires est vérifiée comme un seul cadeau.
-- Le barème des bénévoles est saisi à la main, année par année ; il n'est pas encore utilisé pour calculer un trajet (sous-ticket suivant de l'epic).
+- L'aperçu `dryRun` de l'outil MCP `create_draft_expense_report` calcule les trajets d'un bénévole au barème des salariés ; la note enregistrée, elle, est calculée au barème des bénévoles (voir Trajets d'un bénévole).
 - Le cumul kilométrique de l'année compte les notes saisies dans Kledg : des trajets remboursés hors de Kledg dans l'année ne sont pas connus.
 - Repas de l'exploitant : les circonstances exceptionnelles qui justifieraient une dépense au-delà de la limite (BOI-BNC-BASE-40-60-60, § 150) ne sont pas saisies ; le comptable les apprécie et corrige l'écriture. Les seuils ne s'appliquent qu'au compte 62568 : Kledg ne prépare pas la 2031-SD ni la 2035-SD.

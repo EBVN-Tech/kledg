@@ -509,6 +509,73 @@ describe.skipIf(!available)('expense reports (PostgreSQL)', () => {
     })
   })
 
+  describe('volunteer trips at the association rate', () => {
+    const ratesSvc = () => import('../volunteer-mileage-rates.service')
+    const volunteerTrip = (over: Partial<ExpenseLineBody> = {}) => trip({ date: '2026-03-10', fiscalPower: null, distanceKm: 120, ...over })
+
+    beforeEach(async () => {
+      await prisma.company.update({ where: { id: books.companyId }, data: { legalType: 'ASSOCIATION' } })
+    })
+
+    it('pays a volunteer trip at the rate of its year, stores the year and keeps no power class nor prior distance', async () => {
+      await (await ratesSvc()).setVolunteerRate(books.companyId, { year: 2026, vehicleClass: 'CAR', rate: 0.335, source: 'Décision du bureau du 12/01/2026' })
+      const volunteer = await claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Camille Martin' })
+      const created = await reports.createExpenseReport(books.companyId, { ...period, claimantId: volunteer.id, lines: [volunteerTrip({ fiscalPower: 7, electric: true })] }, BOSS)
+      const line = created.lines[0]
+      expect(created.totalInclTaxCents).toBe(4_020)
+      expect(line).toMatchObject({ amountInclTaxCents: 4_020, scaleYear: 2026, powerClass: null, fiscalPower: null, electric: false, priorDistanceKm: 0 })
+    })
+
+    it('pays a moto and a moped at the two-wheeler rate of the trip year, each year at its own rate', async () => {
+      const rates = await ratesSvc()
+      await rates.setVolunteerRate(books.companyId, { year: 2026, vehicleClass: 'TWO_WHEELER', rate: 0.2, source: 'Bureau 2026' })
+      await rates.setVolunteerRate(books.companyId, { year: 2025, vehicleClass: 'TWO_WHEELER', rate: 0.1, source: 'Bureau 2025' })
+      const volunteer = await claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Camille Martin' })
+      const created = await reports.createExpenseReport(
+        books.companyId,
+        {
+          claimantId: volunteer.id,
+          periodStart: '2025-12-01',
+          periodEnd: '2026-03-31',
+          lines: [volunteerTrip({ vehicleType: 'MOTORCYCLE', distanceKm: 50 }), volunteerTrip({ vehicleType: 'MOPED', distanceKm: 50, date: '2025-12-20' })],
+        },
+        BOSS,
+      )
+      expect(created.lines.map((l) => [l.amountInclTaxCents, l.scaleYear])).toEqual([[1_000, 2026], [500, 2025]])
+    })
+
+    it('refuses a year without a rate (400) naming the year and the vehicle, and records nothing', async () => {
+      await (await ratesSvc()).setVolunteerRate(books.companyId, { year: 2025, vehicleClass: 'CAR', rate: 0.335, source: 'Bureau 2025' })
+      const volunteer = await claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Camille Martin' })
+      const { missingRateMessage } = await import('../volunteer-mileage-rate-rules')
+      await expect(reports.createExpenseReport(books.companyId, { ...period, claimantId: volunteer.id, lines: [volunteerTrip()] }, BOSS)).rejects.toMatchObject({
+        statusCode: 400,
+        message: expect.stringContaining(missingRateMessage(2026, 'CAR')),
+      })
+      await expect(reports.createExpenseReport(books.companyId, { ...period, claimantId: volunteer.id, lines: [volunteerTrip({ vehicleType: 'MOPED' })] }, BOSS)).rejects.toMatchObject({
+        message: expect.stringContaining('pour 2026 (deux-roues)'),
+      })
+      expect(await prisma.expenseReport.count({ where: { companyId: books.companyId } })).toBe(0)
+    })
+
+    it('keeps the stored amounts of a report when the rate changes later', async () => {
+      const rates = await ratesSvc()
+      await rates.setVolunteerRate(books.companyId, { year: 2026, vehicleClass: 'CAR', rate: 0.335, source: 'Bureau' })
+      const volunteer = await claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Camille Martin' })
+      const created = await reports.createExpenseReport(books.companyId, { ...period, claimantId: volunteer.id, lines: [volunteerTrip()] }, BOSS)
+      await rates.setVolunteerRate(books.companyId, { year: 2026, vehicleClass: 'CAR', rate: 0.5, source: 'Bureau, révisé' })
+      const reread = await reports.getExpenseReport(books.companyId, created.id, BOSS)
+      expect(reread.totalInclTaxCents).toBe(4_020)
+      expect(reread.lines[0]).toMatchObject({ amountInclTaxCents: 4_020, powerClass: null })
+    })
+
+    it('computes a salaried claimant of an association by the official scale, exactly as before', async () => {
+      const employee = await claimants.createClaimant(books.companyId, { kind: 'EMPLOYEE', name: 'Dominique Petit' })
+      const created = await reports.createExpenseReport(books.companyId, { ...period, claimantId: employee.id, lines: [trip({ distanceKm: 100 })] }, BOSS)
+      expect(created.lines[0]).toMatchObject({ amountInclTaxCents: 6_360, scaleYear: 2026, powerClass: '5 CV' })
+    })
+  })
+
   describe('volunteer claimants (company)', () => {
     it('refuses Bénévole in a company that is not an association, and keeps the other kinds', async () => {
       await expect(claimants.createClaimant(books.companyId, { kind: 'VOLUNTEER', name: 'Camille Martin' })).rejects.toMatchObject({

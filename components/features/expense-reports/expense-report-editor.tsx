@@ -159,6 +159,7 @@ function lineInputsOf(lines: readonly ExpenseFormLine[], volunteerRates: Readonl
 }
 
 const NO_RATES: ReadonlyMap<string, { rateMilli: number }> = new Map()
+const CLAIMANTS_FAILED = 'Les bénéficiaires n’ont pas pu être chargés\u00a0: le calcul des trajets attend la qualité du bénéficiaire.'
 const RATES_FAILED = 'Le barème des bénévoles n’a pas pu être chargé\u00a0: l’indemnité des trajets n’est pas calculée.'
 const UNCOUNTED_TOTALS = 'Les totaux ne comptent pas encore les trajets dont l’indemnité n’est pas calculée.'
 const VOLUNTEER_VEHICLE_HINT = 'Pas de puissance fiscale\u00a0: le barème des bénévoles est un taux au km, et la moto comme le cyclomoteur comptent comme deux-roues.'
@@ -187,6 +188,8 @@ export function ExpenseReportEditor({
   const [receipts, setReceipts] = React.useState<ReceiptOption[]>([])
   const [submitting, setSubmitting] = React.useState(false)
   const [formError, setFormError] = React.useState<string | null>(null)
+  const [claimantsFailed, setClaimantsFailed] = React.useState(false)
+  const [loadAttempt, setLoadAttempt] = React.useState(0)
 
   // Fiscal power is asked of every claimant but a volunteer, whose kind is only known once the claimants load
   const requireFiscalPower = React.useRef(true)
@@ -221,12 +224,13 @@ export function ExpenseReportEditor({
       .catch((e: Error) => {
         if (cancelled) return
         setClaimants((current) => current ?? [])
+        setClaimantsFailed(canManage)
         toast.error(e.message)
       })
     return () => {
       cancelled = true
     }
-  }, [companyId, canManage, canReadReceipts])
+  }, [companyId, canManage, canReadReceipts, loadAttempt])
 
   // Never lose typed data (docs/design-system.md, Forms)
   React.useEffect(() => {
@@ -238,8 +242,13 @@ export function ExpenseReportEditor({
 
   // The claimant decides how a trip is paid: a volunteer by the association's rate of the trip's year (KL-137)
   const claimantId = useWatch({ control, name: 'claimantId' })
-  const claimantMode: ClaimantMode = !canManage || !claimantId ? 'other' : claimants === null ? 'pending' : claimants.find((c) => c.id === claimantId)?.kind === 'VOLUNTEER' ? 'volunteer' : 'other'
+  const claimantMode: ClaimantMode = !canManage || !claimantId ? 'other' : claimants === null ? 'pending' : claimantsFailed ? 'unknown' : claimants.find((c) => c.id === claimantId)?.kind === 'VOLUNTEER' ? 'volunteer' : 'other'
   requireFiscalPower.current = claimantMode === 'other'
+  const retryClaimants = () => {
+    setClaimantsFailed(false)
+    setClaimants(null)
+    setLoadAttempt((n) => n + 1)
+  }
   const rates = useVolunteerRates(companyId, claimantMode === 'volunteer')
   const ratesState: VolunteerRatesState = rates.state
 
@@ -251,7 +260,7 @@ export function ExpenseReportEditor({
     claimantMode !== 'other' && line.kind === 'MILEAGE' ? volunteerTripView(line, claimantMode, ratesState, totals.lines[i]?.amountInclTaxCents ?? 0) : null,
   )
   const hasTrips = tripViews.some((view) => view !== null)
-  const uncountedTrips = claimantMode === 'volunteer' && tripViews.some((view) => view !== null && isUncounted(view))
+  const uncountedTrips = (claimantMode === 'volunteer' || claimantMode === 'unknown') && tripViews.some((view) => view !== null && isUncounted(view))
   // A trip lacks a rate: the treasurer may be setting it in another tab
   useRefreshWhenVisible(
     tripViews.some((view) => view?.kind === 'refused'),
@@ -304,7 +313,7 @@ export function ExpenseReportEditor({
                 category: 'MILEAGE',
                 accountCode: line.accountCode || null,
                 vehicleType: line.vehicleType,
-                fiscalPower: line.vehicleType === 'MOPED' || claimantMode === 'volunteer' ? null : Number(line.fiscalPower),
+                fiscalPower: line.vehicleType === 'MOPED' || claimantMode === 'volunteer' ? null : Number(line.fiscalPower) || null,
                 electric: claimantMode === 'volunteer' ? false : line.electric,
                 distanceKm: Number(line.distanceKm),
               }
@@ -396,6 +405,14 @@ export function ExpenseReportEditor({
           <CardDescription>Une ligne par justificatif. Un ticket à deux taux de TVA se saisit sur deux lignes.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {hasTrips && claimantMode === 'unknown' ? (
+            <div role="alert" className="text-destructive flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm">
+              <p className="min-w-0 break-words">{CLAIMANTS_FAILED}</p>
+              <Button type="button" size="sm" variant="outline" onClick={retryClaimants}>
+                Réessayer
+              </Button>
+            </div>
+          ) : null}
           {hasTrips && claimantMode === 'volunteer' && ratesState.status === 'failed' ? (
             <div role="alert" className="text-destructive flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm">
               <p className="min-w-0 break-words">{RATES_FAILED}</p>

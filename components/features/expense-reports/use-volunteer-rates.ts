@@ -71,7 +71,8 @@ export function useVolunteerRates(companyId: string, enabled: boolean) {
 
 /**
  * While `active` (a trip lacks a rate, so the treasurer may be setting it in
- * another tab), calls `refresh` each time this tab shows again.
+ * another tab or window), calls `refresh` each time this tab shows again or
+ * the window gets the focus back.
  */
 export function useRefreshWhenVisible(active: boolean, refresh: () => void) {
   React.useEffect(() => {
@@ -80,6 +81,10 @@ export function useRefreshWhenVisible(active: boolean, refresh: () => void) {
       if (document.visibilityState === 'visible') refresh()
     }
     document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
   }, [active, refresh])
 }

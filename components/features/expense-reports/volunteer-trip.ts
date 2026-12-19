@@ -18,8 +18,13 @@ export type VolunteerRatesState = { status: 'loading' } | { status: 'failed' } |
 /** Key of a rate in the map, as volunteerRatesOf keys it. */
 export const rateKey = (year: number, vehicleClass: VolunteerVehicleClass) => `${year}:${vehicleClass}`
 
-/** The claimant of the report as far as the trip lines are concerned. */
-export type ClaimantMode = 'volunteer' | 'pending' | 'other'
+/**
+ * The claimant of the report as far as the trip lines are concerned: a
+ * volunteer, not a volunteer, not known yet (the claimants are loading) or
+ * not known at all (they did not load: no layout is guessed, a salaried one
+ * would ask a volunteer for a fiscal power).
+ */
+export type ClaimantMode = 'volunteer' | 'pending' | 'unknown' | 'other'
 
 export interface TripFacts {
   date: string
@@ -47,8 +52,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/
  * @param amountCents the amount of the trip as amounts.ts computed it with the rate of the line
  */
 export function volunteerTripView(trip: TripFacts, mode: Exclude<ClaimantMode, 'other'>, state: VolunteerRatesState, amountCents: number): VolunteerTripView {
-  if (mode === 'pending' || state.status === 'loading') return { kind: 'computing' }
-  if (state.status === 'failed' || !DAY.test(trip.date)) return { kind: 'uncomputed' }
+  if (mode === 'pending' || (mode === 'volunteer' && state.status === 'loading')) return { kind: 'computing' }
+  if (mode === 'unknown' || state.status !== 'ready' || !DAY.test(trip.date)) return { kind: 'uncomputed' }
   const year = Number(trip.date.slice(0, 4))
   const vehicleClass = volunteerClassOf(trip.vehicleType)
   const rate = state.rates.get(rateKey(year, vehicleClass))

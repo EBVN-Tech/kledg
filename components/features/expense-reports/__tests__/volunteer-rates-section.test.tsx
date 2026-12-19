@@ -139,7 +139,7 @@ describe('visibility of the card', () => {
     serve(ASSOCIATION)
     render(<ExpenseSettings companyId="c1" />)
     await ready()
-    const titles = screen.getAllByRole('heading').map((h) => h.textContent)
+    const titles = [...document.querySelectorAll('[data-slot="card-title"]')].map((t) => t.textContent)
     expect(titles.indexOf('Bénéficiaires')).toBeGreaterThanOrEqual(0)
     expect(titles.indexOf(CARD)).toBe(titles.indexOf('Bénéficiaires') + 1)
     expect(titles.indexOf('Catégories automatiques')).toBe(titles.indexOf(CARD) + 1)
@@ -201,11 +201,11 @@ describe('list of the years', () => {
     const items = within(rates).getAllByRole('listitem')
     expect(items).toHaveLength(2)
     expect(items[0]).toHaveTextContent(`${YEAR}`)
-    expect(items[0]).toHaveTextContent(`Voiture : 0,335${NBSP}€${NBSP}/${NBSP}km, source : décision du bureau du 12/01/2026`)
+    expect(items[0]).toHaveTextContent('Voiture : 0,335 € / km, source : décision du bureau du 12/01/2026')
     expect(items[0]).toHaveTextContent(`Deux-roues (moto, scooter, cyclomoteur) : non renseigné`)
     expect(items[1]).toHaveTextContent(`${PREV}`)
-    expect(items[1]).toHaveTextContent(`Voiture : 0,32${NBSP}€${NBSP}/${NBSP}km, source : AG du 20/03/2025`)
-    expect(items[1]).toHaveTextContent(`Deux-roues (moto, scooter, cyclomoteur) : 0,15${NBSP}€${NBSP}/${NBSP}km, source : AG du 20/03/2025`)
+    expect(items[1]).toHaveTextContent('Voiture : 0,32 € / km, source : AG du 20/03/2025')
+    expect(items[1]).toHaveTextContent('Deux-roues (moto, scooter, cyclomoteur) : 0,15 € / km, source : AG du 20/03/2025')
   })
 
   it('displays 0,5 as 0,50 and lists ten years without pagination', async () => {
@@ -283,7 +283,7 @@ describe('the form', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(`Barème ${YEAR} enregistré`))
     expect(server.puts().map((c) => c.body)).toEqual([{ companyId: 'c1', year: YEAR, vehicleClass: 'CAR', rate: 0.335, source: 'décision du bureau du 12/01/2026' }])
     // The list shows the year, the form is empty again and focus is back on Année
-    expect(within(card()).getAllByRole('listitem')[0]).toHaveTextContent(`Voiture : 0,335${NBSP}€${NBSP}/${NBSP}km`)
+    expect(within(card()).getAllByRole('listitem')[0]).toHaveTextContent('Voiture : 0,335 € / km')
     expect(rate('Voiture')).toHaveValue('')
     expect(source('Voiture')).toHaveValue('')
     expect(year()).toHaveFocus()
@@ -327,7 +327,7 @@ describe('the form', () => {
     await type(user, rate('Voiture'), '0,4')
     await type(user, source('Voiture'), 'nouvelle décision')
     await user.click(screen.getByRole('button', { name: 'Enregistrer le barème' }))
-    const dialog = await screen.findByRole('alertdialog', { name: `Remplacer le barème ${YEAR} ?` })
+    const dialog = await screen.findByRole('alertdialog', { name: `Remplacer le barème ${YEAR}${NBSP}?` })
     expect(within(dialog).getByText(`Les taux et les sources de ${YEAR} sont remplacés par ceux que vous venez de saisir.`)).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Annuler' })).toHaveFocus()
     // Escape keeps every typed value and sends nothing
@@ -426,7 +426,7 @@ describe('refused and partial saves', () => {
     const loads = server.gets().length
     await user.click(screen.getByRole('button', { name: 'Enregistrer le barème' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalled())
-    expect(toast.error).toHaveBeenCalledWith(`Le barème Voiture de ${YEAR} est enregistré, mais pas celui des deux-roues : Le taux doit être supérieur à 0.`)
+    expect(toast.error).toHaveBeenCalledWith(`Le barème Voiture de ${YEAR} est enregistré, mais pas celui des deux-roues${NBSP}: Le taux doit être supérieur à 0.`)
     await waitFor(() => expect(server.gets().length).toBeGreaterThan(loads))
     expect(await within(card()).findByText(new RegExp(`Voiture : 0,335`))).toBeInTheDocument()
     expect(rate('Voiture')).toHaveValue('0,335')

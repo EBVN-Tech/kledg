@@ -97,6 +97,11 @@ const answered = (patch: Partial<AnnexeDetails> = {}): AnnexeDetails =>
     ...patch,
   })
 
+/** eur() writes a non-breaking space before the euro sign; the expectations below use a plain one. */
+const plain = (s: string) => s.replace(/\u00a0/g, ' ')
+const plainRows = (rows: string[][]) => rows.map((r) => r.map(plain))
+const textsOf = (blocks: Block[]) => blocks.flatMap((b) => (b.kind === 'paragraph' || b.kind === 'note' ? [plain(b.text)] : []))
+
 const noteOf = (annexe: ReturnType<typeof buildAnnexe>, id: string) => annexe.notes.find((n) => n.id === id)
 const tableOf = (blocks: Block[], after: string) => {
   const i = blocks.findIndex((b) => b.kind === 'heading' && b.text === after)
@@ -137,7 +142,7 @@ describe('note "Fonds dédiés" (ANC 2018-06 art. 431-6)', () => {
   })
 
   it('sums the funds of a group in its row, and the groups in Total', () => {
-    const rows = tableOf(note.blocks, 'Variation des fonds dédiés issus de').rows
+    const rows = plainRows(tableOf(note.blocks, 'Variation des fonds dédiés issus de').rows)
     // 194: opening 50 000 + 10 000 + 1 000, reports 100 000, utilisations 30 000 + 10 000, closing 120 000 + 0 + 1 000
     expect(rows[0]).toEqual(["Subventions d'exploitation", '610,00 €', '1 000,00 €', '400,00 €', '1 210,00 €'])
     expect(rows[1]).toEqual(["dont Camp d'été", '500,00 €', '1 000,00 €', '300,00 €', '1 200,00 €'])
@@ -150,7 +155,7 @@ describe('note "Fonds dédiés" (ANC 2018-06 art. 431-6)', () => {
     const labels = tableOf(note.blocks, 'Variation des fonds dédiés issus de').rows.map((r) => r[0])
     expect(labels).not.toContain('dont Sans mouvement')
     const onlyOne = buildAnnexe(data({ dedicatedFunds: { funds: [FUNDS[0]], untagged: [], inactive: { closingCents: 0, names: [] } } }), answered())
-    const rows = tableOf(noteOf(onlyOne, 'dedicated-funds')!.blocks, 'Variation des fonds dédiés issus de').rows
+    const rows = plainRows(tableOf(noteOf(onlyOne, 'dedicated-funds')!.blocks, 'Variation des fonds dédiés issus de').rows)
     expect(rows.find((r) => r[0] === 'Ressources liées à la générosité du public')).toEqual(['Ressources liées à la générosité du public', '0,00 €', '0,00 €', '0,00 €', '0,00 €'])
   })
 
@@ -162,20 +167,20 @@ describe('note "Fonds dédiés" (ANC 2018-06 art. 431-6)', () => {
   })
 
   it('shows transfers and refunds at 0,00 € with the sentence on what Kledg does not track', () => {
-    const texts = note.blocks.flatMap((b) => (b.kind === 'paragraph' || b.kind === 'note' ? [b.text] : []))
+    const texts = textsOf(note.blocks)
     expect(texts).toContain('Dont remboursements aux financeurs : 0,00 €. Transferts entre fonds : 0,00 €.')
     expect(texts).toContain('Kledg ne suit pas les transferts entre fonds ni les remboursements aux financeurs.')
   })
 
   it('states the funds without expense over the last two years with their closing amount and names', () => {
     const inactive = buildAnnexe(data(withFunds({ closingCents: 12_000, names: ['Dons Noël', 'Mixte'] })), answered())
-    const texts = noteOf(inactive, 'dedicated-funds')!.blocks.flatMap((b) => (b.kind === 'paragraph' ? [b.text] : []))
+    const texts = textsOf(noteOf(inactive, 'dedicated-funds')!.blocks)
     expect(texts).toContain('Dont fonds dédiés correspondant à des projets sans dépense au cours des deux derniers exercices : 120,00 €.')
     expect(texts).toContain('Fonds concernés : Dons Noël, Mixte.')
   })
 
   it('names no fund when none is without expense', () => {
-    const texts = note.blocks.flatMap((b) => (b.kind === 'paragraph' ? [b.text] : []))
+    const texts = textsOf(note.blocks)
     expect(texts).toContain('Dont fonds dédiés correspondant à des projets sans dépense au cours des deux derniers exercices : 0,00 €.')
     expect(texts.some((t) => t.startsWith('Fonds concernés'))).toBe(false)
   })
@@ -194,8 +199,8 @@ describe('note "Contributions volontaires en nature" (ANC 2018-06 art. 211-3, 43
     expect(note.source).toBe('ANC 2018-06 art. 211-3, 431-10')
     const byCategory = tableOf(note.blocks, 'Par catégorie')
     expect(byCategory.columns).toEqual(['Libellé', 'Montant'])
-    expect(byCategory.rows).toEqual([['Dons en nature', '500,00 €'], ['Bénévolat', '3 000,00 €'], ['Total', '3 500,00 €']])
-    expect(tableOf(note.blocks, 'Par destination').rows).toEqual([['Personnel bénévole', '3 500,00 €'], ['Total', '3 500,00 €']])
+    expect(plainRows(byCategory.rows)).toEqual([['Dons en nature', '500,00 €'], ['Bénévolat', '3 000,00 €'], ['Total', '3 500,00 €']])
+    expect(plainRows(tableOf(note.blocks, 'Par destination').rows)).toEqual([['Personnel bénévole', '3 500,00 €'], ['Total', '3 500,00 €']])
     const i = note.blocks.findIndex((b) => b.kind === 'heading' && b.text === 'Modalités de recensement, de quantification et de valorisation')
     expect(note.blocks[i + 1]).toEqual({ kind: 'paragraph', text: METHOD_TEXT })
   })
@@ -262,7 +267,7 @@ describe('exports', () => {
   it('carry both notes, numbered, each with its source line', () => {
     const annexe = buildAnnexe(data({ ...withFunds(), ...withVolunteer() }), answered({ volunteerContributionMethods: METHOD_TEXT }))
     const document = annexeDocument(annexe, { name: 'Association Lumen', siren: '111111111' }, { year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' })
-    const md = renderMarkdown(document)
+    const md = plain(renderMarkdown(document))
     const funds = annexe.notes.findIndex((n) => n.id === 'dedicated-funds') + 1
     const volunteer = annexe.notes.findIndex((n) => n.id === 'volunteer-contributions') + 1
     expect(md).toContain(`${funds}. Fonds dédiés`)

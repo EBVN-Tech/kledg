@@ -21,6 +21,7 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { downloadFile } from '@/components/features/reports/download-file'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { COMMITMENT_KINDS, COMMITMENT_LABELS, type AnnexeDetails, type CommitmentKind } from '@/lib/annexe/schemas'
+import { VOLUNTEER_METHODS_ITEM } from '@/lib/annexe/association-notes'
 import type { AnnexeView } from '@/lib/annexe/get-annexe.service'
 import type { Block } from '@/lib/approval/documents/model'
 
@@ -317,6 +318,12 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
                 Ajouter une société
               </Button>
             </fieldset>
+          ) : null}
+
+          {asked.has(VOLUNTEER_METHODS_ITEM.id) || details.volunteerContributionMethods ? (
+            <Field label={VOLUNTEER_METHODS_ITEM.label} htmlFor="annexe-volunteer-methods" hint={`${VOLUNTEER_METHODS_ITEM.source}. Dites comment vous relevez le bénévolat et les dons en nature, comment vous les quantifiez (heures, quantités) et d'où vient le taux ou le prix retenu. Kledg ne fournit aucun barème.`}>
+              <Textarea id="annexe-volunteer-methods" rows={4} maxLength={6000} value={details.volunteerContributionMethods ?? ''} onChange={(e) => set('volunteerContributionMethods', e.target.value || null)} />
+            </Field>
           ) : null}
 
           {error ? <p className="text-destructive text-sm" role="alert">{error}</p> : null}

@@ -30,6 +30,7 @@ import type { Rubrique } from './fixed-asset-forms'
 import { CHANGE_KIND_LABELS, CHANGE_SOURCES, METHOD_TOPIC_LABELS, TREATMENT_LABELS, type MethodTopic } from './methods/rules'
 import type { AccountingChangeView, AccountingMethodView } from './methods/manage-accounting-methods.service'
 import { COMMITMENT_LABELS, COMMITMENT_KINDS, type AnnexeDetails } from './schemas'
+import { associationNotes, type AssociationNotesInput } from './association-notes'
 
 /** One account over the year: balance from the opening entry (debit positive), then the movements of the year. */
 export interface AccountYear {
@@ -65,7 +66,7 @@ export interface RegisterSummary {
 
 export type AnnexeList = 'micro' | 'simplified' | 'small' | 'full'
 
-export interface AnnexeData {
+export interface AnnexeData extends AssociationNotesInput {
   company: { name: string; siren: string; totalShares: number | null; nominalCents: number | null; shareCapitalCents: number | null; corporateTaxRegime: string | null }
   fiscalYear: { id: string; year: number; startDate: string; endDate: string; isClosed: boolean }
   size: { category: SizeCategory; confirmed: boolean }
@@ -278,6 +279,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
         ...(ownShares > 0 ? [{ kind: 'heading' as const, text: 'Actions propres' }, p(`Valeur des actions propres détenues à la clôture : ${eur(ownShares)}.`)] : []),
       ],
     })
+    notes.push(...associationNotes(data, details, ask, warnings))
     return finish()
   }
 
@@ -632,6 +634,9 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   if (events !== null) other.push({ kind: 'heading', text: 'Événements postérieurs à la clôture' }, p(events))
   if (details.otherInformation) other.push({ kind: 'heading', text: 'Autres informations' }, p(details.otherInformation))
   if (other.length > 0) notes.push({ id: 'other', title: 'Autres informations', source: 'PCG art. 831-1, 4° et 5°', blocks: other })
+
+  // 20. Dedicated funds and contributions volontaires en nature of an association (ANC 2018-06 art. 431-6, 431-10)
+  notes.push(...associationNotes(data, details, ask, warnings))
 
   return finish()
 

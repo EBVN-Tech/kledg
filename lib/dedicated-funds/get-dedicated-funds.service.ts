@@ -31,7 +31,7 @@ function scopeOf(companyId: string, fiscalYearId: string): ValidatedLinesFilter 
 }
 
 /** Per tag and 4-digit account prefix, the tagged debit minus credit of the year, in cents. */
-async function taggedSums(companyId: string, fiscalYearId: string, axisId: string): Promise<TaggedSum[]> {
+export async function taggedSums(companyId: string, fiscalYearId: string, axisId: string): Promise<TaggedSum[]> {
   const rows = await prisma.$queryRaw<Array<{ tagId: string; code: string; total: bigint | null }>>`
     SELECT al."tagId" AS "tagId", left(acc."code", 4) AS code, SUM(al."amount" * 100)::bigint AS total
     FROM "entry_line_allocations" al

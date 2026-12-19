@@ -17,7 +17,10 @@ import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { isOpeningJournal } from '@/lib/fec/format'
 import { getApproval } from '@/lib/approval/get-approval.service'
 import type { SizeCategory } from '@/lib/approval/size'
+import { getDedicatedFunds } from '@/lib/dedicated-funds/get-dedicated-funds.service'
+import { fundsWithoutExpense, loadChargedTagIds } from '@/lib/dedicated-funds/inactive-funds'
 import { getParticipations } from '@/lib/group/get-participations.service'
+import { buildVolunteerContributions } from '@/lib/reports/statements/volunteer-contributions'
 import type { GroupAccess } from '@/lib/management-fees/access'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents, toCents } from '@/lib/utils/money'
@@ -92,6 +95,13 @@ async function registerSummary(companyId: string, endDate: Date): Promise<Regist
   return (['intangible', 'tangible', 'financial'] as const).flatMap((r) => (by.has(r) ? [by.get(r)!] : []))
 }
 
+/** An association's dedicated funds with the ones without expense over two years (art. 431-6); null for any other company. */
+async function loadDedicatedFunds(companyId: string, fiscalYearId: string): Promise<AnnexeData['dedicatedFunds']> {
+  const report = await getDedicatedFunds(companyId, fiscalYearId)
+  const charged = report.axis ? await loadChargedTagIds(companyId, fiscalYearId, report.axis.id) : new Set<string>()
+  return { funds: report.funds, untagged: report.untagged, inactive: fundsWithoutExpense(report.funds, charged) }
+}
+
 /** The saved answers, read leniently: a stored value that no longer validates starts again from empty. */
 export function parseStoredAnnexeDetails(json: unknown): AnnexeDetails {
   const parsed = AnnexeDetailsSchema.safeParse(json ?? {})
@@ -119,7 +129,7 @@ export interface AnnexeView {
 export async function loadAnnexe(companyId: string, fiscalYearId: string, context: AnnexeContext): Promise<AnnexeView> {
   const fy = await ownedFiscalYear(companyId, fiscalYearId)
   const [company, accounts, fixedAssets, register, methods, changes, row] = await Promise.all([
-    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true, siren: true, totalShares: true, shareNominalValue: true, shareCapital: true, corporateTaxRegime: true } }),
+    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true, siren: true, legalType: true, totalShares: true, shareNominalValue: true, shareCapital: true, corporateTaxRegime: true } }),
     loadAccountYears(companyId, fy.id),
     getFixedAssetMovements(companyId, fy.id),
     registerSummary(companyId, fy.endDate),
@@ -149,6 +159,7 @@ export async function loadAnnexe(companyId: string, fiscalYearId: string, contex
   }
   const resultCents = accounts.filter((a) => a.code.startsWith('6') || a.code.startsWith('7')).reduce((s, a) => s + a.creditCents - a.debitCents - a.openingCents, 0)
   const details = parseStoredAnnexeDetails(row?.details)
+  const association = company.legalType === 'ASSOCIATION'
   const data: AnnexeData = {
     company: {
       name: company.name,
@@ -169,6 +180,9 @@ export async function loadAnnexe(companyId: string, fiscalYearId: string, contex
     methods,
     changes,
     participations,
+    legalType: company.legalType,
+    dedicatedFunds: association ? await loadDedicatedFunds(companyId, fy.id) : null,
+    volunteerContributions: association ? buildVolunteerContributions(accounts.map((a) => ({ code: a.code, debitCents: a.debitCents, creditCents: a.creditCents }))) : null,
   }
   return {
     company: { name: company.name, siren: company.siren },

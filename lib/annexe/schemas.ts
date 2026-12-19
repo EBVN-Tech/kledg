@@ -69,6 +69,8 @@ export const AnnexeDetailsSchema = z.object({
   postClosingEvents: Answer,
   /** Any other significant information (PCG art. 831-1, 5°), optional. */
   otherInformation: text(6000),
+  /** How an association counts, quantifies and values its contributions volontaires en nature (ANC 2018-06 art. 431-10); no "Néant": asked once there are 86 / 87 amounts. */
+  volunteerContributionMethods: text(6000).default(null),
   /** Commitments off the balance sheet (PCG art. 836-1 to 836-5, 811-7 for a micro-entreprise). */
   commitments: z
     .object({ none: z.boolean().default(false), items: z.array(Commitment).max(50, '50 engagements au maximum').default([]) })

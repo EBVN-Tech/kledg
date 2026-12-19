@@ -14,6 +14,8 @@
  *   frais généraux (2067);
  * - vat: every company except an association not liable to VAT
  *   (BOI-TVA-CHAMP-30-10-30-10): Déclarations de TVA;
+ * - association: the company is an association (legalType ASSOCIATION, a null
+ *   one excluded): Fonds dédiés (ANC 2018-06 art. 132-1);
  * - payrollTax: the former vatCoefficient rule, kept for an association not
  *   liable to VAT, which owes Taxe sur les salaires (due by employers not
  *   subject to VAT on 90 % of their turnover, CGI art. 231).
@@ -26,14 +28,14 @@ import { prisma } from '@/lib/prisma'
 import { withUserContext } from '@/lib/rls/context'
 import type { CurrentUser } from '@/lib/session'
 
-export type NavFeature = 'training' | 'vatCoefficient' | 'shareholders' | 'corporateTax' | 'liasse' | 'vat' | 'payrollTax'
+export type NavFeature = 'training' | 'vatCoefficient' | 'shareholders' | 'corporateTax' | 'liasse' | 'vat' | 'payrollTax' | 'association'
 export type NavFeatureRefs = Record<NavFeature, string[]>
 
 /** Companies listed at most (the company switcher lists the user's companies). */
 const MAX_COMPANIES = 500
 
 export async function listNavFeatureRefs(user: Pick<CurrentUser, 'id' | 'role'>, companyIds: readonly string[]): Promise<NavFeatureRefs> {
-  if (companyIds.length === 0) return { training: [], vatCoefficient: [], shareholders: [], corporateTax: [], liasse: [], vat: [], payrollTax: [] }
+  if (companyIds.length === 0) return { training: [], vatCoefficient: [], shareholders: [], corporateTax: [], liasse: [], vat: [], payrollTax: [], association: [] }
   const rows = await withUserContext(
     user.id,
     () =>
@@ -47,6 +49,7 @@ export async function listNavFeatureRefs(user: Pick<CurrentUser, 'id' | 'role'>,
   const refs = (keep: (row: (typeof rows)[number]) => boolean) => rows.filter(keep).flatMap((c) => [c.id, c.slug])
   const training = (row: (typeof rows)[number]) => row.establishments.length > 0
   const notAssociation = (row: (typeof rows)[number]) => row.legalType !== 'ASSOCIATION'
+  const association = (row: (typeof rows)[number]) => row.legalType === 'ASSOCIATION'
   const vatExemptAssociation = (row: (typeof rows)[number]) => !notAssociation(row) && row.isVatExempt
   const deductsByCoefficient = (row: (typeof rows)[number]) => training(row) || row.isVatExempt || row.partialVatDeduction
   return {
@@ -57,6 +60,7 @@ export async function listNavFeatureRefs(user: Pick<CurrentUser, 'id' | 'role'>,
     liasse: refs(notAssociation),
     vat: refs((row) => !vatExemptAssociation(row)),
     payrollTax: refs(deductsByCoefficient),
+    association: refs(association),
   }
 }
 

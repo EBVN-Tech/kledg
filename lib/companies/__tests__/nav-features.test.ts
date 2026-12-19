@@ -44,6 +44,7 @@ describe('listNavFeatureRefs', () => {
       liasse: [],
       vat: [],
       payrollTax: [],
+      association: [],
     })
   })
 
@@ -58,6 +59,11 @@ describe('listNavFeatureRefs', () => {
     expect(result.shareholders).toEqual(expected)
     expect(result.corporateTax).toEqual(expected)
     expect(result.liasse).toEqual(expected)
+  })
+
+  it('gives association to the associations only, a null legal type excluded', async () => {
+    const result = await refs(company('sas'), company('none', { legalType: null }), company('asso', { legalType: 'ASSOCIATION' }), company('asso2', { legalType: 'ASSOCIATION', isVatExempt: true }))
+    expect(result.association).toEqual([...both('asso'), ...both('asso2')])
   })
 
   it('gives vat to every company except an association exempt from VAT', async () => {

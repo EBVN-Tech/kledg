@@ -20,11 +20,11 @@ import { findNavEntry, navGroups, simpleNavGroups, standardNavGroups, titleNavGr
 import { companyNavGroups, NavMain } from '../nav-main'
 import { SidebarMenuEditor } from '../sidebar-menu-editor'
 
-const NONE: NavFeatureRefs = { training: [], vatCoefficient: [], shareholders: [], corporateTax: [], liasse: [], vat: [], payrollTax: [] }
+const NONE: NavFeatureRefs = { training: [], vatCoefficient: [], shareholders: [], corporateTax: [], liasse: [], vat: [], payrollTax: [], association: [] }
 // What listNavFeatureRefs returns for company 'alpha'
 const sas: NavFeatureRefs = { ...NONE, shareholders: ['alpha'], corporateTax: ['alpha'], liasse: ['alpha'], vat: ['alpha'] }
-const associationExemptFromVat: NavFeatureRefs = { ...NONE, payrollTax: ['alpha'] }
-const associationLiableToVat: NavFeatureRefs = { ...NONE, vat: ['alpha'] }
+const associationExemptFromVat: NavFeatureRefs = { ...NONE, payrollTax: ['alpha'], association: ['alpha'] }
+const associationLiableToVat: NavFeatureRefs = { ...NONE, vat: ['alpha'], association: ['alpha'] }
 
 const COMPANY_ONLY = ['Composition du capital', 'Rémunération et dividendes', 'Dividendes versés (2777, IFU)', 'Impôt sur les sociétés', 'Liasse fiscale', 'Frais généraux (2067)']
 const VAT = ['Déclarations de TVA', 'Coefficient de déduction de TVA']
@@ -43,6 +43,21 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const inSidebar = (ui: React.ReactNode) => render(<SidebarProvider>{ui}</SidebarProvider>)
+
+describe('Fonds dédiés entry', () => {
+  it('is listed for an association in the group États, right after Résultat analytique', () => {
+    const groups = companyNavGroups(navGroups, 'alpha', [], associationExemptFromVat)
+    const etats = groups.find((g) => g.id === 'etats')!.items.map((i) => i.title)
+    expect(etats[etats.indexOf('Résultat analytique') + 1]).toBe('Fonds dédiés')
+    expect(findNavEntry('/fonds-dedies')?.title).toBe('Fonds dédiés')
+  })
+
+  it('is not listed for a company, and the standard and simple menus never list it', () => {
+    expect(menu(navGroups, sas)).not.toContain('Fonds dédiés')
+    expect(titles(standardNavGroups)).not.toContain('Fonds dédiés')
+    expect(titles(simpleNavGroups)).not.toContain('Fonds dédiés')
+  })
+})
 
 describe('expert menu of an association', () => {
   it('lists none of the company-only and VAT entries when exempt from VAT, and keeps Taxe sur les salaires and Approbation des comptes', () => {

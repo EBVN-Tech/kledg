@@ -22,6 +22,10 @@ API `GET|POST /api/analytics/axes`, `PATCH|DELETE /api/analytics/axes/[id]`, `PO
 - Chaque création, modification et suppression est consignée au journal d'audit (`ANALYTIC_AXIS_*`, `ANALYTIC_TAG_*`, `ANALYTIC_KEY_*`, `ANALYTIC_DOCUMENT_UPDATE`), dans la même transaction que le changement, avec l'état d'avant (nom, archivage, parts d'une clé, étiquettes d'un document). Les écritures d'une société passent une à une (verrou consultatif `kledg:analytic-axes:<société>`), si bien que les limites et les noms en double restent vrais jusqu'à l'insertion.
 - Base : tables `analytic_axes`, `analytic_tags` ; une étiquette reste dans la société de son axe (clé étrangère composée `axisId, companyId`) ; sécurité au niveau des lignes ([rls.md](rls.md)).
 
+## Axe des fonds dédiés
+
+Une association suit ses fonds dédiés (ANC 2018-06, art. 132-1) avec un axe particulier : `analytic_axes.purpose = 'DEDICATED_FUNDS'`, au plus un par société, créé depuis la page Fonds dédiés. Ses étiquettes sont les projets ; elles se gèrent et se posent comme celles de tout axe, avec les mêmes routes et les mêmes écrans. Un axe renommé garde son rôle. Le détail est dans [fonds-dedies.md](fonds-dedies.md).
+
 ## Clés de répartition
 
 API `POST /api/analytics/axes/[id]/keys`, `PATCH|DELETE /api/analytics/keys/[id]` ; listées avec leur axe par `GET /api/analytics/axes` (`lib/analytics/manage-keys.service.ts`).

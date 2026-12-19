@@ -179,7 +179,8 @@ Une écriture en brouillon, par le chemin unique de création des écritures (`c
 Bloc **Remboursement** de la fiche, `GET|POST /api/expense-reports/[id]/reimbursement`.
 
 - Le remboursement vient de la banque : la ligne d'une écriture **validée** et **rapprochée** avec une transaction bancaire, au débit du compte du bénéficiaire, sans compte auxiliaire ou avec le sien, non lettrée. Kledg propose ces lignes, les montants exacts en premier.
-- Les lignes choisies doivent faire exactement le montant de la note (un ou plusieurs virements) : Kledg n'a pas de lettrage partiel ([lettrage et tiers](lettrage-et-tiers.md#lettrage)). Le service de lettrage lettre la ligne du bénéficiaire avec elles (écritures validées, même exercice, groupe équilibré, verrou par compte), et la note devient **remboursée**.
+- Les lignes choisies doivent faire exactement le **reste dû** de la note (un ou plusieurs virements) : Kledg n'a pas de lettrage partiel ([lettrage et tiers](lettrage-et-tiers.md#lettrage)). Le reste dû est la ligne du bénéficiaire moins les abandons enregistrés (le total de la note sans abandon). Le `GET` le renvoie dans `amountCents` et ne propose que les virements de ce montant ou moins, `exact` pour celui qui le fait ; la fiche compare la sélection à `amountCents`, jamais au total de la note. Le service de lettrage lettre **ensemble** la ligne du bénéficiaire, les lignes des abandons (retrouvées par `expense_waivers.entryId`, jamais par leur montant) et les virements (écritures validées, même exercice, groupe équilibré, verrou par compte), et la note devient **remboursée**. Une sélection différente du reste dû est refusée (400, le message donne le reste dû et le montant abandonné).
+- Une note **abandonnée en totalité** ne se rembourse pas : `GET` et `POST` répondent 409 (« Note abandonnée en totalité »), qu'elle soit déjà lettrée avec ses abandons ou non. Une fois la note remboursée, un nouvel abandon est refusé (409, note soldée).
 - Le statut se déduit du lettrage : lettrer les lignes à la main dans Lettrage rembourse aussi la note, et les délettrer la ramène à comptabilisée. Un remboursement sur l'exercice suivant se lettre avec les à-nouveaux dans Lettrage.
 
 ## Déclaration d'abandon de frais
@@ -234,7 +235,7 @@ Un remboursement payé par Qonto arrive comme une transaction bancaire, rapproch
 
 - Kledg ne stocke pas les fichiers des justificatifs (voir Justificatifs).
 - Pas de note en devise : une dépense à l'étranger se saisit pour le montant débité en euros, à 0 % de TVA.
-- Pas d'avance sur frais ni de lettrage partiel : un remboursement partiel attend d'être complété pour lettrer la note.
+- Pas d'avance sur frais ni de lettrage partiel : un remboursement partiel attend d'être complété pour lettrer la note. Après un abandon partiel, le remboursement se fait en une seule fois pour le reste dû ; aucun lien entre une note et un virement non lettré (ADR 0005).
 - La limite des cadeaux s'applique au total de l'année seulement aux lignes qui nomment leur bénéficiaire ; une ligne qui regroupe plusieurs objets ou bénéficiaires est vérifiée comme un seul cadeau.
 - L'aperçu `dryRun` de l'outil MCP `create_draft_expense_report` calcule les trajets d'un bénévole au barème des salariés ; la note enregistrée, elle, est calculée au barème des bénévoles (voir Trajets d'un bénévole).
 - Le cumul kilométrique de l'année compte les notes saisies dans Kledg : des trajets remboursés hors de Kledg dans l'année ne sont pas connus.

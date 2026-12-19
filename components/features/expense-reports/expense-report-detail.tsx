@@ -100,6 +100,12 @@ interface Candidate {
   exact: boolean
 }
 
+/** What GET .../reimbursement answers: `amountCents` is what remains to reimburse (the report minus its waivers). */
+interface Reimbursement {
+  amountCents: number
+  candidates: Candidate[]
+}
+
 const RECEIPT_LABELS = { NONE: 'Sans justificatif', RECEIPT: 'Ticket', INVOICE: 'Facture' } as const
 
 async function send(url: string, method: string, body?: unknown, fallback = 'L’action n’a pas abouti. Réessayez.') {
@@ -112,6 +118,120 @@ async function send(url: string, method: string, body?: unknown, fallback = 'L�
   return response.status === 204 ? null : response.json()
 }
 
+const MISMATCH_HINT_ID = 'reimbursement-mismatch'
+
+interface ReimbursementCardProps {
+  report: ExpenseReportDetailData
+  reimbursement: Reimbursement | 'error' | null
+  chosen: string[]
+  onChosen: (chosen: string[]) => void
+  onRetry: () => void
+  onReimburse: () => void
+  canLetter: boolean
+}
+
+/**
+ * The « Remboursement » card: the treasurer picks the reconciled transfers that
+ * make exactly what is still owed. The amount owed is the one the API returns
+ * (the report minus its waivers), never the total of the report.
+ */
+function ReimbursementCard({ report, reimbursement, chosen, onChosen, onRetry, onReimburse, canLetter }: ReimbursementCardProps) {
+  const waived = report.waivedCents > 0
+  const loaded = reimbursement !== null && reimbursement !== 'error' ? reimbursement : null
+  const candidates = loaded?.candidates ?? []
+  const owedCents = loaded?.amountCents ?? 0
+  const chosenCents = candidates.filter((c) => chosen.includes(c.entryLineId)).reduce((sum, c) => sum + c.amountCents, 0)
+  const mismatch = chosenCents > 0 && chosenCents !== owedCents
+  const matches = loaded !== null && chosenCents === owedCents
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Remboursement</CardTitle>
+        <CardDescription>
+          {waived ? (
+            'Choisissez le virement rapproché qui rembourse le reste dû de la note\u00a0: Kledg lettre la ligne du bénéficiaire, les abandons et ce virement ensemble, et la note devient remboursée.'
+          ) : (
+            <>Choisissez le virement rapproché qui rembourse la note&nbsp;: Kledg lettre la ligne du bénéficiaire avec lui, et la note devient remboursée.</>
+          )}
+          {report.entry?.status !== 'validated' ? ' Validez d’abord l’écriture de la note dans Écritures.' : ''}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {reimbursement === 'error' ? (
+          <div role="alert" className="flex flex-col items-start gap-3">
+            <p className="text-sm">Le remboursement ne s’est pas chargé. Réessayez.</p>
+            <Button size="sm" variant="outline" onClick={onRetry}>
+              Réessayer
+            </Button>
+          </div>
+        ) : (
+          <>
+            {waived && loaded ? (
+              <p className="text-sm">
+                Reste dû&nbsp;: <Amount value={owedCents / 100} /> (note de <Amount value={report.totalInclTaxCents / 100} />, moins <Amount value={report.waivedCents / 100} /> abandonnés).
+              </p>
+            ) : null}
+            {report.claimant.kind === 'VOLUNTEER' ? <p className="text-muted-foreground text-sm">Une fois la note remboursée, elle ne peut plus être abandonnée.</p> : null}
+            {loaded === null ? (
+              <Skeleton className="h-16 w-full" />
+            ) : candidates.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {waived ? (
+                  <>
+                    Aucun virement rapproché de <Amount value={owedCents / 100} /> ou moins au débit du compte du bénéficiaire pour l’instant. Le reste dû tient compte des <Amount value={report.waivedCents / 100} />{' '}
+                    abandonnés&nbsp;: rapprochez le virement de <Amount value={owedCents / 100} /> avec ce compte, puis revenez ici.
+                  </>
+                ) : (
+                  'Aucun virement rapproché au débit du compte du bénéficiaire pour l’instant. Rapprochez la transaction bancaire du remboursement avec ce compte, puis revenez ici.'
+                )}
+              </p>
+            ) : (
+              <ul className="divide-y rounded-md border">
+                {candidates.map((c) => (
+                  <li key={c.entryLineId}>
+                    <label className="flex items-center gap-3 px-3 py-2 text-sm">
+                      <Checkbox
+                        checked={chosen.includes(c.entryLineId)}
+                        onCheckedChange={(checked) => onChosen(checked === true ? [...chosen, c.entryLineId] : chosen.filter((id) => id !== c.entryLineId))}
+                        aria-label={`Virement du ${c.date}, écriture n° ${c.entryNumber}`}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <DateDisplay value={c.date} />, écriture n° {c.entryNumber}
+                        <span className="text-muted-foreground block truncate text-xs">{c.description}</span>
+                      </span>
+                      <Amount value={c.amountCents / 100} />
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div aria-live="polite" className="space-y-1">
+                {loaded ? (
+                  <p className="text-muted-foreground text-xs">
+                    Sélection <Amount value={chosenCents / 100} /> sur {waived ? 'le reste dû de ' : ''}
+                    <Amount value={owedCents / 100} />
+                  </p>
+                ) : null}
+                {mismatch ? (
+                  <p id={MISMATCH_HINT_ID} className="text-xs">
+                    La sélection doit faire exactement <Amount value={owedCents / 100} />.
+                  </p>
+                ) : null}
+              </div>
+              <Button size="sm" onClick={onReimburse} disabled={!canLetter || !matches} aria-describedby={mismatch ? MISMATCH_HINT_ID : undefined}>
+                <Link2 aria-hidden />
+                Lettrer avec le remboursement
+              </Button>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function ExpenseReportDetailView({ companyId, reportId }: { companyId: string; reportId: string }) {
   const router = useRouter()
   const { can, denied } = useCompanyAccess()
@@ -120,7 +240,9 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
   const [error, setError] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [note, setNote] = React.useState('')
-  const [candidates, setCandidates] = React.useState<Candidate[] | null>(null)
+  // null: loading; 'error': the amount owed is unknown, so nothing is offered
+  const [reimbursement, setReimbursement] = React.useState<Reimbursement | 'error' | null>(null)
+  const [reimbursementAttempt, setReimbursementAttempt] = React.useState(0)
   const [chosen, setChosen] = React.useState<string[]>([])
   const [preview, setPreview] = React.useState<ExpenseReportDetailData['lines'][number] | null>(null)
   const [version, setVersion] = React.useState(0)
@@ -154,17 +276,21 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
     if (!report || report.status !== 'posted' || !mayManage) return
     let cancelled = false
     fetch(`/api/expense-reports/${reportId}/reimbursement`)
-      .then((response) => (response.ok ? (response.json() as Promise<{ candidates: Candidate[] }>) : { candidates: [] }))
+      .then((response) => {
+        if (!response.ok) throw new Error('reimbursement')
+        return response.json() as Promise<Reimbursement>
+      })
       .then((data) => {
         if (cancelled) return
-        setCandidates(data.candidates)
+        setReimbursement(data)
         const exact = data.candidates.filter((c) => c.exact)
         setChosen(exact.length === 1 ? [exact[0].entryLineId] : [])
       })
+      .catch(() => !cancelled && setReimbursement('error'))
     return () => {
       cancelled = true
     }
-  }, [report, reportId, mayManage])
+  }, [report, reportId, mayManage, reimbursementAttempt])
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     setBusy(true)
@@ -242,7 +368,10 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
       toast.info(`Écriture créée en brouillon dans le journal ${result.journal}\u00a0: validez-la dans Écritures.`)
     }, 'Note de frais comptabilisée')
   const reimburse = () => run(() => send(`/api/expense-reports/${reportId}/reimbursement`, 'POST', { entryLineIds: chosen }), 'Note de frais lettrée avec son remboursement')
-  const chosenCents = (candidates ?? []).filter((c) => chosen.includes(c.entryLineId)).reduce((sum, c) => sum + c.amountCents, 0)
+  const retryReimbursement = () => {
+    setReimbursement(null)
+    setReimbursementAttempt((n) => n + 1)
+  }
 
   return (
     <div className="space-y-6">
@@ -490,52 +619,15 @@ export function ExpenseReportDetailView({ companyId, reportId }: { companyId: st
         ) : null}
 
         {report.status === 'posted' && mayManage ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Remboursement</CardTitle>
-              <CardDescription>
-                Choisissez le virement rapproché qui rembourse la note&nbsp;: Kledg lettre la ligne du bénéficiaire avec lui, et la note devient remboursée.
-                {report.entry?.status !== 'validated' ? ' Validez d’abord l’écriture de la note dans Écritures.' : ''}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {candidates === null ? (
-                <Skeleton className="h-16 w-full" />
-              ) : candidates.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  Aucun virement rapproché au débit du compte du bénéficiaire pour l’instant. Rapprochez la transaction bancaire du remboursement avec ce compte, puis revenez ici.
-                </p>
-              ) : (
-                <ul className="divide-y rounded-md border">
-                  {candidates.map((c) => (
-                    <li key={c.entryLineId}>
-                      <label className="flex items-center gap-3 px-3 py-2 text-sm">
-                        <Checkbox
-                          checked={chosen.includes(c.entryLineId)}
-                          onCheckedChange={(checked) => setChosen((current) => (checked === true ? [...current, c.entryLineId] : current.filter((id) => id !== c.entryLineId)))}
-                          aria-label={`Virement du ${c.date}, écriture n° ${c.entryNumber}`}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <DateDisplay value={c.date} />, écriture n° {c.entryNumber}
-                          <span className="text-muted-foreground block truncate text-xs">{c.description}</span>
-                        </span>
-                        <Amount value={c.amountCents / 100} />
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-muted-foreground text-xs">
-                  Sélection <Amount value={chosenCents / 100} /> sur <Amount value={report.totalInclTaxCents / 100} />
-                </span>
-                <Button size="sm" onClick={reimburse} disabled={busy || !mayLetter || chosenCents !== report.totalInclTaxCents || report.entry?.status !== 'validated'}>
-                  <Link2 aria-hidden />
-                  Lettrer avec le remboursement
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+          <ReimbursementCard
+            report={report}
+            reimbursement={reimbursement}
+            chosen={chosen}
+            onChosen={setChosen}
+            onRetry={retryReimbursement}
+            onReimburse={reimburse}
+            canLetter={!busy && mayLetter && report.entry?.status === 'validated'}
+          />
         ) : null}
       </div>
 

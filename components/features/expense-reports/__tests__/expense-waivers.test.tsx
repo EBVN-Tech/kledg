@@ -402,7 +402,7 @@ describe('« Abandon de frais » card: recording', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Enregistrer l’abandon' }))
     await waitFor(() => expect(cardOf('Abandon de frais')).toBeNull())
     expect(screen.getAllByText('Abandonnée').length).toBeGreaterThan(0)
-    expect(screen.getByText('Note entièrement abandonnée.')).toBeInTheDocument()
+    expect(await screen.findByText('Note entièrement abandonnée.')).toBeInTheDocument()
   })
 
   it('warns with the lettering message when the waiver is recorded but the report could not be lettered', async () => {

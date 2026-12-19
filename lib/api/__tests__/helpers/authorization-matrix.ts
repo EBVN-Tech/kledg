@@ -560,6 +560,7 @@ export const ROUTE_MODULES = {
   expenseReimbursement: () => import('@/app/api/expense-reports/[id]/reimbursement/route'),
   expenseWaiverDeclaration: () => import('@/app/api/expense-reports/[id]/waiver-declaration/route'),
   expenseWaivers: () => import('@/app/api/expense-reports/[id]/waivers/route'),
+  expenseWaiverSignedDeclaration: () => import('@/app/api/expense-reports/[id]/waivers/[waiverId]/declaration/route'),
   expenseReceipts: () => import('@/app/api/expense-reports/receipts/route'),
   expenseMealRule: () => import('@/app/api/expense-reports/meal-rule/route'),
   expenseVolunteerRates: () => import('@/app/api/expense-reports/volunteer-mileage-rates/route'),
@@ -1189,6 +1190,7 @@ export const READS_LET_THROUGH: Call[] = [
   { label: 'list Qonto receipts of a transaction', route: 'qontoTransactionAttachments', method: 'GET', path: () => `/api/qonto/transactions/${ids.aTransaction}/attachments?companyId=${A()}`, params: p({ id: () => ids.aTransaction }) },
   { label: 'expense waiver declaration', route: 'expenseWaiverDeclaration', method: 'GET', path: () => `/api/expense-reports/${ids.aValidatedReport}/waiver-declaration`, params: p({ id: () => ids.aValidatedReport }) },
   { label: 'expense waivers', route: 'expenseWaivers', method: 'GET', path: () => `/api/expense-reports/${ids.aValidatedReport}/waivers`, params: p({ id: () => ids.aValidatedReport }) },
+  { label: 'signed declaration of an expense waiver', route: 'expenseWaiverSignedDeclaration', method: 'GET', path: () => `/api/expense-reports/${ids.aValidatedReport}/waivers/none/declaration`, params: p({ id: () => ids.aValidatedReport, waiverId: () => 'none' }) },
 ]
 
 /** The user's own dashboard of company A: every member, a viewer included (a preference); non-member 404, anonymous 401. */

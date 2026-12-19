@@ -760,6 +760,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `GET /api/expense-reports/[id]/waiver-declaration` | entries:read | Exclu : déclaration d'abandon de frais |
 | `GET /api/expense-reports/[id]/waivers` | entries:read | Exclu : abandon de frais enregistré |
 | `POST /api/expense-reports/[id]/waivers` | entries:create, entries:validate, expenses:validate | Exclu : abandon de frais enregistré |
+| `GET /api/expense-reports/[id]/waivers/[waiverId]/declaration` | entries:read | Exclu : déclaration d'abandon de frais signée |
 | `GET /api/expense-reports/[id]/reimbursement` | expenses:validate, entries:read | `manage_expense_report` (CT) ; Action reimbursement_candidates, en lecture. |
 | `POST /api/expense-reports/[id]/reimbursement` | expenses:validate, entries:update | `manage_expense_report` (CT) |
 | `GET /api/expense-reports/[id]/analytics` | entries:read | `set_document_analytics` (B) |

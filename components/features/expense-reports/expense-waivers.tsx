@@ -15,10 +15,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Amount, DateDisplay, Field, HelpTip, useConfirm } from '@/components/shared'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
 import { responseError } from '@/hooks/use-cursor-list'
-import { parisDayOf } from '@/lib/accounting/entry-date'
 import { RECEIPT_FILE_MESSAGES, RECEIPT_MAX_BYTES } from '@/lib/receipts/file-type'
 import { centsToDecimal, formatCentsFr, parseAmount } from '@/lib/utils/money'
-import { formatIsoDateFr } from '@/lib/utils/date'
+import { formatIsoDateFr, parisIsoDay } from '@/lib/utils/date'
 
 /** What GET /api/expense-reports/[id]/waivers answers. */
 interface WaiverList {
@@ -54,7 +53,7 @@ interface FormErrors {
 function WaiverForm({ report, remainingCents, warnings, onSaved }: { report: WaiverReport; remainingCents: number; warnings: string[]; onSaved: () => void }) {
   const { confirm, dialog } = useConfirm()
   const [amount, setAmount] = React.useState(() => centsToDecimal(remainingCents).replace('.', ','))
-  const [date, setDate] = React.useState(() => parisDayOf(new Date()))
+  const [date, setDate] = React.useState(() => parisIsoDay(new Date()))
   const [dateError, setDateError] = React.useState<string | null>(null)
   const [file, setFile] = React.useState<File | null>(null)
   const [errors, setErrors] = React.useState<FormErrors>({})

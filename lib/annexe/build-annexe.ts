@@ -39,6 +39,7 @@ import { CHANGE_KIND_LABELS, CHANGE_SOURCES, METHOD_TOPIC_LABELS, TREATMENT_LABE
 import type { AccountingChangeView, AccountingMethodView } from './methods/manage-accounting-methods.service'
 import { COMMITMENT_LABELS, COMMITMENT_KINDS, type AnnexeDetails } from './schemas'
 import { debtMaturities, receivableMaturities, type RecordedLoan } from './maturities'
+import { associationNotes, type AssociationNotesInput } from './association-notes'
 
 /** One account over the year: balance from the opening entry (debit positive), then the movements of the year. */
 export interface AccountYear {
@@ -74,7 +75,7 @@ export interface RegisterSummary {
 
 export type AnnexeList = 'micro' | 'simplified' | 'small' | 'full'
 
-export interface AnnexeData {
+export interface AnnexeData extends AssociationNotesInput {
   company: {
     name: string
     siren: string
@@ -435,6 +436,7 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
         p("La société ne dépasse pas deux des trois seuils des micro-entreprises (C. com. art. L123-16-1 et D123-200) et son activité n'est pas la gestion de titres de participations ou de valeurs mobilières : elle est dispensée d'établir une annexe."),
       ],
     })
+    notes.push(...associationNotes(data, details, ask, warnings))
     return finish()
   }
 
@@ -842,6 +844,9 @@ export function buildAnnexe(data: AnnexeData, details: AnnexeDetails): Annexe {
   if (events !== null) other.push({ kind: 'heading', text: 'Événements postérieurs à la clôture' }, p(events))
   if (details.otherInformation) other.push({ kind: 'heading', text: 'Autres informations' }, p(details.otherInformation))
   if (other.length > 0) notes.push({ id: 'other', title: 'Autres informations', source: 'PCG art. 831-1, 4° et 5°', blocks: other })
+
+  // 20. Dedicated funds and contributions volontaires en nature of an association (ANC 2018-06 art. 431-6, 431-10)
+  notes.push(...associationNotes(data, details, ask, warnings))
 
   return finish()
 

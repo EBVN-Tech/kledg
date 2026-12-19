@@ -125,8 +125,21 @@ Les numéros d'articles sont ceux du PCG en vigueur au 1er janvier 2026 (règlem
 | Effectif | art. 837-1 | Réponse de l'annexe, sinon celui de la page Approbation, sinon l'effectif moyen calculé depuis les contrats de travail (`monthlyHeadcountShare`, `annualHeadcount` de @kledg/law, mandataires sociaux exclus ; `lib/annexe/headcount.ts`) ; demandé si des salaires sont comptabilisés sans contrat enregistré |
 | Entité consolidante | art. 831-4 | Demandée pour une société d'un groupe (réponse de la page Approbation) |
 | Événements postérieurs, autres informations | art. 831-1, 4° et 5° | Demandés (« Néant » possible) |
+| Fonds dédiés (association) | ANC 2018-06 art. 431-6 | Tableau « Variation des fonds dédiés issus de » : à l'ouverture, reports, utilisations, à la clôture, par origine (subventions d'exploitation, contributions financières d'autres organismes, ressources liées à la générosité du public), chaque origine suivie de ses fonds (un par étiquette de l'axe Fonds dédiés, puis « sans étiquette »), puis le total ; montants de `getDedicatedFunds` ([fonds-dedies.md](fonds-dedies.md)) |
+| Contributions volontaires en nature (association) | ANC 2018-06 art. 211-3, 431-10 | Montants par catégorie (870, 871, 875) et par destination (860, 861, 862, 864) avec les deux totaux, mêmes lignes que le bloc du compte de résultat (`lib/reports/statements/volunteer-contributions.ts`) ; modalités de recensement, de quantification et de valorisation demandées (« À compléter » tant qu'elles ne sont pas données) |
 
 L'annexe se télécharge en **PDF** et en **Markdown** (`GET /api/annexe/export?format=pdf|md`, droit `reports:export`), avec le moteur de documents de l'approbation (`lib/approval/documents`). Elle figure dans les documents de la page Approbation des comptes (document `annexe`, avec la même liste de ce qui manque), juste avant la liste du dépôt au greffe : obligatoire sauf pour une micro-entreprise.
+
+### Notes d'une association
+
+Une société dont le type juridique est association ajoute ces deux notes à la fin de son annexe, quelle que soit sa catégorie (la micro-entreprise comprise : les notes suivent ses informations à la suite du bilan, sans numéro). Code : `lib/annexe/association-notes.ts`, chargé par `lib/annexe/get-annexe.service.ts`.
+
+- Une note sans rien à montrer est omise (art. 410-2) : pas de solde ni de mouvement de fonds, pas de solde sur les comptes 86 et 87. Une association qui n'a ni l'un ni l'autre garde son annexe, et l'annexe d'une société ne change pas.
+- Le tableau des fonds imprime toujours les trois origines, même à zéro, et un fonds dont les quatre montants sont nuls n'est pas imprimé. Une ligne de fonds commence par « dont » : c'est ce qui la distingue d'une ligne d'origine, et d'une étiquette appelée « Total ».
+- **Sans dépense au cours des deux derniers exercices** : le solde de clôture des fonds dont l'étiquette ne porte aucune charge de classe 6 (689x exclu) sur l'exercice ni sur le précédent (`lib/dedicated-funds/inactive-funds.ts`), avec leurs noms quand il est supérieur à zéro. Les écritures prises sont celles du solde des fonds : validées, écriture de clôture exclue.
+- **Limite connue** : Kledg ne suit ni les transferts entre fonds (art. 132-4) ni les remboursements aux financeurs. Le tableau les montre à 0,00 € (lignes « Dont remboursements aux financeurs » et « Transferts entre fonds ») et le dit dans la note.
+- **Modalités des contributions volontaires** : texte libre de 6 000 caractères au plus, demandé au trésorier dès qu'un compte 86 ou 87 a un solde (élément manquant, champ du formulaire « Informations à compléter », sans « Néant » : le règlement les demande dès qu'il y a des contributions). Il est stocké dans `annexe_notes` (`volunteerContributionMethods`, `lib/annexe/schemas.ts`), sans migration. Tant qu'il manque, la note affiche « À compléter » et les exports PDF et Markdown restent désactivés.
+- Un solde sur un compte 86 ou 87 sans ligne propre est compté dans le total ; la page l'ajoute aux avertissements de la carte d'état (pas au document exporté).
 
 ## Données et droits
 

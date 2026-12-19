@@ -21,6 +21,7 @@ import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year
 import { downloadFile } from '@/components/features/reports/download-file'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { COMMITMENT_KINDS, COMMITMENT_LABELS, type AnnexeDetails, type CommitmentKind } from '@/lib/annexe/schemas'
+import { VOLUNTEER_METHODS_ITEM } from '@/lib/annexe/association-notes'
 import type { AnnexeView } from '@/lib/annexe/get-annexe.service'
 import { annexRequirements, type Annex } from '@kledg/law'
 import type { Block } from '@/lib/approval/documents/model'
@@ -110,6 +111,8 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
   const [error, setError] = React.useState<string | null>(null)
   const set = <K extends keyof AnnexeDetails>(key: K, value: AnnexeDetails[K]) => setDetails((d) => ({ ...d, [key]: value }))
   const asked = new Set(view.annexe.missing.map((m) => m.id))
+  // Decided once from the loaded view: emptying an answered text must not unmount the field being typed in
+  const [askMethods] = React.useState(() => asked.has(VOLUNTEER_METHODS_ITEM.id) || Boolean(view.details.volunteerContributionMethods))
   // The fields asked follow the annex of the list (PCG art. 811-7 to 811-9, C. com. L123-16-1), as annexRequirements gives it
   const annex = annexRequirements({ category: view.annexe.category, simplifiedRegime: view.annexe.list === 'simplified', securitiesHolding: details.securitiesHolding === true })
   const holds = (article: string) => annexHolds(annex, article)
@@ -348,6 +351,12 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
                 Ajouter une société
               </Button>
             </fieldset>
+          ) : null}
+
+          {askMethods ? (
+            <Field label={VOLUNTEER_METHODS_ITEM.label} htmlFor="annexe-volunteer-methods" hint={`${VOLUNTEER_METHODS_ITEM.source}. Dites comment vous relevez le bénévolat et les dons en nature, comment vous les quantifiez (heures, quantités) et d'où vient le taux ou le prix retenu. Kledg ne fournit aucun barème.`}>
+              <Textarea id="annexe-volunteer-methods" rows={4} maxLength={6000} value={details.volunteerContributionMethods ?? ''} onChange={(e) => set('volunteerContributionMethods', e.target.value || null)} />
+            </Field>
           ) : null}
 
           {error ? <p className="text-destructive text-sm" role="alert">{error}</p> : null}

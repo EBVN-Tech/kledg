@@ -17,7 +17,10 @@ import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { isOpeningJournal } from '@/lib/fec/format'
 import { getApproval } from '@/lib/approval/get-approval.service'
 import type { SizeCategory } from '@/lib/approval/size'
+import { getDedicatedFunds } from '@/lib/dedicated-funds/get-dedicated-funds.service'
+import { fundsWithoutExpense, loadChargedTagIds } from '@/lib/dedicated-funds/inactive-funds'
 import { getParticipations } from '@/lib/group/get-participations.service'
+import { buildVolunteerContributions } from '@/lib/reports/statements/volunteer-contributions'
 import type { GroupAccess } from '@/lib/management-fees/access'
 import { calendarDayOf } from '@/lib/utils/date'
 import { parseCents, toCents } from '@/lib/utils/money'
@@ -137,6 +140,13 @@ export async function loadAnnexeRecords(companyId: string, fiscalYear: { id: str
   }
 }
 
+/** An association's dedicated funds with the ones without expense over two years (art. 431-6); null for any other company. */
+async function loadDedicatedFunds(companyId: string, fiscalYearId: string): Promise<AnnexeData['dedicatedFunds']> {
+  const report = await getDedicatedFunds(companyId, fiscalYearId)
+  const charged = report.axis ? await loadChargedTagIds(companyId, fiscalYearId, report.axis.id) : new Set<string>()
+  return { funds: report.funds, untagged: report.untagged, inactive: fundsWithoutExpense(report.funds, charged) }
+}
+
 /** The saved answers, read leniently: a stored value that no longer validates starts again from empty. */
 export function parseStoredAnnexeDetails(json: unknown): AnnexeDetails {
   const parsed = AnnexeDetailsSchema.safeParse(json ?? {})
@@ -195,6 +205,7 @@ export async function loadAnnexe(companyId: string, fiscalYearId: string, contex
   const resultCents = accounts.filter((a) => a.code.startsWith('6') || a.code.startsWith('7')).reduce((s, a) => s + a.creditCents - a.debitCents - a.openingCents, 0)
   const details = parseStoredAnnexeDetails(row?.details)
   const records = await loadAnnexeRecords(companyId, { id: fy.id, startDate: day(fy.startDate), endDate: day(fy.endDate) }, accounts)
+  const association = company.legalType === 'ASSOCIATION'
   const data: AnnexeData = {
     company: {
       name: company.name,
@@ -218,6 +229,9 @@ export async function loadAnnexe(companyId: string, fiscalYearId: string, contex
     changes,
     participations,
     records,
+    legalType: company.legalType,
+    dedicatedFunds: association ? await loadDedicatedFunds(companyId, fy.id) : null,
+    volunteerContributions: association ? buildVolunteerContributions(accounts.map((a) => ({ code: a.code, debitCents: a.debitCents, creditCents: a.creditCents }))) : null,
   }
   return {
     company: { name: company.name, siren: company.siren },

@@ -24,6 +24,8 @@ let manage: typeof import('@/lib/analytics/manage-analytics.service')
 let tagging: typeof import('@/lib/analytics/set-entry-analytics.service')
 let funds: typeof import('../get-dedicated-funds.service')
 let axisService: typeof import('../funds-axis.service')
+let inactive: typeof import('../inactive-funds')
+let annexe: typeof import('@/lib/annexe/get-annexe.service')
 
 const FUND_ACCOUNTS: Array<[string, string]> = [
   ['194000', "Fonds dédiés sur subventions d'exploitation"],
@@ -53,6 +55,8 @@ describe.skipIf(!available)('dedicated funds balances (PostgreSQL)', () => {
     tagging = await import('@/lib/analytics/set-entry-analytics.service')
     funds = await import('../get-dedicated-funds.service')
     axisService = await import('../funds-axis.service')
+    inactive = await import('../inactive-funds')
+    annexe = await import('@/lib/annexe/get-annexe.service')
   })
 
   afterAll(async () => {
@@ -244,5 +248,41 @@ describe.skipIf(!available)('dedicated funds balances (PostgreSQL)', () => {
     const report = await funds.getDedicatedFunds(other.companyId, other.fiscalYearId)
     expect(report.axis).toBeNull()
     expect(report.funds).toEqual([])
+  })
+
+  it('finds the tags with a class 6 charge other than 689x in the year or in the previous one', async () => {
+    await scenario()
+    // The camp spent 2 500 on 6064 in 2026: it counts for 2026 and for 2027; the other tags only carry 689x or sales
+    expect([...(await inactive.loadChargedTagIds(books.companyId, previousFy, axisId))]).toEqual([tags.camp])
+    expect([...(await inactive.loadChargedTagIds(books.companyId, currentFy, axisId))]).toEqual([tags.camp])
+  })
+
+  it('reads an annexe note of the funds of an association, with the funds without expense over two years', async () => {
+    await scenario()
+    const view = await annexe.loadAnnexe(books.companyId, currentFy, { category: 'small', confirmed: true, groupMember: null, employees: null, access: null })
+    const note = view.annexe.notes.find((n) => n.id === 'dedicated-funds')!
+    const table = note.blocks.find((b) => b.kind === 'table')
+    expect(table?.kind === 'table' && table.rows.map((r) => r[0])).toEqual([
+      "Subventions d'exploitation",
+      "dont Camp d'été",
+      'dont Mixte',
+      'dont sans étiquette',
+      "Contributions financières d'autres organismes",
+      'dont Mixte',
+      'Ressources liées à la générosité du public',
+      'dont Dons affectés',
+      'Total',
+    ])
+    const texts = note.blocks.flatMap((b) => (b.kind === 'paragraph' ? [b.text.replace(/\u00a0/g, ' ')] : []))
+    // Dons affectés 2 000 + Mixte 1 000: no charge in 2026 nor 2027; the camp spent in 2026
+    expect(texts).toContain('Dont fonds dédiés correspondant à des projets sans dépense au cours des deux derniers exercices : 3 000,00 €.')
+    expect(texts).toContain('Fonds concernés : Dons affectés, Mixte.')
+  })
+
+  it('leaves a company out of the funds note', async () => {
+    await scenario()
+    await prisma.company.update({ where: { id: books.companyId }, data: { legalType: 'SAS' } })
+    const view = await annexe.loadAnnexe(books.companyId, currentFy, { category: 'small', confirmed: true, groupMember: null, employees: null, access: null })
+    expect(view.annexe.notes.map((n) => n.id)).not.toContain('dedicated-funds')
   })
 })

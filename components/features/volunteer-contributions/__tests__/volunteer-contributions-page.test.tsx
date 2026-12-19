@@ -116,6 +116,23 @@ describe('Contributions en nature page', () => {
     expect(screen.getByRole('button', { name: 'Valoriser' })).toBeDisabled()
   })
 
+  it('lets the closed-year line wrap on its own, outside the narrow selector block', async () => {
+    renderPage(overview({ fiscalYear: { id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', closed: true } }))
+    const line = await screen.findByText('Cet exercice est clôturé : aucune contribution ne peut y être valorisée.')
+    expect(line.closest('.w-48')).toBeNull()
+    expect(line.className).not.toContain('w-max')
+    expect(screen.getByRole('button', { name: 'Valoriser' })).toHaveAccessibleDescription('Cet exercice est clôturé : aucune contribution ne peut y être valorisée.')
+  })
+
+  it('shows the access notice, no retry and no request when the role cannot read entries', async () => {
+    renderPage(overview(), grantedPermissions([], false))
+    expect(await screen.findByRole('note')).toHaveTextContent('ne permet pas de consulter les contributions en nature')
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull()
+    expect(screen.queryByText('Les contributions ne se sont pas chargées')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Valoriser/ })).toBeNull()
+    expect(state.calls).toEqual([])
+  })
+
   it('disables Valoriser with the access notice when the role cannot create entries', async () => {
     renderPage(overview(), grantedPermissions(['viewer'], false))
     expect(await screen.findByRole('note')).toHaveTextContent("ne permet pas de valoriser une contribution")

@@ -88,6 +88,18 @@ describe('computed amount and label', () => {
   })
 })
 
+describe('computed amount error', () => {
+  it('announces a refused amount politely, not as an alert', async () => {
+    renderPage(overview())
+    const dialog = await openDialog()
+    await fillHours(dialog, '0,3', '0,01')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Valoriser' }))
+    const error = within(dialog).getByText('Le montant est inférieur à 0,01 €.')
+    expect(error).toHaveAttribute('aria-live', 'polite')
+    expect(error).not.toHaveAttribute('role', 'alert')
+  })
+})
+
 describe('submitting', () => {
   it('posts the hours, closes, confirms with a toast, reloads and gives the focus back', async () => {
     renderPage(overview())
@@ -166,6 +178,7 @@ describe('submitting', () => {
     expect(within(dialog).getByLabelText("Nombre d'heures")).toHaveValue('120')
     expect(within(dialog).getByLabelText('Source du taux')).toHaveValue('SMIC horaire brut 2026')
     expect(within(dialog).getByRole('button', { name: 'Valoriser' })).toBeEnabled()
+    expect(within(dialog).getByRole('alert')).toHaveFocus()
   })
 
   it('answers with the fallback message when the server gives none', async () => {

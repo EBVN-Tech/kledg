@@ -15,7 +15,11 @@
  *   as lib/invoices/posting-plan.ts does; the charge of the line is TTC
  *   minus the recoverable VAT: VAT the company cannot recover is part of
  *   what the expense costs it.
- * - A mileage line is paid by the scale (mileage-scale.ts), without VAT.
+ * - A mileage line is paid by the scale (mileage-scale.ts), without VAT. A
+ *   volunteer's trip is paid at the association's rate of the trip's year
+ *   instead (volunteer-mileage-rate-rules.ts): distance x rate, rounded half
+ *   up to the cent, no power class and no annual bands; a year without a rate
+ *   is refused, never paid by the salaried scale.
  * - The report owes the claimant the sum of the TTC amounts; its charges
  *   and its recoverable VAT add up to that sum to the cent.
  */
@@ -23,6 +27,7 @@
 import { type ExpenseCategory } from './categories'
 import { mileageAllowance, type VehicleType } from './mileage-scale'
 import { formatCentsFr } from '@/lib/utils/money'
+import { missingRateMessage, volunteerClassOf } from './volunteer-mileage-rate-rules'
 import { recoverableVat, vatIncludedCents, VAT_TOLERANCE_CENTS, type ReceiptKind, type RecoveryReason } from './vat-recovery'
 
 export interface LineInput {
@@ -42,6 +47,10 @@ export interface LineInput {
   distanceKm?: number | null
   /** Distance of the same vehicle already counted in the year before this trip (assignPriorDistances). */
   priorDistanceKm?: number | null
+  /** The claimant is a volunteer: a trip is paid at the association's rate, not by the salaried scale. */
+  volunteer?: boolean
+  /** Volunteer trip: the association's rate of the trip's year for its class, in thousandths of a euro per km; null: none is set. */
+  volunteerRateMilli?: number | null
   /**
    * Provisional coefficient de déduction of the company on the line's day,
    * in whole percent (lib/vat-deduction/coefficient.ts); null or absent:
@@ -78,12 +87,27 @@ export interface ReportTotals {
 
 const yearOf = (day: string) => Number(day.slice(0, 4))
 
+/** distance x rate (thousandths of a euro per km) in cents, rounded half up: the one formula of the server and the editor. */
+export const volunteerAllowanceCents = (distanceKm: number, rateMilli: number): number => Math.floor((distanceKm * rateMilli + 5) / 10)
+
+function volunteerTrip(line: LineInput): ComputedLine {
+  const year = yearOf(line.date)
+  const base = { vatCents: 0, recoverableVatCents: 0, reason: 'no-vat' as const, powerClass: null }
+  if (line.volunteerRateMilli == null) {
+    const error = missingRateMessage(year, volunteerClassOf(line.vehicleType))
+    return { ...base, amountInclTaxCents: 0, expenseCents: 0, scaleYear: null, error }
+  }
+  const cents = volunteerAllowanceCents(Math.max(0, line.distanceKm ?? 0), line.volunteerRateMilli)
+  return { ...base, amountInclTaxCents: cents, expenseCents: cents, scaleYear: year, error: null }
+}
+
 /** n x percent / 100 rounded half up, n >= 0 (the deductible share of lib/invoices/posting-plan.ts). */
 function percentHalfUp(n: number, percent: number): number {
   return Math.floor((n * Math.max(0, Math.min(percent, 100)) * 2 + 100) / 200)
 }
 
 export function computeLine(line: LineInput, company: { vatExempt: boolean }): ComputedLine {
+  if (line.kind === 'MILEAGE' && line.volunteer) return volunteerTrip(line)
   if (line.kind === 'MILEAGE') {
     const result = mileageAllowance({
       year: yearOf(line.date),

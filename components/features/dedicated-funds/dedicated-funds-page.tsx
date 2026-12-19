@@ -38,9 +38,11 @@ function FundsSkeleton() {
 export function DedicatedFundsPage({ companyId }: { companyId: string }) {
   const { can, denied } = useCompanyAccess()
   const canManage = can({ ledger: ['manage'] })
+  const canCreate = can({ entries: ['create'] })
   const [fiscalYearId, setFiscalYearId] = React.useState<string | null>(null)
   const [creating, setCreating] = React.useState(false)
   const [focusPending, setFocusPending] = React.useState(false)
+  const [focusTag, setFocusTag] = React.useState<string | null>(null)
   const manageLink = React.useRef<HTMLAnchorElement>(null)
 
   const query = new URLSearchParams({ companyId })
@@ -58,6 +60,21 @@ export function DedicatedFundsPage({ companyId }: { companyId: string }) {
       setFocusPending(false)
     }
   }, [focusPending, loading, axisWithoutTag])
+
+  // After a draft is prepared the focus goes to the link of its entry, never to the body
+  React.useEffect(() => {
+    if (!focusTag || loading) return
+    const link = document.querySelector<HTMLElement>(`[data-closure-link="${CSS.escape(focusTag)}"]`)
+    if (link) {
+      link.focus()
+      setFocusTag(null)
+    }
+  }, [focusTag, loading, data])
+
+  function prepared(tagId: string) {
+    setFocusTag(tagId)
+    reload()
+  }
 
   async function createAxis() {
     setCreating(true)
@@ -140,7 +157,10 @@ export function DedicatedFundsPage({ companyId }: { companyId: string }) {
             </AlertDescription>
           </Alert>
         ) : null}
-        <DedicatedFundsTable report={report} companyId={companyId} />
+        {!canCreate && report.funds.some((f) => f.closure.proposal && f.closure.proposal.kind !== 'none') ? (
+          <AccessNotice>{denied('préparer une écriture de fonds dédiés')}</AccessNotice>
+        ) : null}
+        <DedicatedFundsTable report={report} companyId={companyId} canCreate={canCreate} onPrepared={prepared} />
       </div>
     )
   }

@@ -92,6 +92,7 @@ const renderPage = (data: DedicatedFundsOverview, roles: Parameters<typeof grant
   )
 }
 
+const describedBy = (element: HTMLElement) => plain((element.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '))
 const rowOf = async (name: string) => within(await screen.findByRole('table')).getByRole('row', { name: new RegExp(name) })
 const prepareButton = (kind: 'report' | 'utilisation', name: string) =>
   screen.getByRole('button', { name: `Préparer l'écriture ${kind === 'report' ? 'de report' : "de l'utilisation"}, ${name}` })
@@ -127,15 +128,15 @@ describe('dialog', () => {
     const field = within(dialog).getByRole('textbox', { name: /Montant à reporter/ })
     expect(field).toHaveValue('5 000,00')
     expect(field).toHaveFocus()
-    expect(field).toHaveAccessibleDescription(/Proposition de Kledg : 5 000,00 €, soit le résultat de l'exercice du projet\. Maximum : 10 000,00 € \(ressources étiquetées de l'exercice\)\./)
-    const text = plain(dialog.textContent)
-    expect(text).toContain("Kledg prépare une écriture en brouillon, que vous vérifiez puis validez. Rien n'est comptabilisé avant la validation.")
-    expect(text).toContain("Projet Camp d'été 2027")
-    expect(text).toContain('Journal Opérations diverses (OD)')
-    expect(text).toContain('Date 31/12/2027')
-    expect(text).toContain("Libellé Report en fonds dédiés : Camp d'été 2027")
+    expect(describedBy(field)).toContain("Proposition de Kledg : 5 000,00 €, soit le résultat de l'exercice du projet. Maximum : 10 000,00 € (ressources étiquetées de l'exercice).")
+    expect(plain(dialog.textContent)).toContain("Kledg prépare une écriture en brouillon, que vous vérifiez puis validez. Rien n'est comptabilisé avant la validation.")
+    const definition = (term: string) => plain(within(dialog).getByText(term, { selector: 'dt' }).nextElementSibling?.textContent ?? null)
+    expect(definition('Projet')).toBe("Camp d'été 2027")
+    expect(definition('Journal')).toBe('Opérations diverses (OD)')
+    expect(definition('Date')).toBe('31/12/2027')
+    expect(definition('Libellé')).toBe("Report en fonds dédiés : Camp d'été 2027")
     const lines = within(within(dialog).getByRole('table', { name: "Lignes de l'écriture" })).getAllByRole('row').slice(1)
-    expect(lines.map((r) => plain(r.textContent))).toEqual([
+    expect(lines.map((r) => plain(Array.from(r.querySelectorAll('th, td')).map((c) => c.textContent).join(' ')))).toEqual([
       "6894 Reports en fonds dédiés sur subventions d'exploitation étiquetée Camp d'été 2027 5 000,00 €",
       "194 Fonds dédiés sur subventions d'exploitation 5 000,00 €",
     ])
@@ -200,7 +201,7 @@ describe('dialog', () => {
     const dialog = await open()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(prepareButton('report', "Camp d'été 2027")).toHaveFocus()
+    await waitFor(() => expect(prepareButton('report', "Camp d'été 2027")).toHaveFocus())
   })
 
   it('titles a utilisation and gives its maximum and its lines', async () => {
@@ -209,7 +210,7 @@ describe('dialog', () => {
     await userEvent.click(prepareButton('utilisation', 'Chantier jeunes'))
     const dialog = await screen.findByRole('dialog', { name: "Préparer l'utilisation de fonds dédiés" })
     const field = within(dialog).getByRole('textbox', { name: /Montant à utiliser/ })
-    expect(field).toHaveAccessibleDescription(/Maximum : 5 000,00 € \(fonds disponible à l'ouverture\)\./)
+    expect(describedBy(field)).toContain("Maximum : 5 000,00 € (fonds disponible à l'ouverture).")
     const lines = within(within(dialog).getByRole('table', { name: "Lignes de l'écriture" })).getAllByRole('row').slice(1)
     expect(lines.map((r) => plain(r.textContent).split(' ')[0])).toEqual(['194', '7894'])
   })

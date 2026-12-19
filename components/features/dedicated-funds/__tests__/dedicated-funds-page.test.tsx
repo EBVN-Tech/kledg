@@ -231,6 +231,19 @@ describe('Fonds dédiés page, creating the axis', () => {
     expect(screen.getByText(/Créez une étiquette par projet ou financement/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Gérer les étiquettes' })).toHaveAttribute('href', '/co1/analytique/axes')
   })
+
+  it('keeps the fiscal year selector when the chosen year has no row, so the user can leave it', async () => {
+    renderPage(AXIS_WITHOUT_TAG)
+    expect(await screen.findByText('Aucun projet suivi')).toBeInTheDocument()
+    const trigger = screen.getByRole('combobox', { name: 'Exercice' })
+    expect(trigger).toHaveTextContent('2027')
+  })
+
+  it('shows no fiscal year selector without axis', async () => {
+    renderPage(NO_AXIS)
+    expect(await screen.findByText('Aucun axe Fonds dédiés')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Exercice' })).not.toBeInTheDocument()
+  })
 })
 
 describe('Fonds dédiés page, the table', () => {

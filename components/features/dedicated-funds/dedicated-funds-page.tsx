@@ -42,7 +42,7 @@ export function DedicatedFundsPage({ companyId }: { companyId: string }) {
   const [fiscalYearId, setFiscalYearId] = React.useState<string | null>(null)
   const [creating, setCreating] = React.useState(false)
   const [focusPending, setFocusPending] = React.useState(false)
-  const [focusTag, setFocusTag] = React.useState<string | null>(null)
+  const focusTag = React.useRef<string | null>(null)
   const manageLink = React.useRef<HTMLAnchorElement>(null)
 
   const query = new URLSearchParams({ companyId })
@@ -63,16 +63,16 @@ export function DedicatedFundsPage({ companyId }: { companyId: string }) {
 
   // After a draft is prepared the focus goes to the link of its entry, never to the body
   React.useEffect(() => {
-    if (!focusTag || loading) return
-    const link = document.querySelector<HTMLElement>(`[data-closure-link="${CSS.escape(focusTag)}"]`)
+    if (!focusTag.current || loading) return
+    const link = document.querySelector<HTMLElement>(`[data-closure-link="${CSS.escape(focusTag.current)}"]`)
     if (link) {
       link.focus()
-      setFocusTag(null)
+      focusTag.current = null
     }
-  }, [focusTag, loading, data])
+  }, [loading, data])
 
   function prepared(tagId: string) {
-    setFocusTag(tagId)
+    focusTag.current = tagId
     reload()
   }
 

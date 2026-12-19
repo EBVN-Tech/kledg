@@ -67,11 +67,12 @@ const ALL_TABLES = [...COMPANY_TABLES, ...Object.keys(CHILD_TABLES), ...OTHER_TA
 
 /**
  * Tables whose row moves to another company by its companyId column. Seals
- * (#147), ledger archives and analytic shares (#197) never change at all:
- * append only.
+ * (#147), ledger archives, analytic shares (#197) and expense waivers never
+ * change at all: append only (their trigger refuses any update, before the
+ * policy is asked).
  */
 const MOVABLE_TABLES = COMPANY_TABLES.filter(
-  (table) => !['companies', 'entry_lines', 'bank_transactions', 'company_onboarding', 'ledger_seals', 'ledger_archives', 'entry_line_allocations'].includes(table),
+  (table) => !['companies', 'entry_lines', 'bank_transactions', 'company_onboarding', 'ledger_seals', 'ledger_archives', 'entry_line_allocations', 'expense_waivers'].includes(table),
 )
 
 describe.skipIf(!available)('row level security: tenant isolation', () => {

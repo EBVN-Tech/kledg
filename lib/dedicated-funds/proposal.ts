@@ -66,27 +66,29 @@ export function taggedResourcesByNature(rows: TaggedSum[]): Record<FundNature, n
 /** The natures of `amounts` that hold something positive. */
 const positiveNatures = (amounts: Record<FundNature, number>): FundNature[] => FUND_NATURES.map((n) => n.fundAccount).filter((n) => amounts[n] > 0)
 
-function proposeReport(input: ClosureInput): ClosureProposal {
-  const natures = positiveNatures(input.resourcesCents)
-  if (natures.length === 0) return { kind: 'none', reason: NO_RESOURCE_REASON }
-  if (natures.length > 1) return { kind: 'none', reason: SEVERAL_NATURES_REASON }
-  const nature = natures[0]
-  const maxCents = input.resourcesCents[nature]
-  return { kind: 'report', nature, amountCents: Math.min(input.resultCents, maxCents), maxCents }
+/**
+ * The nature an entry of `kind` is booked on, with the most it may carry: the
+ * tagged resources of the year for a report, the fund at the opening for a
+ * utilisation. `reason` when the tag has none, or several natures.
+ */
+export function closureTarget(kind: ClosureKind, input: ClosureInput): { nature: FundNature; maxCents: number } | { reason: string } {
+  const amounts = kind === 'report' ? input.resourcesCents : input.openingCents
+  const natures = positiveNatures(amounts)
+  if (natures.length === 0) return { reason: kind === 'report' ? NO_RESOURCE_REASON : NO_FUND_REASON }
+  if (natures.length > 1) return { reason: SEVERAL_NATURES_REASON }
+  return { nature: natures[0], maxCents: amounts[natures[0]] }
 }
 
-function proposeUtilisation(input: ClosureInput): ClosureProposal {
-  const natures = positiveNatures(input.openingCents)
-  if (natures.length === 0) return { kind: 'none', reason: NO_FUND_REASON }
-  if (natures.length > 1) return { kind: 'none', reason: SEVERAL_NATURES_REASON }
-  const nature = natures[0]
-  const maxCents = input.openingCents[nature]
-  return { kind: 'utilisation', nature, amountCents: Math.min(-input.resultCents, maxCents), maxCents }
+function propose(kind: ClosureKind, input: ClosureInput): ClosureProposal {
+  const target = closureTarget(kind, input)
+  if ('reason' in target) return { kind: 'none', reason: target.reason }
+  const wanted = kind === 'report' ? input.resultCents : -input.resultCents
+  return { kind, ...target, amountCents: Math.min(wanted, target.maxCents) }
 }
 
 export function proposeClosureEntry(input: ClosureInput): ClosureProposal {
-  if (input.resultCents > 0) return proposeReport(input)
-  if (input.resultCents < 0) return proposeUtilisation(input)
+  if (input.resultCents > 0) return propose('report', input)
+  if (input.resultCents < 0) return propose('utilisation', input)
   return { kind: 'none', reason: input.hasTaggedLines ? ZERO_RESULT_REASON : null }
 }
 

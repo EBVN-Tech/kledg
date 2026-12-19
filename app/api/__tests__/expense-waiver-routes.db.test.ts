@@ -62,8 +62,8 @@ async function getDeclaration(reportId: string, waiverId: string, as: keyof type
   return routes.declaration.GET(request, { params: Promise.resolve({ id: reportId, waiverId }) })
 }
 
-async function listReports(companyId: string, status = 'all') {
-  state.user = USERS.treasurer
+async function listReports(companyId: string, status = 'all', as: keyof typeof USERS = 'treasurer') {
+  state.user = USERS[as]
   const response = await routes.list.GET(new NextRequest(`http://localhost/api/expense-reports?companyId=${companyId}&status=${status}`))
   expect(response.status).toBe(200)
   return (await response.json()) as { items: Array<{ id: string; status: string; waivedCents: number }> }
@@ -364,7 +364,7 @@ describe.skipIf(!available)('expense waiver routes (PostgreSQL)', () => {
     expect(await ids('posted')).toEqual([partial.reportId])
     expect(await ids('reimbursed')).toEqual([lettered.reportId])
     // Another company never sees them
-    expect((await listReports(other.companyId, 'abandoned')).items).toEqual([])
+    expect((await listReports(other.companyId, 'abandoned', 'outsider')).items).toEqual([])
   })
 
   it('serves the signed declaration inline with its content type, and 404 for a waiver of another report or of another company', async () => {

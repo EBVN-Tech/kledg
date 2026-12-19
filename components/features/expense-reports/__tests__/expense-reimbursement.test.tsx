@@ -110,7 +110,7 @@ function renderDetail() {
   return render(<ExpenseReportDetailView companyId="co-1" reportId="ndf-1" />)
 }
 
-const reimbursementCard = () => screen.getByRole('heading', { name: 'Remboursement' }).closest('[data-slot="card"]') as HTMLElement
+const reimbursementCard = () => screen.getByText('Remboursement').closest('[data-slot="card"]') as HTMLElement
 const letterButton = () => screen.getByRole('button', { name: 'Lettrer avec le remboursement' })
 /** The paragraph whose whole text (amounts included) matches, inside the card. */
 const line = (pattern: RegExp) => within(reimbursementCard()).queryByText((_, element) => element?.tagName === 'P' && pattern.test(element.textContent ?? ''))
@@ -179,8 +179,10 @@ describe('« Remboursement » card, report partly waived', () => {
   it('words the description and the empty text with the remaining and the waived amounts', async () => {
     serve({ reimbursement: { amountCents: 7_000, candidates: [] } })
     renderDetail()
-    const card = within(await screen.findByRole('heading', { name: 'Remboursement' }).then(reimbursementCard))
-    expect(await card.findByText(/Aucun virement rapproché de 70,00\s*€ ou moins au débit du compte du bénéficiaire pour l’instant\. Le reste dû tient compte des 30,00\s*€ abandonnés\s*: rapprochez le virement de 70,00\s*€ avec ce compte, puis revenez ici\./)).toBeInTheDocument()
+    const card = within(await screen.findByText('Remboursement').then(reimbursementCard))
+    await waitFor(() =>
+      expect(line(/^Aucun virement rapproché de 70,00\s*€ ou moins au débit du compte du bénéficiaire pour l’instant\. Le reste dû tient compte des 30,00\s*€ abandonnés\s*: rapprochez le virement de 70,00\s*€ avec ce compte, puis revenez ici\.$/)).toBeInTheDocument(),
+    )
     expect(card.getByText(/Choisissez le virement rapproché qui rembourse le reste dû de la note\s*: Kledg lettre la ligne du bénéficiaire, les abandons et ce virement ensemble, et la note devient remboursée\./)).toBeInTheDocument()
   })
 
@@ -210,7 +212,7 @@ describe('« Remboursement » card, order line', () => {
   it('reminds a volunteer report with waivers that a reimbursed note can no longer be waived', async () => {
     serve()
     renderDetail()
-    expect(await within(await screen.findByRole('heading', { name: 'Remboursement' }).then(reimbursementCard)).findByText(ORDER)).toBeInTheDocument()
+    expect(await within(await screen.findByText('Remboursement').then(reimbursementCard)).findByText(ORDER)).toBeInTheDocument()
   })
 
   it('shows no such line for another kind of claimant', async () => {
@@ -227,10 +229,10 @@ describe('« Remboursement » card, report without waiver', () => {
   it('keeps the current description, empty text and « Sélection X sur Y » (Y read from the API)', async () => {
     serve({ report: plain(), reimbursement: { amountCents: 10_000, candidates: [] } })
     renderDetail()
-    const card = within(await screen.findByRole('heading', { name: 'Remboursement' }).then(reimbursementCard))
+    const card = within(await screen.findByText('Remboursement').then(reimbursementCard))
     expect(await card.findByText('Aucun virement rapproché au débit du compte du bénéficiaire pour l’instant. Rapprochez la transaction bancaire du remboursement avec ce compte, puis revenez ici.')).toBeInTheDocument()
     expect(card.getByText('Choisissez le virement rapproché qui rembourse la note : Kledg lettre la ligne du bénéficiaire avec lui, et la note devient remboursée.')).toBeInTheDocument()
-    expect(card.getByText(/^Sélection 0,00\s*€ sur 100,00\s*€$/, { selector: 'p' })).toBeInTheDocument()
+    expect(line(/^Sélection 0,00\s*€ sur 100,00\s*€$/)).toBeInTheDocument()
     expect(card.queryByText(/Reste dû/)).toBeNull()
   })
 
@@ -249,7 +251,7 @@ describe('« Remboursement » card, loading and failure', () => {
   it('shows a skeleton, no amount and a disabled button before the API answers', async () => {
     serve({ reimbursement: 'pending' })
     renderDetail()
-    await screen.findByRole('heading', { name: 'Remboursement' })
+    await screen.findByText('Remboursement')
     const card = reimbursementCard()
     expect(card.querySelector('[data-slot="skeleton"]')).not.toBeNull()
     expect(within(card).queryByText(/Reste dû/)).toBeNull()
@@ -261,7 +263,7 @@ describe('« Remboursement » card, loading and failure', () => {
     const { loads } = serve({ reimbursement: 'fail' })
     const user = userEvent.setup()
     renderDetail()
-    const alert = await within(await screen.findByRole('heading', { name: 'Remboursement' }).then(reimbursementCard)).findByRole('alert')
+    const alert = await within(await screen.findByText('Remboursement').then(reimbursementCard)).findByRole('alert')
     expect(alert).toHaveTextContent('Le remboursement ne s’est pas chargé. Réessayez.')
     expect(screen.queryByRole('button', { name: 'Lettrer avec le remboursement' })).toBeNull()
     expect(within(reimbursementCard()).queryByText(/Sélection/)).toBeNull()
@@ -301,7 +303,7 @@ describe('« Remboursement » card, when it is absent', () => {
     const { calls } = serve({ report: report({ status: 'abandoned', waivedCents: 10_000 }) })
     renderDetail()
     await screen.findByText('Abandonnée')
-    expect(screen.queryByRole('heading', { name: 'Remboursement' })).toBeNull()
+    expect(screen.queryByText('Remboursement')).toBeNull()
     expect(calls.some((c) => c.endsWith('/reimbursement'))).toBe(false)
   })
 
@@ -309,6 +311,6 @@ describe('« Remboursement » card, when it is absent', () => {
     serve({ report: report({ status: 'reimbursed', letteringCode: 'AA' }) })
     renderDetail()
     await screen.findByText('Remboursée')
-    expect(screen.queryByRole('heading', { name: 'Remboursement' })).toBeNull()
+    expect(screen.queryByText('Remboursement')).toBeNull()
   })
 })

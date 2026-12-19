@@ -42,11 +42,11 @@ describe('proposal of a report in dedicated funds (art. 132-1)', () => {
   })
 
   it.each([
-    ['195', '755'],
-    ['196', '754 (dons manuels 75411 included)'],
-  ] as const)('uses the nature %s for the resource %s', (nature) => {
-    const proposal = proposeClosureEntry(input({ resultCents: 120_000, resourcesCents: { ...none, [nature]: 300_000 } }))
-    expect(proposal).toMatchObject({ kind: 'report', nature, amountCents: 120_000, maxCents: 300_000 })
+    ['195', '7551'],
+    ['196', '75411'],
+  ] as const)('uses the nature %s for the resource account %s', (nature, code) => {
+    const resourcesCents = taggedResourcesByNature([{ tagId: 't', code: code.slice(0, 4), cents: -300_000 }])
+    expect(proposeClosureEntry(input({ resultCents: 120_000, resourcesCents }))).toMatchObject({ kind: 'report', nature, amountCents: 120_000, maxCents: 300_000 })
   })
 
   it('never proposes more than the tagged resources, whatever other income the tag holds', () => {

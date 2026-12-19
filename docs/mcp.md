@@ -490,6 +490,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | Boîte e-mail des justificatifs | Boîte e-mail relevée pour les justificatifs (serveur, identifiant, mot de passe ou compte Google ou Microsoft) ; ses identifiants restent dans l'interface, comme ceux d'une banque. | 7 (5) |
 | Adresse des justificatifs | Adresse e-mail des justificatifs de la société : qui la connaît peut envoyer des justificatifs, elle reste dans l'interface. | 2 (1) |
 | Fonds dédiés d'une association | Fonds dédiés d'une association (lot 2.1 de l'epic associations) : l'axe, les soldes et la préparation des écritures de report et d'utilisation se font dans Kledg : le trésorier corrige le montant proposé et vérifie le brouillon avant de le valider. | 3 (1) |
+| Contributions volontaires en nature | Contributions volontaires en nature d'une association (lot 2.1 de l'epic associations) : la valorisation se fait dans Kledg depuis la page Contributions en nature, l'écriture en brouillon se valide ensuite comme toute écriture. | 2 (1) |
 | Aides de l'interface | Préférence ou aide de l'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu'un autre outil ne donne pas. | 11 (4) |
 
 ### Table des routes

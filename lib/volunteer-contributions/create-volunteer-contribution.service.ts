@@ -52,8 +52,7 @@ export const COMPANY_NOT_SUPPORTED_MESSAGE =
 const amountField = z.union([z.string().max(40), z.number()]).optional()
 
 /** POST body. Structure only: the figures are checked, with French messages, by the service. */
-export const CreateVolunteerContributionSchema = z.object({
-  companyId: z.string().min(1).max(64),
+const VolunteerContributionInputSchema = z.object({
   fiscalYearId: z.string().max(64).optional(),
   kind: z.enum(VOLUNTEER_KINDS),
   hours: amountField,
@@ -65,7 +64,9 @@ export const CreateVolunteerContributionSchema = z.object({
   date: z.string().max(10).optional(),
 })
 
-export type VolunteerContributionInput = Omit<z.infer<typeof CreateVolunteerContributionSchema>, 'companyId'>
+export const CreateVolunteerContributionSchema = VolunteerContributionInputSchema.extend({ companyId: z.string().min(1).max(64) })
+
+export type VolunteerContributionInput = z.infer<typeof VolunteerContributionInputSchema>
 
 export interface CreatedVolunteerContribution {
   entryId: string

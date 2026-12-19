@@ -59,6 +59,28 @@ describe('Fonds dédiés entry', () => {
   })
 })
 
+describe('Contributions en nature entry', () => {
+  it('is listed for an association in the group États, right after Fonds dédiés', () => {
+    const groups = companyNavGroups(navGroups, 'alpha', [], associationExemptFromVat)
+    const etats = groups.find((g) => g.id === 'etats')!.items.map((i) => i.title)
+    expect(etats[etats.indexOf('Fonds dédiés') + 1]).toBe('Contributions en nature')
+    expect(findNavEntry('/contributions-en-nature')?.title).toBe('Contributions en nature')
+  })
+
+  it('is not listed for a company, and the standard and simple menus never list it', () => {
+    expect(menu(navGroups, sas)).not.toContain('Contributions en nature')
+    expect(titles(standardNavGroups)).not.toContain('Contributions en nature')
+    expect(titles(simpleNavGroups)).not.toContain('Contributions en nature')
+  })
+
+  it('opens the page with aria-current in the sidebar of an association', () => {
+    nav.pathname = '/alpha/contributions-en-nature'
+    inSidebar(<NavMain groups={navGroups} featureRefs={associationExemptFromVat} />)
+    expect(screen.getByRole('link', { name: 'Contributions en nature' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Contributions en nature' })).toHaveAttribute('href', '/alpha/contributions-en-nature')
+  })
+})
+
 describe('expert menu of an association', () => {
   it('lists none of the company-only and VAT entries when exempt from VAT, and keeps Taxe sur les salaires and Approbation des comptes', () => {
     const listed = menu(navGroups, associationExemptFromVat)

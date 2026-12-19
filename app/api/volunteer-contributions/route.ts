@@ -13,8 +13,5 @@ export const GET = companyRoute(
 /** POST /api/volunteer-contributions { companyId, kind, ... }: values a contribution as a draft OD entry (201). 409 for a company or a closed year, 400 for figures Kledg cannot book. */
 export const POST = companyRoute(
   { company: fromBody(), permission: { entries: ['create'] }, body: CreateVolunteerContributionSchema },
-  async ({ companyId, body }) => {
-    const { companyId: _companyId, ...input } = body
-    return NextResponse.json(await createVolunteerContribution(companyId, input), { status: 201 })
-  },
+  async ({ companyId, body }) => NextResponse.json(await createVolunteerContribution(companyId, body), { status: 201 }),
 )

@@ -50,7 +50,7 @@ describe('opening the dialog', () => {
   it('shows the destination of Bénévolat as text, without a select', async () => {
     renderPage(overview())
     const dialog = await openDialog()
-    expect(within(dialog).getByText('Destination : 864 Personnel bénévole')).toBeInTheDocument()
+    expect(within(dialog).getByText((_, node) => node?.tagName === 'P' && plain(node.textContent) === 'Destination : 864 Personnel bénévole')).toBeInTheDocument()
     expect(within(dialog).queryByRole('combobox')).toBeNull()
   })
 
@@ -109,7 +109,7 @@ describe('submitting', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const post = state.calls.find((c) => c.method === 'POST')!
     expect(post.body).toEqual({ companyId: 'co1', fiscalYearId: 'fy26', kind: 'benevolat', hours: '120', rate: '15.00', source: 'SMIC horaire brut 2026', date: '2026-12-31' })
-    expect(toast.success).toHaveBeenCalledWith('Contribution valorisée : écriture en brouillon de 1 800,00 €.')
+    expect(toast.success).toHaveBeenCalledWith('Contribution valorisée\u00a0: écriture en brouillon de 1 800,00 €.')
     expect(screen.getByRole('button', { name: 'Valoriser' })).toHaveFocus()
     expect(await screen.findByText('Brouillon')).toBeInTheDocument()
   })

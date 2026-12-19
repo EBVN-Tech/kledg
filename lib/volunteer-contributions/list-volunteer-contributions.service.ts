@@ -69,7 +69,12 @@ interface EntryRow {
   category: Prisma.Decimal
 }
 
-type LoadedRow = VolunteerContributionRow & { destinationCents: number; categoryCents: number }
+/** A row with the two sides of its class 8 lines, for the totals. */
+interface LoadedRow {
+  row: VolunteerContributionRow
+  destinationCents: number
+  categoryCents: number
+}
 
 async function loadRows(companyId: string, fiscalYearId: string): Promise<LoadedRow[]> {
   const rows = await prisma.$queryRaw<EntryRow[]>`
@@ -91,14 +96,16 @@ async function loadRows(companyId: string, fiscalYearId: string): Promise<Loaded
     const destination = parseCents(r.destination) ?? 0
     const category = parseCents(r.category) ?? 0
     return {
-      entryId: r.id,
-      entryNumber: r.entryNumber,
-      date: calendarDayOf(r.date) ?? '',
-      label: r.description ?? '',
-      useAccount: r.useAccount,
-      useLabel: USE_ACCOUNTS.find((a) => a.code === r.useAccount)?.label ?? null,
-      amountCents: r.useAccount ? destination : category,
-      status: r.status,
+      row: {
+        entryId: r.id,
+        entryNumber: r.entryNumber,
+        date: calendarDayOf(r.date) ?? '',
+        label: r.description ?? '',
+        useAccount: r.useAccount,
+        useLabel: USE_ACCOUNTS.find((a) => a.code === r.useAccount)?.label ?? null,
+        amountCents: r.useAccount ? destination : category,
+        status: r.status,
+      },
       destinationCents: destination,
       categoryCents: category,
     }
@@ -120,18 +127,18 @@ export async function listVolunteerContributions(companyId: string, query: Volun
   const rows = await loadRows(companyId, fiscalYearId)
   let destinationCents = 0
   let categoryCents = 0
-  for (const row of rows) {
-    if (row.status !== 'validated') continue
-    destinationCents += row.destinationCents
-    categoryCents += row.categoryCents
+  for (const loaded of rows) {
+    if (loaded.row.status !== 'validated') continue
+    destinationCents += loaded.destinationCents
+    categoryCents += loaded.categoryCents
   }
   return {
     unsupportedReason: null,
     fiscalYears,
     report: {
       fiscalYear: { id: year.id, year: year.year, startDate: calendarDayOf(year.startDate) ?? '', endDate: calendarDayOf(year.endDate) ?? '', closed: isFiscalYearClosed(year) },
-      entries: rows.map(({ destinationCents: _d, categoryCents: _c, ...row }) => row),
-      draftCount: rows.filter((r) => r.status === 'draft').length,
+      entries: rows.map((loaded) => loaded.row),
+      draftCount: rows.filter((loaded) => loaded.row.status === 'draft').length,
       totals: { destinationCents, categoryCents },
     },
   }

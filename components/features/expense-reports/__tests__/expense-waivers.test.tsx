@@ -240,9 +240,10 @@ describe('« Abandon de frais » card: the form', () => {
   it('shows the warnings of the list above the form as a note, and none when there is no warning', async () => {
     serve({ waivers: { remainingCents: 10_000, waivers: [], warnings: [MILEAGE_WARNING] } })
     const { unmount } = renderDetail()
-    const note = await screen.findByRole('note', { name: '' }).catch(() => null)
-    expect(note ?? screen.getByText(/barème officiel des bénévoles/)).toBeTruthy()
-    expect(screen.getByText(/barème officiel des bénévoles/).closest('[role="note"]')).not.toBeNull()
+    const warning = await screen.findByText(/barème officiel des bénévoles/)
+    expect(warning.closest('[role="note"]')).not.toBeNull()
+    // Above the form
+    expect(warning.compareDocumentPosition(screen.getByLabelText(/Montant abandonné/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     unmount()
     vi.unstubAllGlobals()
 
@@ -385,7 +386,7 @@ describe('« Abandon de frais » card: recording', () => {
     expect(await screen.findByText(/Montant abandonné\s*:\s*30,00\s*€/)).toBeInTheDocument()
     expect(screen.getByText('Comptabilisée')).toBeInTheDocument()
     // Card reloaded: what remains, form reset (amount prefilled again, no file)
-    expect(await screen.findByText(/Reste dû\s*:\s*70,00\s*€/)).toBeInTheDocument()
+    expect((await screen.findAllByText(/Reste dû\s*:\s*70,00\s*€/)).length).toBeGreaterThan(0)
     await waitFor(() => expect(screen.getByLabelText(/Montant abandonné/)).toHaveValue('70,00'))
     expect(screen.getByRole('button', { name: 'Enregistrer l’abandon' })).toBeDisabled()
     expect(screen.getByText('Aucun fichier choisi')).toBeInTheDocument()
@@ -412,7 +413,7 @@ describe('« Abandon de frais » card: recording', () => {
     const { container } = renderDetail()
     await fillAndSubmit(user, container, '100')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Enregistrer l’abandon' }))
-    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('Abandon enregistré. La note n’a pas pu être lettrée : Les lignes sont dans deux exercices.'))
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('Abandon enregistré. La note n’a pas pu être lettrée\u00a0: Les lignes sont dans deux exercices.'))
   })
 })
 

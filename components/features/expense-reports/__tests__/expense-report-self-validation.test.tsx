@@ -35,6 +35,7 @@ function report(over: Partial<ExpenseReportDetailData>): ExpenseReportDetailData
     totalInclTaxCents: 11_000,
     recoverableVatCents: 1_000,
     totalExpenseCents: 10_000,
+    waivedCents: 0,
     vatByRate: [],
     letteringCode: null,
     entry: null,

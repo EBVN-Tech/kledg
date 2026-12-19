@@ -210,7 +210,7 @@ describe('leaving the dialog', () => {
     const dialog = await openDialog()
     await userEvent.type(within(dialog).getByLabelText("Nombre d'heures"), '12')
     await leave()
-    const confirm = await screen.findByRole('alertdialog', { name: 'Abandonner cette contribution ?' })
+    const confirm = await screen.findByRole('alertdialog', { name: 'Abandonner cette contribution\u00a0?' })
     expect(within(confirm).getByText('Ce que vous avez saisi sera perdu.')).toBeInTheDocument()
     await userEvent.click(within(confirm).getByRole('button', { name: 'Continuer la saisie' }))
     expect(within(await screen.findByRole('dialog', { name: 'Valoriser une contribution' })).getByLabelText("Nombre d'heures")).toHaveValue('12')

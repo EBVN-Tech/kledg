@@ -236,7 +236,7 @@ export function ContributionDialog({ companyId, fiscalYear, open, onOpenChange, 
                 <Field
                   label="Destination"
                   htmlFor="contribution-use"
-                  hint="À quoi ont servi ces contributions : elle place le montant sur une ligne du bloc « Par destination »."
+                  hint={"À quoi ont servi ces contributions\u00a0: elle place le montant sur une ligne du bloc « Par destination »."}
                 >
                   <Select value={values.useAccount} onValueChange={(useAccount) => set({ useAccount: useAccount as UseAccountCode })} disabled={saving}>
                     <SelectTrigger id="contribution-use" {...aria('contribution-use', undefined, true)} className="w-full">
@@ -290,7 +290,7 @@ export function ContributionDialog({ companyId, fiscalYear, open, onOpenChange, 
       <ConfirmDialog
         open={confirmLeave}
         onOpenChange={setConfirmLeave}
-        title="Abandonner cette contribution ?"
+        title={"Abandonner cette contribution\u00a0?"}
         description="Ce que vous avez saisi sera perdu."
         confirmLabel="Abandonner"
         cancelLabel="Continuer la saisie"

@@ -47,7 +47,7 @@ const OD_JOURNAL = { code: 'OD', label: 'Opérations diverses' }
 const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 }
 
 export const COMPANY_NOT_SUPPORTED_MESSAGE =
-  "Contributions volontaires en nature non gérées pour cette société : elles sont propres aux associations (règlement ANC 2018-06, art. 211-1)."
+  "Contributions volontaires en nature non gérées pour cette société\u00a0: elles sont propres aux associations (règlement ANC 2018-06, art. 211-1)."
 
 const amountField = z.union([z.string().max(40), z.number()]).optional()
 

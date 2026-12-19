@@ -15,11 +15,32 @@ import { sumAccountTotals, validatedLines, type ValidatedLinesFilter } from '@/l
 import { calendarDayOf } from '@/lib/utils/date'
 import { buildDedicatedFunds, type DedicatedFund, type DedicatedFundsComputation, type LedgerFundTotals, type TaggedSum } from './compute'
 import { FUND_NATURES, type FundNature } from './natures'
+import type { ClosureKind, ClosureProposal } from './proposal'
 
-export interface DedicatedFundsReport extends DedicatedFundsComputation {
+/** A 689x or 789x line of the year tagged to the fund, draft or validated (the entry the closing preparation made, or the treasurer's own). */
+export interface ClosureEntryView {
+  entryId: string
+  kind: ClosureKind
+  nature: FundNature
+  amountCents: number
+  status: 'draft' | 'validated'
+}
+
+export interface FundClosure {
+  /** Null when the year is closed, the tag or the axis archived, or the year already holds an entry for the fund. */
+  proposal: ClosureProposal | null
+  entries: ClosureEntryView[]
+}
+
+export interface DedicatedFundRow extends DedicatedFund {
+  closure: FundClosure
+}
+
+export interface DedicatedFundsReport extends Omit<DedicatedFundsComputation, 'funds'> {
+  funds: DedicatedFundRow[]
   /** The funds axis, null until an association creates it. */
   axis: { id: string; name: string; archived: boolean } | null
-  fiscalYear: { id: string; year: number; startDate: string; endDate: string }
+  fiscalYear: { id: string; year: number; startDate: string; endDate: string; closed: boolean }
 }
 
 export type { DedicatedFund }
@@ -75,7 +96,7 @@ async function ledgerTotals(companyId: string, fiscalYearId: string): Promise<Le
 export async function getDedicatedFunds(companyId: string, fiscalYearId: string): Promise<DedicatedFundsReport> {
   const fiscalYear = await prisma.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId }, select: { id: true, year: true, startDate: true, endDate: true } })
   if (!fiscalYear) throw new NotFoundError('Exercice introuvable pour cette société.')
-  const fiscalYearView = { id: fiscalYear.id, year: fiscalYear.year, startDate: calendarDayOf(fiscalYear.startDate)!, endDate: calendarDayOf(fiscalYear.endDate)! }
+  const fiscalYearView = { id: fiscalYear.id, year: fiscalYear.year, startDate: calendarDayOf(fiscalYear.startDate)!, endDate: calendarDayOf(fiscalYear.endDate)!, closed: false }
 
   const axisRow = await prisma.analyticAxis.findFirst({ where: { companyId, purpose: 'DEDICATED_FUNDS' }, select: { id: true } })
   const axis = axisRow ? ((await listAnalyticAxes(companyId)).find((a) => a.id === axisRow.id) ?? null) : null
@@ -90,5 +111,5 @@ export async function getDedicatedFunds(companyId: string, fiscalYearId: string)
     ledgerTotals(companyId, fiscalYear.id),
   ])
   const computation = buildDedicatedFunds({ tags: axis.tags.map((t) => ({ id: t.id, name: t.name, archived: t.archived })), previous, year, ledger })
-  return { axis: { id: axis.id, name: axis.name, archived: axis.archived }, fiscalYear: fiscalYearView, ...computation }
+  return { axis: { id: axis.id, name: axis.name, archived: axis.archived }, fiscalYear: fiscalYearView, ...computation, funds: computation.funds.map((f) => ({ ...f, closure: { proposal: null, entries: [] } })) }
 }

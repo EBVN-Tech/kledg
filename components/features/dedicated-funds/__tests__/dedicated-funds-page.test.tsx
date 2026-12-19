@@ -15,7 +15,7 @@ import { toast } from 'sonner'
 import { CompanyAccessProvider } from '@/components/features/companies/company-access'
 import { grantedPermissions } from '@/lib/rbac/granted-permissions'
 import type { DedicatedFundsOverview } from '@/lib/dedicated-funds/get-dedicated-funds-overview.service'
-import type { DedicatedFund } from '@/lib/dedicated-funds/compute'
+import type { DedicatedFundRow, FundClosure } from '@/lib/dedicated-funds/get-dedicated-funds.service'
 import { DedicatedFundsPage } from '../dedicated-funds-page'
 
 const plain = (text: string | null) => (text ?? '').replace(/[\s  ]+/g, ' ').trim()
@@ -28,8 +28,15 @@ const YEARS = [
 ]
 const AXIS = { id: 'axis1', name: 'Fonds dédiés', archived: false }
 const zero = { openingCents: 0, reportsCents: 0, utilisationsCents: 0, closingCents: 0 }
+/** The closing column has its own test file (fund-closure.test.tsx): here a row without proposal. */
+const NO_CLOSURE: FundClosure = {
+  input: { resultCents: 0, resourcesCents: { '194': 0, '195': 0, '196': 0 }, openingCents: { '194': 0, '195': 0, '196': 0 }, hasTaggedLines: false },
+  proposal: null,
+  entries: [],
+}
 
-const camp: DedicatedFund = {
+const camp: DedicatedFundRow = {
+  closure: NO_CLOSURE,
   tagId: 't1',
   name: "Camp d'été 2027",
   archived: false,
@@ -38,7 +45,8 @@ const camp: DedicatedFund = {
   byNature: [{ nature: '194', openingCents: 0, reportsCents: 600_000, utilisationsCents: 0, closingCents: 600_000 }],
   resultCents: 600_000,
 }
-const chantier: DedicatedFund = {
+const chantier: DedicatedFundRow = {
+  closure: NO_CLOSURE,
   tagId: 't2',
   name: 'Chantier jeunes',
   archived: false,
@@ -50,8 +58,10 @@ const chantier: DedicatedFund = {
   ],
   resultCents: -100_000,
 }
-const sansEcriture: DedicatedFund = { tagId: 't3', name: 'Projet sans écriture', archived: false, nature: null, amounts: zero, byNature: [], resultCents: 200_000 }
-const archive: DedicatedFund = {
+const sansEcriture: DedicatedFundRow = {
+  closure: NO_CLOSURE, tagId: 't3', name: 'Projet sans écriture', archived: false, nature: null, amounts: zero, byNature: [], resultCents: 200_000 }
+const archive: DedicatedFundRow = {
+  closure: NO_CLOSURE,
   tagId: 't4',
   name: 'Ancien projet',
   archived: true,
@@ -60,7 +70,8 @@ const archive: DedicatedFund = {
   byNature: [{ nature: '195', openingCents: 10_000, reportsCents: 0, utilisationsCents: 0, closingCents: 10_000 }],
   resultCents: 0,
 }
-const depasse: DedicatedFund = {
+const depasse: DedicatedFundRow = {
+  closure: NO_CLOSURE,
   tagId: 't5',
   name: 'Projet dépassé',
   archived: false,
@@ -76,7 +87,7 @@ function overview(over: Partial<NonNullable<DedicatedFundsOverview['report']>> =
     fiscalYears: years,
     report: {
       axis: AXIS,
-      fiscalYear: { id: 'fy27', year: 2027, startDate: '2027-01-01', endDate: '2027-12-31' },
+      fiscalYear: { id: 'fy27', year: 2027, startDate: '2027-01-01', endDate: '2027-12-31', closed: false },
       funds: [camp, chantier, sansEcriture, archive, depasse],
       untagged: [{ nature: '194', openingCents: 80_000, reportsCents: 0, utilisationsCents: 0, closingCents: 80_000 }],
       totals: { openingCents: 490_000, reportsCents: 760_000, utilisationsCents: 280_000, closingCents: 970_000 },
@@ -249,7 +260,7 @@ describe('Fonds dédiés page, creating the axis', () => {
 describe('Fonds dédiés page, the table', () => {
   const table = async () => within(await screen.findByRole('table'))
 
-  it('has the seven columns in order, a caption with the year and the link to the tags', async () => {
+  it('has the eight columns in order, a caption with the year and the link to the tags', async () => {
     renderPage(overview())
     const t = await table()
     expect(t.getAllByRole('columnheader').map((h) => plain(h.textContent))).toEqual([
@@ -260,6 +271,7 @@ describe('Fonds dédiés page, the table', () => {
       'Utilisations',
       'À la clôture',
       "Résultat de l'exercice",
+      'Écriture de clôture',
     ])
     expect(screen.getByRole('table', { name: 'Fonds dédiés par projet, exercice 2027' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Gérer les étiquettes' })).toHaveAttribute('href', '/co1/analytique/axes')
@@ -333,10 +345,10 @@ describe('Fonds dédiés page, the table', () => {
     expect(total.closest('tfoot')).not.toBeNull()
   })
 
-  it('names the five help tips and opens one with Enter', async () => {
+  it('names the six help tips and opens one with Enter', async () => {
     renderPage(overview())
     await table()
-    for (const term of ['Nature', 'À la clôture', "Résultat de l'exercice", 'Sans étiquette', 'Solde négatif']) {
+    for (const term of ['Nature', 'À la clôture', "Résultat de l'exercice", 'Écriture de clôture', 'Sans étiquette', 'Solde négatif']) {
       expect(screen.getAllByRole('button', { name: `Aide\u00a0: ${term}` }).length, term).toBeGreaterThan(0)
     }
     screen.getAllByRole('button', { name: 'Aide\u00a0: À la clôture' })[0].focus()
@@ -382,7 +394,7 @@ describe('Fonds dédiés page, archived axis and fiscal years', () => {
     serve((url) => {
       if (!url.includes('fiscalYearId=fy26')) return undefined
       return new Promise<Response>((resolve) => {
-        release = () => resolve(json(overview({ fiscalYear: { id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' }, funds: [camp], untagged: [], totals: camp.amounts })))
+        release = () => resolve(json(overview({ fiscalYear: { id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', closed: false }, funds: [camp], untagged: [], totals: camp.amounts })))
       })
     })
     await userEvent.click(screen.getByRole('combobox', { name: 'Exercice' }))

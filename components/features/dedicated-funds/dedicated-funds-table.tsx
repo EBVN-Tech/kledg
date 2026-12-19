@@ -6,9 +6,11 @@ import Link from 'next/link'
 import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, HelpTip, StatusBadge } from '@/components/shared'
 import { cn } from '@/lib/utils'
-import type { DedicatedFund, FundAmounts, NatureAmounts } from '@/lib/dedicated-funds/compute'
+import type { FundAmounts, NatureAmounts } from '@/lib/dedicated-funds/compute'
 import { natureInfo, type FundNature } from '@/lib/dedicated-funds/natures'
-import type { DedicatedFundsReport } from '@/lib/dedicated-funds/get-dedicated-funds.service'
+import type { DedicatedFundRow, DedicatedFundsReport } from '@/lib/dedicated-funds/get-dedicated-funds.service'
+import { ClosureCell } from './closure-cell'
+import { FundEntryDialog, type FundEntryTarget, type OpenProposal } from './fund-entry-dialog'
 import { FUNDS } from './funds-layout'
 
 const euros = (cents: number) => cents / 100
@@ -57,7 +59,7 @@ const NoResult = ({ className }: { className?: string }) => (
   </TableCell>
 )
 
-function FundRows({ fund }: { fund: DedicatedFund }) {
+function FundRows({ fund, closure }: { fund: DedicatedFundRow; closure: React.ReactNode }) {
   const mixed = fund.nature === 'mixed'
   return (
     <>
@@ -84,6 +86,7 @@ function FundRows({ fund }: { fund: DedicatedFund }) {
         <TableCell numeric data-label="Résultat" className={cn(FUNDS.amount, 'whitespace-nowrap')}>
           <Amount value={euros(fund.resultCents)} tone="signed" />
         </TableCell>
+        <TableCell className={FUNDS.closure}>{closure}</TableCell>
       </TableRow>
       {mixed
         ? fund.byNature.map((n) => (
@@ -103,6 +106,7 @@ function DetailRow({ nature }: { nature: NatureAmounts }) {
       <TableCell className={FUNDS.nature} />
       <AmountCells amounts={nature} muted />
       <TableCell className={FUNDS.amount} />
+      <TableCell className={FUNDS.closure} />
     </TableRow>
   )
 }
@@ -126,12 +130,31 @@ function UntaggedRow({ row, companyId }: { row: NatureAmounts; companyId: string
       </TableCell>
       <AmountCells amounts={row} />
       <NoResult className="whitespace-nowrap" />
+      <TableCell className={FUNDS.closure} />
     </TableRow>
   )
 }
 
 /** The funds by project of a fiscal year, with the "Sans étiquette" rows and the total (UX spec of KL-129). */
-export function DedicatedFundsTable({ report, companyId }: { report: DedicatedFundsReport; companyId: string }) {
+export function DedicatedFundsTable({
+  report,
+  companyId,
+  canCreate,
+  onPrepared,
+}: {
+  report: DedicatedFundsReport
+  companyId: string
+  /** Whether the user may create entries (entries:create). */
+  canCreate: boolean
+  /** An entry was prepared for this tag: the page reloads and puts the focus on its link. */
+  onPrepared: (tagId: string) => void
+}) {
+  const [target, setTarget] = React.useState<FundEntryTarget | null>(null)
+  const opener = React.useRef<HTMLElement | null>(null)
+  const prepare = (fund: DedicatedFundRow, proposal: OpenProposal) => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setTarget({ companyId, fiscalYearId: report.fiscalYear.id, endDate: report.fiscalYear.endDate, tagId: fund.tagId, name: fund.name, proposal })
+  }
   return (
     <div className="space-y-2">
       <div className={cn(FUNDS.container, 'rounded-lg border')}>
@@ -171,11 +194,23 @@ export function DedicatedFundsTable({ report, companyId }: { report: DedicatedFu
                   </HelpTip>
                 </span>
               </TableHead>
+              <TableHead scope="col">
+                <span className="inline-flex items-center gap-1">
+                  Écriture de clôture
+                  <HelpTip term="Écriture de clôture">
+                    À la clôture, Kledg propose de reporter en fonds dédiés la part non utilisée d&apos;un projet, ou d&apos;utiliser le fonds quand les charges du projet dépassent ses ressources. Vous corrigez le montant, Kledg prépare l&apos;écriture en brouillon, vous la vérifiez et la validez.
+                  </HelpTip>
+                </span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {report.funds.map((fund) => (
-              <FundRows key={fund.tagId} fund={fund} />
+              <FundRows
+                key={fund.tagId}
+                fund={fund}
+                closure={<ClosureCell fund={fund} report={report} companyId={companyId} canCreate={canCreate} onPrepare={prepare} />}
+              />
             ))}
             {report.untagged.map((row) => (
               <UntaggedRow key={row.nature} row={row} companyId={companyId} />
@@ -188,10 +223,24 @@ export function DedicatedFundsTable({ report, companyId }: { report: DedicatedFu
               </TableCell>
               <AmountCells amounts={report.totals} />
               <NoResult className="whitespace-nowrap" />
+              <TableCell className={FUNDS.closure} />
             </TableRow>
           </TableFooter>
         </Table>
       </div>
+      <FundEntryDialog
+        target={target}
+        onClose={() => setTarget(null)}
+        onPrepared={(tagId) => {
+          // The page puts the focus on the link of the new entry, not back on the button
+          opener.current = null
+          onPrepared(tagId)
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          opener.current?.focus()
+        }}
+      />
       <p className="text-muted-foreground text-xs">La nature d&apos;un fonds apparaît avec sa première écriture de report ou d&apos;utilisation (comptes 689x et 789x).</p>
     </div>
   )

@@ -21,6 +21,8 @@ export const FUNDS = {
   nature: '@max-[64rem]/funds:w-full @max-[64rem]/funds:p-0 @max-[64rem]/funds:empty:hidden',
   amount:
     '@max-[64rem]/funds:p-0 @max-[64rem]/funds:empty:hidden @max-[64rem]/funds:data-empty:hidden @max-[64rem]/funds:before:mr-1.5 @max-[64rem]/funds:before:text-xs @max-[64rem]/funds:before:font-normal @max-[64rem]/funds:before:text-muted-foreground @max-[64rem]/funds:before:content-[attr(data-label)]',
+  /** Closing cell: the last full-width line of the card, hidden when empty. */
+  closure: '@max-[64rem]/funds:w-full @max-[64rem]/funds:p-0 @max-[64rem]/funds:empty:hidden whitespace-normal',
   /** Label cell of the total row: its own line. */
   totalLabel: '@max-[64rem]/funds:w-full @max-[64rem]/funds:p-0',
 } as const

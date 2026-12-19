@@ -198,6 +198,57 @@ describe('ExpenseReportEditor, volunteer trips', () => {
     expect(screen.queryByLabelText(/Puissance \(CV\)/)).toBeNull()
   })
 
+  it('keeps a saved volunteer report out of the salaried layout when the data does not load, says so, and loads it on retry', async () => {
+    const user = userEvent.setup()
+    let rulesFail = true
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/expense-claimants')) return new Response(JSON.stringify({ claimants: CLAIMANTS }))
+      if (url.startsWith('/api/expense-category-rules')) return rulesFail ? new Response('{}', { status: 500 }) : new Response(JSON.stringify({ rules: [] }))
+      if (url.startsWith('/api/expense-reports/volunteer-mileage-rates')) return new Response(JSON.stringify(RATES_2026))
+      return new Response('{}', { status: 404 })
+    })
+    render(<ExpenseReportEditor companyId="c1" reportId="r1" canManage initial={initial('v1', [tripLine({ fiscalPower: '' })])} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Les bénéficiaires n’ont pas pu être chargés : le calcul des trajets attend la qualité du bénéficiaire.')
+    expect(screen.queryByLabelText(/Puissance \(CV\)/)).toBeNull()
+    expect(screen.queryByLabelText(/Véhicule électrique/)).toBeNull()
+    expect(screen.getByTestId('line-outcome')).toHaveTextContent('Indemnité non calculée.')
+    expect(ratesRequests()).toHaveLength(0)
+
+    rulesFail = false
+    await user.click(within(alert).getByRole('button', { name: 'Réessayer' }))
+    await screen.findByText(/Indemnité 40,20/)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByLabelText(/Puissance \(CV\)/)).toBeNull()
+  })
+
+  it('does not stop the save of a saved volunteer report on the fiscal power while the data does not load', async () => {
+    const user = userEvent.setup()
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/expense-claimants')) return new Response(JSON.stringify({ claimants: CLAIMANTS }))
+      if (url.startsWith('/api/expense-category-rules')) return new Response('{}', { status: 500 })
+      if (url === '/api/expense-reports/r1' && init?.method === 'PATCH') return new Response(JSON.stringify({ id: 'r1' }))
+      return new Response('{}', { status: 404 })
+    })
+    render(<ExpenseReportEditor companyId="c1" reportId="r1" canManage initial={initial('v1', [tripLine({ fiscalPower: '' })])} />)
+    await screen.findByRole('alert')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer les modifications' }))
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/c1/expense-reports/r1'))
+    const [, init] = fetchMock.mock.calls.find(([url, request]) => url === '/api/expense-reports/r1' && request?.method === 'PATCH') as [string, RequestInit]
+    expect((JSON.parse(init.body as string) as { lines: Array<Record<string, unknown>> }).lines[0]).toMatchObject({ fiscalPower: null, electric: false })
+    expect(screen.queryByText('Puissance fiscale requise')).toBeNull()
+  })
+
+  it('also reloads the rates when the window gets the focus again while a trip lacks a rate', async () => {
+    ratesBody = { years: [] }
+    render(<ExpenseReportEditor companyId="c1" canManage initial={initial('v1', [tripLine()])} />)
+    await waitFor(() => expect(screen.getByTestId('line-outcome')).toHaveTextContent('Aucun taux au km'))
+    ratesBody = RATES_2026
+    fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(screen.getByTestId('line-outcome')).toHaveTextContent('Indemnité 40,20'))
+    expect(ratesRequests()).toHaveLength(2)
+  })
+
   it('keeps the layout of a salaried claimant\'s saved report once the claimants load', async () => {
     render(<ExpenseReportEditor companyId="c1" reportId="r1" canManage initial={initial('e1', [tripLine({ fiscalPower: '5' })])} />)
     expect(await screen.findByLabelText(/Puissance \(CV\)/)).toHaveValue('5')

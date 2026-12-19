@@ -102,7 +102,7 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
   const set = <K extends keyof AnnexeDetails>(key: K, value: AnnexeDetails[K]) => setDetails((d) => ({ ...d, [key]: value }))
   const asked = new Set(view.annexe.missing.map((m) => m.id))
   // Decided once from the loaded view: emptying an answered text must not unmount the field being typed in
-  const [askMethods] = React.useState(() => asked.has(VOLUNTEER_METHODS_ITEM.id) || view.details.volunteerContributionMethods !== null)
+  const [askMethods] = React.useState(() => asked.has(VOLUNTEER_METHODS_ITEM.id) || Boolean(view.details.volunteerContributionMethods))
   const micro = view.annexe.list === 'micro'
   const full = view.annexe.list === 'full'
   const commitments = details.commitments

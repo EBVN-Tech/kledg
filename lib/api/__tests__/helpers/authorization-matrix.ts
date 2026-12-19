@@ -868,6 +868,7 @@ export const ROUTE_MODULES = {
   capitalComposition: () => import('@/app/api/reports/capital-composition/route'),
   dedicatedFunds: () => import('@/app/api/dedicated-funds/route'),
   dedicatedFundsAxis: () => import('@/app/api/dedicated-funds/axis/route'),
+  dedicatedFundsEntries: () => import('@/app/api/dedicated-funds/entries/route'),
   // KLEDG-R3-AUTHZ-06: the company routes the matrix did not call before
   bankAccount: () => import('@/app/api/banking/accounts/[id]/route'),
   bankAccountsSync: () => import('@/app/api/banking/accounts/sync/route'),
@@ -1249,6 +1250,7 @@ export const WRITES: Call[] = [
   { label: 'update expense category rule', route: 'expenseRule', method: 'PATCH', path: () => `/api/expense-category-rules/${ids.aExpenseRule}`, params: p({ id: () => ids.aExpenseRule }), body: () => ({ priority: 2 }) },
   { label: 'delete expense category rule', route: 'expenseRule', method: 'DELETE', path: () => `/api/expense-category-rules/${ids.aExpenseRule}`, params: p({ id: () => ids.aExpenseRule }) },
   { label: 'create budget', route: 'budgets', method: 'POST', path: () => '/api/budgets', body: () => ({ companyId: A(), fiscalYearId: ids.aFy }) },
+  { label: 'prepare dedicated funds entry', route: 'dedicatedFundsEntries', method: 'POST', path: () => '/api/dedicated-funds/entries', body: () => ({ companyId: A(), fiscalYearId: ids.aFy, tagId: 'none', kind: 'report', amountCents: 100 }) },
   { label: 'create dedicated funds axis', route: 'dedicatedFundsAxis', method: 'POST', path: () => '/api/dedicated-funds/axis', body: () => ({ companyId: A() }) },
   { label: 'create analytic axis', route: 'analyticAxes', method: 'POST', path: () => '/api/analytics/axes', body: () => ({ companyId: A(), name: 'Activité' }) },
   { label: 'rename analytic axis', route: 'analyticAxis', method: 'PATCH', path: () => `/api/analytics/axes/${ids.aAxis}`, params: p({ id: () => ids.aAxis }), body: () => ({ name: 'Projets' }) },

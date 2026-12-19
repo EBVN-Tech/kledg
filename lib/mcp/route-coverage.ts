@@ -46,7 +46,7 @@ export const EXCLUSIONS = {
   auditPack: 'Dossier ZIP des documents d\'un exercice pour l\'administration fiscale, téléchargé et remis par l\'utilisateur ; ses pièces se lisent par export_fec, export_report et get_invoice.',
   ledgerArchive: 'Archive d\'une période close du grand livre (C. com. art. L123-22, LPF art. L102 B et L47 A), figée une fois et téléchargée dans Kledg depuis la page Contrôle fiscal ; un assistant la lit et la vérifie par get_ledger_archives.',
   invoiceSeal: 'Scellement, une fois, des factures comptabilisées avant que Kledg ne calcule leur empreinte ; il se lance depuis la page Contrôle fiscal, après la vérification.',
-  dedicatedFunds: 'Fonds dédiés d\'une association (lot 2.1 de l\'epic associations)\u00a0: l\'axe et les soldes se gèrent dans Kledg, les outils MCP viendront avec la proposition des écritures de report.',
+  dedicatedFunds: 'Fonds dédiés d\'une association (lot 2.1 de l\'epic associations)\u00a0: l\'axe, les soldes et la préparation des écritures de report et d\'utilisation se font dans Kledg\u00a0: le trésorier corrige le montant proposé et vérifie le brouillon avant de le valider.',
   ui: 'Préférence ou aide de l\'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu\'un autre outil ne donne pas.',
 } as const
 
@@ -438,6 +438,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'DELETE /api/companies/[id]/corrective-returns': { tools: ['prepare_corrective_return'] },
   'GET /api/dedicated-funds': { excluded: 'dedicatedFunds' },
   'POST /api/dedicated-funds/axis': { excluded: 'dedicatedFunds' },
+  'POST /api/dedicated-funds/entries': { excluded: 'dedicatedFunds' },
   'POST /api/entries/[id]/duplicate': { tools: ['duplicate_entry'] },
   'POST /api/entries/[id]/reverse': { tools: ['reverse_entry'] },
   'GET /api/entries/[id]': { tools: ['get_entry'] },

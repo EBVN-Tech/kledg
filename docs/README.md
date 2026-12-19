@@ -41,7 +41,7 @@ Chaque page renvoie à son guide sur le site.
 - [Abonnements](abonnements.md) : détection des paiements récurrents
 - [Budget](budget.md) : budget par compte et par mois, comparaison avec le réalisé
 - [Comptabilité analytique](analytique.md) : axes, étiquettes des lignes de charges et de produits, historique, résultat par étiquette
-- [Fonds dédiés](fonds-dedies.md) : axe des fonds dédiés d'une association, soldes par étiquette, ligne « Sans étiquette », page
+- [Fonds dédiés](fonds-dedies.md) : axe des fonds dédiés d'une association, soldes par étiquette, ligne « Sans étiquette », proposition et préparation des écritures de report et d'utilisation, page
 - [Prévision de trésorerie](prevision-tresorerie.md) : solde bancaire projeté, sources de la prévision, seuil d'alerte
 - [Indicateurs financiers](indicateurs-financiers.md) : SIG, CAF, BFR, trésorerie nette, ratios, avec leurs comptes
 - [Provisions et subventions](provisions-et-subventions.md) : provisions, dépréciations, subventions d'investissement, travaux de clôture

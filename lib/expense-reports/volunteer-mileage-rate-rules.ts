@@ -55,8 +55,12 @@ export const RATE_MESSAGES = {
 
 export type RateResult = { ok: true; rateMilli: number } | { ok: false; error: string }
 
-/** Tolerance of the floating point noise of a 3 decimal rate (0.29 * 1000 = 290.00000000000006). */
-const NOISE = 1e-6
+/**
+ * Relative tolerance of the floating point noise of a 3 decimal rate
+ * (0.29 * 1000 = 290.00000000000006). Far below the smallest real fourth
+ * decimal (1e-4 euro = 0.1 thousandth), so a rate is never rounded silently.
+ */
+const NOISE = 1e-12
 
 /** The rate (euros per km, at most 3 decimals) in thousandths of a euro, or why it is refused. */
 export function rateMilliOf(rate: number): RateResult {
@@ -64,7 +68,8 @@ export function rateMilliOf(rate: number): RateResult {
   if (rate <= 0) return { ok: false, error: RATE_MESSAGES.notPositive }
   const scaled = rate * MILLI_PER_EURO
   const rateMilli = Math.round(scaled)
-  if (Math.abs(scaled - rateMilli) > NOISE) return { ok: false, error: RATE_MESSAGES.decimals }
+  // A rate under half a thousandth rounds to 0: it has more than 3 decimals, and the database refuses 0
+  if (rateMilli < 1 || Math.abs(scaled - rateMilli) > NOISE * Math.max(1, scaled)) return { ok: false, error: RATE_MESSAGES.decimals }
   if (rateMilli > MAX_VOLUNTEER_RATE_MILLI) return { ok: false, error: RATE_MESSAGES.tooHigh }
   return { ok: true, rateMilli }
 }

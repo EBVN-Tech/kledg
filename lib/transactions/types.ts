@@ -14,6 +14,9 @@ import type { BankTransaction } from '@prisma/client';
 export const DONATION_SOURCES = ['transfer', 'helloasso'] as const;
 export type DonationSource = (typeof DONATION_SOURCES)[number];
 
+/** Stub: the sources an entry can carry (KL-138 adds 'expense_waiver'). */
+export const ENTRY_DONATION_SOURCES = DONATION_SOURCES;
+
 export function isDonationSource(value: unknown): value is DonationSource {
   return typeof value === 'string' && (DONATION_SOURCES as readonly string[]).includes(value);
 }

@@ -32,6 +32,7 @@ const report = (over: Record<string, unknown> = {}) => ({
   periodEnd: new Date('2026-03-31T00:00:00Z'),
   totalInclTax: '456.78',
   entryId: 'e1',
+  waivers: [] as Array<{ amount: string }>,
   claimant: { name: 'Camille Martin', kind: 'VOLUNTEER' },
   ...over,
 })
@@ -70,7 +71,12 @@ describe('WaiverDeclarationQuerySchema', () => {
 
 describe('remainingCents', () => {
   it('is the report total while no waiver is recorded', () => {
-    expect(remainingCents({ totalCents: 45_678 })).toBe(45_678)
+    expect(remainingCents({ totalCents: 45_678, waivedCents: 0 })).toBe(45_678)
+  })
+
+  it('is the report total minus the waivers recorded', () => {
+    expect(remainingCents({ totalCents: 10_000, waivedCents: 3_000 })).toBe(7_000)
+    expect(remainingCents({ totalCents: 10_000, waivedCents: 10_000 })).toBe(0)
   })
 })
 
@@ -102,6 +108,16 @@ describe('generateWaiverDeclaration', () => {
     await expect(generateWaiverDeclaration('c1', 'r1', treasurer, 45_679)).rejects.toMatchObject({
       statusCode: 400,
       message: 'Le montant abandonné (456,79 €) dépasse le montant restant de la note (456,78 €).',
+    })
+  })
+
+  it('declares what remains after the waivers recorded, and refuses more than that with a 400', async () => {
+    db.expenseReport.findFirst.mockResolvedValue(report({ waivers: [{ amount: '100.00' }, { amount: '56.78' }] }))
+    const text = (await textOf(await generateWaiverDeclaration('c1', 'r1', treasurer, undefined))).replace(/\s+/g, ' ')
+    expect(text).toContain('300,00 €')
+    await expect(generateWaiverDeclaration('c1', 'r1', treasurer, 30_001)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Le montant abandonné (300,01 €) dépasse le montant restant de la note (300,00 €).',
     })
   })
 

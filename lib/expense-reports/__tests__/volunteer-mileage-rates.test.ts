@@ -43,6 +43,7 @@ describe('VolunteerRateBodySchema', () => {
 
   it('refuses more than 3 decimals', () => {
     expect(refusal({ rate: 0.3355 })).toContain('Le taux ne peut pas avoir plus de 3 décimales.')
+    expect(refusal({ rate: 1e-10 })).toContain('Le taux ne peut pas avoir plus de 3 décimales.')
   })
 
   it('refuses a rate that is not a number, or above the cap', () => {

@@ -37,6 +37,17 @@ describe('rateMilliOf (the rate sent to the API)', () => {
     expect(rateMilliOf(0.3355)).toEqual({ ok: false, error: 'Le taux ne peut pas avoir plus de 3 décimales.' })
   })
 
+  it('refuses a rate that rounds to 0, never stores it as 0 (the database refuses a rate of 0)', () => {
+    expect(rateMilliOf(1e-10)).toEqual({ ok: false, error: RATE_MESSAGES.decimals })
+    expect(rateMilliOf(0.0004)).toEqual({ ok: false, error: RATE_MESSAGES.decimals })
+    expect(rateMilliOf(0.0000009)).toEqual({ ok: false, error: RATE_MESSAGES.decimals })
+  })
+
+  it('refuses a fourth decimal however small, never rounds it away', () => {
+    expect(rateMilliOf(0.3350000001)).toEqual({ ok: false, error: RATE_MESSAGES.decimals })
+    expect(rateMilliOf(0.0010000001)).toEqual({ ok: false, error: RATE_MESSAGES.decimals })
+  })
+
   it('refuses anything that is not a finite number', () => {
     expect(rateMilliOf(Number.NaN)).toEqual({ ok: false, error: 'Saisissez un taux en euros, par exemple 0,335.' })
     expect(rateMilliOf(Number.POSITIVE_INFINITY)).toEqual({ ok: false, error: RATE_MESSAGES.notNumber })
@@ -69,6 +80,8 @@ describe('parseRateText (the rate typed in the form)', () => {
     expect(parseRateText('-0,5')).toEqual({ ok: false, error: RATE_MESSAGES.notPositive })
     expect(parseRateText('0,3355')).toEqual({ ok: false, error: RATE_MESSAGES.decimals })
     expect(parseRateText('335')).toEqual({ ok: false, error: RATE_MESSAGES.tooHigh })
+    expect(parseRateText('0,0000000001')).toEqual({ ok: false, error: RATE_MESSAGES.decimals })
+    expect(parseRateText('0,3350000001')).toEqual({ ok: false, error: RATE_MESSAGES.decimals })
   })
 })
 

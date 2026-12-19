@@ -49,7 +49,7 @@ Chaque page renvoie à son guide sur le site.
 - [Annexe, méthodes comptables et formulaires 2054, 2055, 2033-C](annexe-et-2054.md) : annexe selon la catégorie de taille, registre des méthodes, tableaux des immobilisations et des amortissements
 - [Rémunération et dividendes](remuneration-dividendes.md) : simulation indicative rémunération, dividendes ou mixte, scénarios enregistrés
 - [Associations (loi 1901)](associations.md) : forme juridique, RNA, TVA par défaut, menu masqué, IS non soumise, refus, vocabulaire, limites
-- [Contributions volontaires en nature](contributions-volontaires.md) : bloc au pied du compte de résultat d'une association, comptes 86 et 87, limites
+- [Contributions volontaires en nature](contributions-volontaires.md) : bloc au pied du compte de résultat d'une association, saisie, contrôle de clôture, comptes 86 et 87, limites
 - [Organisme de formation](organisme-de-formation.md) : exonération de TVA, coefficient de déduction, bilan pédagogique et financier, taxe sur les salaires
 - [Déclarations de TVA](declarations-tva.md) : CA3 et CA12, lignes et cases, liquidation
 - [Impôt sur les sociétés](impot-societes.md) : résultat fiscal, taux, acomptes, écritures

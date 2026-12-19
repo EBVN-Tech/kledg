@@ -38,6 +38,7 @@ export const EXCLUSIONS = {
   receiptMailbox: 'Boîte e-mail relevée pour les justificatifs (serveur, identifiant, mot de passe ou compte Google ou Microsoft)\u00a0; ses identifiants restent dans l\'interface, comme ceux d\'une banque.',
   receiptInbox: 'Adresse e-mail des justificatifs de la société\u00a0: qui la connaît peut envoyer des justificatifs, elle reste dans l\'interface.',
   dedicatedFunds: 'Fonds dédiés d\'une association (lot 2.1 de l\'epic associations)\u00a0: l\'axe, les soldes et la préparation des écritures de report et d\'utilisation se font dans Kledg\u00a0: le trésorier corrige le montant proposé et vérifie le brouillon avant de le valider.',
+  volunteerContributions: 'Contributions volontaires en nature d\'une association (lot 2.1 de l\'epic associations)\u00a0: la valorisation se fait dans Kledg depuis la page Contributions en nature, l\'écriture en brouillon se valide ensuite comme toute écriture.',
   ui: 'Préférence ou aide de l\'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu\'un autre outil ne donne pas.',
 } as const
 
@@ -278,6 +279,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'DELETE /api/dashboard/layout': { excluded: 'ui' },
   'GET /api/dashboard/widgets': { excluded: 'ui' },
   'GET /api/deadlines': { tools: ['list_tax_deadlines'] },
+  'GET /api/volunteer-contributions': { excluded: 'volunteerContributions' },
+  'POST /api/volunteer-contributions': { excluded: 'volunteerContributions' },
   'GET /api/dedicated-funds': { excluded: 'dedicatedFunds' },
   'POST /api/dedicated-funds/axis': { excluded: 'dedicatedFunds' },
   'POST /api/dedicated-funds/entries': { excluded: 'dedicatedFunds' },

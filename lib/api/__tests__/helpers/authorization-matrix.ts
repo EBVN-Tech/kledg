@@ -653,6 +653,7 @@ export const ROUTE_MODULES = {
   dedicatedFunds: () => import('@/app/api/dedicated-funds/route'),
   dedicatedFundsAxis: () => import('@/app/api/dedicated-funds/axis/route'),
   dedicatedFundsEntries: () => import('@/app/api/dedicated-funds/entries/route'),
+  volunteerContributions: () => import('@/app/api/volunteer-contributions/route'),
   // KLEDG-R3-AUTHZ-06: the company routes the matrix did not call before
   bankAccount: () => import('@/app/api/banking/accounts/[id]/route'),
   bankAccountsSync: () => import('@/app/api/banking/accounts/sync/route'),
@@ -918,6 +919,7 @@ export const WRITES: Call[] = [
   { label: 'delete expense category rule', route: 'expenseRule', method: 'DELETE', path: () => `/api/expense-category-rules/${ids.aExpenseRule}`, params: p({ id: () => ids.aExpenseRule }) },
   { label: 'create budget', route: 'budgets', method: 'POST', path: () => '/api/budgets', body: () => ({ companyId: A(), fiscalYearId: ids.aFy }) },
   { label: 'prepare dedicated funds entry', route: 'dedicatedFundsEntries', method: 'POST', path: () => '/api/dedicated-funds/entries', body: () => ({ companyId: A(), fiscalYearId: ids.aFy, tagId: 'none', kind: 'report', amountCents: 100 }) },
+  { label: 'create volunteer contribution', route: 'volunteerContributions', method: 'POST', path: () => '/api/volunteer-contributions', body: () => ({ companyId: A(), kind: 'dons', amount: '10', description: 'Don' }) },
   { label: 'create dedicated funds axis', route: 'dedicatedFundsAxis', method: 'POST', path: () => '/api/dedicated-funds/axis', body: () => ({ companyId: A() }) },
   { label: 'create analytic axis', route: 'analyticAxes', method: 'POST', path: () => '/api/analytics/axes', body: () => ({ companyId: A(), name: 'Activité' }) },
   { label: 'rename analytic axis', route: 'analyticAxis', method: 'PATCH', path: () => `/api/analytics/axes/${ids.aAxis}`, params: p({ id: () => ids.aAxis }), body: () => ({ name: 'Projets' }) },
@@ -1152,6 +1154,7 @@ export const READS: Call[] = [
   { label: 'year-end inventory', route: 'yearEnd', method: 'GET', path: () => `/api/year-end?companyId=${A()}&fiscalYearId=${ids.aFy}` },
   { label: 'list doubtful receivables', route: 'doubtfulReceivables', method: 'GET', path: () => `/api/provisions/doubtful-receivables?companyId=${A()}&fiscalYearId=${ids.aFy}` },
   { label: 'capital composition', route: 'capitalComposition', method: 'GET', path: () => `/api/reports/capital-composition?companyId=${A()}` },
+  { label: 'volunteer contributions', route: 'volunteerContributions', method: 'GET', path: () => `/api/volunteer-contributions?companyId=${A()}` },
   { label: 'dedicated funds', route: 'dedicatedFunds', method: 'GET', path: () => `/api/dedicated-funds?companyId=${A()}` },
   // KLEDG-R3-AUTHZ-06: company routes added to the matrix
   { label: 'compare balance sheets', route: 'balanceSheetCompare', method: 'GET', path: () => `/api/companies/${A()}/balance-sheet/compare?currentFiscalYearId=${ids.aFy}&previousFiscalYearId=${ids.aFy}&variant=simplified`, params: p({ id: A }) },

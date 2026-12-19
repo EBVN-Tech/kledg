@@ -16,7 +16,7 @@ import { loadRecordedOpening, openingDifferences, openingDifferencesMessage, ope
 import { GUARDED_FISCAL_YEAR_SELECT, isFiscalYearClosed } from '../entry-guards'
 import { findUnpostedDepreciation } from '@/lib/fixed-assets/depreciation-entries'
 import { getYearEndInventory } from '@/lib/year-end/get-year-end-inventory.service'
-import { parseCents } from '@/lib/utils/money'
+import { formatCentsFr, parseCents } from '@/lib/utils/money'
 import { plural, pluralWord } from '@/lib/utils/plural'
 
 export interface ClosureValidationResult {
@@ -190,10 +190,33 @@ export async function validateFiscalYearClosure(
     WHERE e."companyId" = ${companyId} AND e."fiscalYearId" = ${fiscalYearId} AND e."status" = 'validated'
     GROUP BY a."code"
     HAVING SUM(l."debit") <> SUM(l."credit")
+    ORDER BY a."code"
   `
+  // Contributions volontaires en nature (association): 86 is debited by use and 87 credited by
+  // category, and ANC 2018-06 art. 211-3 wants the two totals equal. Equal totals need no
+  // warning; a gap gets one. Every other class 8 account keeps its own warning.
+  const company = await client.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
+  const contributions = company?.legalType === 'ASSOCIATION'
+  let total86 = 0
+  let total87 = 0
+  let contributionsBooked = false
   for (const s of balances.filter((row) => accountNumber(row.code).kind === 'special')) {
+    const balance = parseCents(s.balance) ?? 0
+    if (contributions && s.code.startsWith('86')) {
+      total86 += balance
+      contributionsBooked = true
+    } else if (contributions && s.code.startsWith('87')) {
+      total87 -= balance
+      contributionsBooked = true
+    } else {
+      warnings.push(
+        `Le compte ${s.code} (classe ${accountNumber(s.code).accountClass}) a un solde de ${formatAmount(balance)} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
+      )
+    }
+  }
+  if (contributionsBooked && total86 !== total87) {
     warnings.push(
-      `Le compte ${s.code} (classe ${accountNumber(s.code).accountClass}) a un solde de ${formatAmount((parseCents(s.balance) ?? 0))} €\u00a0: il n'est pas reporté sur l'exercice suivant.`
+      `Contributions volontaires en nature\u00a0: le total des comptes 86 (${formatCentsFr(total86)}) et celui des comptes 87 (${formatCentsFr(total87)}) diffèrent. Le règlement ANC 2018-06 (art. 211-3) veut deux totaux égaux\u00a0: corrigez-les dans Contributions en nature.`
     )
   }
 

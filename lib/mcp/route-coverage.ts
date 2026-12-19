@@ -47,6 +47,7 @@ export const EXCLUSIONS = {
   ledgerArchive: 'Archive d\'une période close du grand livre (C. com. art. L123-22, LPF art. L102 B et L47 A), figée une fois et téléchargée dans Kledg depuis la page Contrôle fiscal ; un assistant la lit et la vérifie par get_ledger_archives.',
   invoiceSeal: 'Scellement, une fois, des factures comptabilisées avant que Kledg ne calcule leur empreinte ; il se lance depuis la page Contrôle fiscal, après la vérification.',
   dedicatedFunds: 'Fonds dédiés d\'une association (lot 2.1 de l\'epic associations)\u00a0: l\'axe, les soldes et la préparation des écritures de report et d\'utilisation se font dans Kledg\u00a0: le trésorier corrige le montant proposé et vérifie le brouillon avant de le valider.',
+  volunteerContributions: 'Contributions volontaires en nature d\'une association (lot 2.1 de l\'epic associations)\u00a0: la valorisation se fait dans Kledg depuis la page Contributions en nature, l\'écriture en brouillon se valide ensuite comme toute écriture.',
   ui: 'Préférence ou aide de l\'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu\'un autre outil ne donne pas.',
 } as const
 
@@ -436,6 +437,8 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/companies/[id]/corrective-returns': { tools: ['list_corrective_returns'] },
   'PUT /api/companies/[id]/corrective-returns': { tools: ['prepare_corrective_return'] },
   'DELETE /api/companies/[id]/corrective-returns': { tools: ['prepare_corrective_return'] },
+  'GET /api/volunteer-contributions': { excluded: 'volunteerContributions' },
+  'POST /api/volunteer-contributions': { excluded: 'volunteerContributions' },
   'GET /api/dedicated-funds': { excluded: 'dedicatedFunds' },
   'POST /api/dedicated-funds/axis': { excluded: 'dedicatedFunds' },
   'POST /api/dedicated-funds/entries': { excluded: 'dedicatedFunds' },

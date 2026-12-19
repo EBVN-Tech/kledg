@@ -23,7 +23,7 @@ let rates: typeof import('../volunteer-mileage-rates.service')
 
 const car = { year: 2026, vehicleClass: 'CAR' as const, rate: 0.335, source: 'décision du bureau du 12/01/2026' }
 
-async function company(siren: string, legalType: string | null) {
+async function company(siren: string, legalType: 'ASSOCIATION' | 'SARL') {
   return prisma.company.create({ data: { name: `Org ${siren}`, slug: `org-${siren}`, siren, legalType }, select: { id: true } })
 }
 

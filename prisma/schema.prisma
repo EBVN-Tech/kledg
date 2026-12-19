@@ -179,6 +179,7 @@ model Company {
   expenseReports             ExpenseReport[]
   expenseCategoryRules       ExpenseCategoryRule[]
   volunteerMileageRates      VolunteerMileageRate[]
+  expenseWaivers             ExpenseWaiver[]
   budgets                    Budget[]
   analyticAxes               AnalyticAxis[]
   analyticTags               AnalyticTag[]
@@ -421,6 +422,7 @@ model AccountingEntry {
   reversedBy              AccountingEntry?         @relation("EntryReversal")
   invoice                 Invoice?                 @relation("InvoiceEntry")
   expenseReport           ExpenseReport?           @relation("ExpenseReportEntry")
+  expenseWaiver           ExpenseWaiver?           @relation("ExpenseWaiverEntry")
   vatTransfers            InvoicePayment[]         @relation("InvoicePaymentVatTransfer")
   simpleModeEntry         SimpleModeEntry?
   // Tous les comptes d'une écriture doivent appartenir au même exercice fiscal
@@ -2320,12 +2322,41 @@ model ExpenseReport {
   lines          ExpenseLine[]
   analytics      ExpenseReportAnalytic[]
   stagedReceipts StagedReceipt[]
+  waivers        ExpenseWaiver[]
 
   @@unique([id, companyId])
   @@unique([companyId, number])
   @@index([companyId, status])
   @@index([claimantId])
   @@map("expense_reports")
+}
+
+/// A volunteer's waiver of part or all of an expense report (abandon de frais):
+/// the amount, its date, the validated entry it posted (4681 debit, 75412
+/// credit) and the signed declaration kept as a receipt file. Never updated
+/// nor deleted (database trigger): a waiver is a gift (docs/notes-de-frais.md).
+model ExpenseWaiver {
+  id                String   @id @default(cuid())
+  companyId         String
+  reportId          String
+  /// Above 0 (check constraint); never more than what the report owes (the service, under the report's lock).
+  amount            Decimal  @db.Decimal(15, 2)
+  /// Calendar day of the waiver: the date of its entry, hence the year of the gift.
+  date              DateTime @db.Date
+  entryId           String   @unique
+  declarationFileId String
+  createdById       String?
+  createdAt         DateTime @default(now())
+
+  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  report          ExpenseReport   @relation(fields: [reportId], references: [id], onDelete: NoAction)
+  entry           AccountingEntry @relation("ExpenseWaiverEntry", fields: [entryId], references: [id], onDelete: NoAction)
+  declarationFile ReceiptFile     @relation(fields: [declarationFileId], references: [id], onDelete: NoAction)
+
+  @@index([reportId])
+  @@index([companyId])
+  @@index([declarationFileId])
+  @@map("expense_waivers")
 }
 
 /// One expense of a report, or one trip paid by the mileage scale.
@@ -3304,6 +3335,7 @@ model ReceiptFile {
   attachments    Attachment[]
   stagedReceipts StagedReceipt[]
   invoices       Invoice[]
+  expenseWaivers ExpenseWaiver[]
 
   @@unique([companyId, sha256])
   @@map("receipt_files")

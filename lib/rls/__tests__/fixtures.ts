@@ -496,6 +496,10 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
       const sha256 = p.charCodeAt(0).toString(16).padStart(64, '0')
       await prisma.receiptFile.create({ data: { id: id('receipt_files'), companyId, sha256, contentType: 'image/jpeg', size: 4, content: Buffer.from([0xff, 0xd8, 0xff, 0xe0]) } })
       record('receipt_files', p, id('receipt_files'))
+      await prisma.expenseWaiver.create({
+        data: { id: id('expense_waivers'), companyId, reportId: id('expense_reports'), amount: 10, date: day('2026-03-31'), entryId: id('accounting_entries'), declarationFileId: id('receipt_files') },
+      })
+      record('expense_waivers', p, id('expense_waivers'))
       await prisma.stagedReceipt.create({
         data: { id: id('staged_receipts'), companyId, fileId: id('receipt_files'), sha256, fileName: 'ticket.jpg', contentType: 'image/jpeg', size: 4, source: 'view', expiresAt: new Date('2099-01-01') },
       })

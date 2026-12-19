@@ -559,6 +559,7 @@ export const ROUTE_MODULES = {
   expensePost: () => import('@/app/api/expense-reports/[id]/post/route'),
   expenseReimbursement: () => import('@/app/api/expense-reports/[id]/reimbursement/route'),
   expenseWaiverDeclaration: () => import('@/app/api/expense-reports/[id]/waiver-declaration/route'),
+  expenseWaivers: () => import('@/app/api/expense-reports/[id]/waivers/route'),
   expenseReceipts: () => import('@/app/api/expense-reports/receipts/route'),
   expenseMealRule: () => import('@/app/api/expense-reports/meal-rule/route'),
   expenseVolunteerRates: () => import('@/app/api/expense-reports/volunteer-mileage-rates/route'),
@@ -904,6 +905,7 @@ export const WRITES: Call[] = [
   { label: 'unpost expense report', route: 'expensePost', method: 'DELETE', path: () => `/api/expense-reports/${ids.aValidatedReport}/post`, params: p({ id: () => ids.aValidatedReport }) },
   { label: 'expense reimbursement candidates', route: 'expenseReimbursement', method: 'GET', path: () => `/api/expense-reports/${ids.aValidatedReport}/reimbursement`, params: p({ id: () => ids.aValidatedReport }) },
   { label: 'reimburse expense report', route: 'expenseReimbursement', method: 'POST', path: () => `/api/expense-reports/${ids.aValidatedReport}/reimbursement`, params: p({ id: () => ids.aValidatedReport }), body: () => ({ entryLineIds: ['none'] }) },
+  { label: 'record an expense waiver', route: 'expenseWaivers', method: 'POST', path: () => `/api/expense-reports/${ids.aValidatedReport}/waivers`, params: p({ id: () => ids.aValidatedReport }), form: () => ({ amount: '1', date: '2026-03-31' }) },
   { label: 'create expense claimant', route: 'expenseClaimants', method: 'POST', path: () => '/api/expense-claimants', body: () => ({ companyId: A(), kind: 'DIRIGEANT', name: 'Dirigeant' }) },
   { label: 'update expense claimant', route: 'expenseClaimant', method: 'PATCH', path: () => `/api/expense-claimants/${ids.aFreeClaimant}`, params: p({ id: () => ids.aFreeClaimant }), body: () => ({ accountCode: '4551' }) },
   { label: 'delete expense claimant', route: 'expenseClaimant', method: 'DELETE', path: () => `/api/expense-claimants/${ids.aFreeClaimant}`, params: p({ id: () => ids.aFreeClaimant }) },
@@ -1181,6 +1183,7 @@ export const READS_LET_THROUGH: Call[] = [
   { label: 'download Qonto statement', route: 'qontoStatementProxy', method: 'GET', path: () => `/api/qonto/statements/st-1/proxy?companyId=${A()}`, params: () => ({ id: 'st-1' }) },
   { label: 'list Qonto receipts of a transaction', route: 'qontoTransactionAttachments', method: 'GET', path: () => `/api/qonto/transactions/${ids.aTransaction}/attachments?companyId=${A()}`, params: p({ id: () => ids.aTransaction }) },
   { label: 'expense waiver declaration', route: 'expenseWaiverDeclaration', method: 'GET', path: () => `/api/expense-reports/${ids.aValidatedReport}/waiver-declaration`, params: p({ id: () => ids.aValidatedReport }) },
+  { label: 'expense waivers', route: 'expenseWaivers', method: 'GET', path: () => `/api/expense-reports/${ids.aValidatedReport}/waivers`, params: p({ id: () => ids.aValidatedReport }) },
 ]
 
 /** The user's own dashboard of company A: every member, a viewer included (a preference); non-member 404, anonymous 401. */

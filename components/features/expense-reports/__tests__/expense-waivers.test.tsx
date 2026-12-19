@@ -308,6 +308,46 @@ describe('« Abandon de frais » card: the form', () => {
   })
 })
 
+describe('« Abandon de frais » card: validation on change', () => {
+  it('clears the error of a field, and its aria-invalid, as soon as the user corrects it', async () => {
+    const { posts } = serve()
+    const user = userEvent.setup()
+    const { container } = renderDetail()
+    const amount = await screen.findByLabelText(/Montant abandonné/)
+    await user.upload(fileInput(container), PDF())
+    await user.clear(amount)
+    await user.type(amount, '100,01')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’abandon' }))
+    expect(await screen.findByText('Le montant dépasse le reste dû (100,00 €).')).toBeInTheDocument()
+    expect(amount).toHaveAttribute('aria-invalid', 'true')
+
+    await user.clear(amount)
+    await user.type(amount, '0')
+    expect(screen.queryByText('Le montant dépasse le reste dû (100,00 €).')).toBeNull()
+    expect(screen.getByText('Saisissez un montant d’au moins 0,01 €.')).toBeInTheDocument()
+
+    await user.clear(amount)
+    await user.type(amount, '70')
+    expect(screen.queryByText(/Saisissez un montant|dépasse le reste dû/)).toBeNull()
+    expect(amount).not.toHaveAttribute('aria-invalid', 'true')
+    expect(posts).toHaveLength(0)
+  })
+
+  it('clears the file error when another file is chosen', async () => {
+    serve()
+    const user = userEvent.setup()
+    const { container } = renderDetail()
+    await screen.findByLabelText(/Montant abandonné/)
+    const big = PDF()
+    Object.defineProperty(big, 'size', { value: 6 * 1024 * 1024 })
+    await user.upload(fileInput(container), big)
+    await user.click(screen.getByRole('button', { name: 'Enregistrer l’abandon' }))
+    expect(await screen.findByText(/Fichier trop volumineux \(5 Mo au plus\)/)).toBeInTheDocument()
+    await user.upload(fileInput(container), PDF())
+    expect(screen.queryByText(/Fichier trop volumineux/)).toBeNull()
+  })
+})
+
 describe('« Abandon de frais » card: recording', () => {
   async function fillAndSubmit(user: ReturnType<typeof userEvent.setup>, container: HTMLElement, amountText = '30') {
     const amount = await screen.findByLabelText(/Montant abandonné/)
@@ -392,6 +432,19 @@ describe('« Abandon de frais » card: recording', () => {
     expect(screen.getByText('Aucun fichier choisi')).toBeInTheDocument()
     // History
     expect(screen.getByRole('heading', { name: 'Abandons enregistrés' })).toBeInTheDocument()
+  })
+
+  it('resets the form right after the POST, without waiting for the waivers to reload', async () => {
+    // The list never changes: only the form itself can reset
+    serve({ post: () => new Response(JSON.stringify({ ...waiver(), letteringCode: null, letteringPending: null }), { status: 201 }) })
+    const user = userEvent.setup()
+    const { container } = renderDetail()
+    await fillAndSubmit(user, container, '30')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Enregistrer l’abandon' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Abandon de 30,00 € enregistré'))
+    await waitFor(() => expect(screen.getByLabelText(/Montant abandonné/)).toHaveValue('70,00'))
+    expect(screen.getByText('Aucun fichier choisi')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Enregistrer l’abandon' })).toBeDisabled()
   })
 
   it('makes the form disappear and the status read « Abandonnée » once the waivers make the whole report', async () => {

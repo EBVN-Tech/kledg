@@ -159,9 +159,9 @@ function lineInputsOf(lines: readonly ExpenseFormLine[], volunteerRates: Readonl
 }
 
 const NO_RATES: ReadonlyMap<string, { rateMilli: number }> = new Map()
-const RATES_FAILED = 'Le barème des bénévoles n’a pas pu être chargé : l’indemnité des trajets n’est pas calculée.'
+const RATES_FAILED = 'Le barème des bénévoles n’a pas pu être chargé\u00a0: l’indemnité des trajets n’est pas calculée.'
 const UNCOUNTED_TOTALS = 'Les totaux ne comptent pas encore les trajets dont l’indemnité n’est pas calculée.'
-const VOLUNTEER_VEHICLE_HINT = 'Pas de puissance fiscale : le barème des bénévoles est un taux au km, et la moto comme le cyclomoteur comptent comme deux-roues.'
+const VOLUNTEER_VEHICLE_HINT = 'Pas de puissance fiscale\u00a0: le barème des bénévoles est un taux au km, et la moto comme le cyclomoteur comptent comme deux-roues.'
 
 /**
  * Editor of an expense report: claimant (for a validator), period, and its

@@ -27,9 +27,9 @@ function Sentence({ view, companyId }: { view: VolunteerTripView; companyId: str
     case 'uncomputed':
       return 'Indemnité non calculée.'
     case 'rate':
-      return `Barème des bénévoles ${view.year}, ${volunteerClassName(view.vehicleClass)} : ${ratePerKm(view.rateMilli)} (source : ${view.source}).`
+      return `Barème des bénévoles ${view.year}, ${volunteerClassName(view.vehicleClass)}\u00a0: ${ratePerKm(view.rateMilli)} (source\u00a0: ${view.source}).`
     case 'amount':
-      return `Indemnité ${formatCentsFr(view.cents)}, ${view.distanceKm} km × ${ratePerKm(view.rateMilli)} (barème des bénévoles ${view.year}, ${volunteerClassName(view.vehicleClass)}, source : ${view.source})`
+      return `Indemnité ${formatCentsFr(view.cents)}, ${view.distanceKm} km × ${ratePerKm(view.rateMilli)} (barème des bénévoles ${view.year}, ${volunteerClassName(view.vehicleClass)}, source\u00a0: ${view.source})`
     case 'refused':
       return (
         <>

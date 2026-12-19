@@ -18,6 +18,12 @@ function ratesOf(body: RatesResponse): Map<string, VolunteerRate> {
   return rates
 }
 
+async function fetchRates(companyId: string): Promise<Map<string, VolunteerRate>> {
+  const response = await fetch(`${URL_RATES}?${new URLSearchParams({ companyId }).toString()}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+  if (!response.ok) throw new Error(`Rates not loaded (${response.status})`)
+  return ratesOf((await response.json()) as RatesResponse)
+}
+
 /**
  * The association's volunteer rates for the trips of a volunteer, from one
  * request for every year (GET /api/expense-reports/volunteer-mileage-rates).
@@ -32,23 +38,22 @@ export function useVolunteerRates(companyId: string, enabled: boolean) {
   const latest = React.useRef(0)
 
   const load = React.useCallback(
-    async (quiet: boolean) => {
+    (quiet: boolean) => {
       const request = ++latest.current
-      if (!quiet) setState((current) => (current.status === 'ready' ? current : { status: 'loading' }))
-      try {
-        const response = await fetch(`${URL_RATES}?${new URLSearchParams({ companyId }).toString()}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
-        if (!response.ok) throw new Error(`Rates not loaded (${response.status})`)
-        const body = (await response.json()) as RatesResponse
-        if (request === latest.current) setState({ status: 'ready', rates: ratesOf(body) })
-      } catch {
-        if (request === latest.current && !quiet) setState({ status: 'failed' })
-      }
+      fetchRates(companyId).then(
+        (rates) => {
+          if (request === latest.current) setState({ status: 'ready', rates })
+        },
+        () => {
+          if (request === latest.current && !quiet) setState({ status: 'failed' })
+        },
+      )
     },
     [companyId],
   )
 
   React.useEffect(() => {
-    if (enabled) void load(false)
+    if (enabled) load(false)
     return () => {
       latest.current += 1
     }
@@ -56,10 +61,10 @@ export function useVolunteerRates(companyId: string, enabled: boolean) {
 
   const retry = React.useCallback(() => {
     setState({ status: 'loading' })
-    void load(false)
+    load(false)
   }, [load])
 
-  const refresh = React.useCallback(() => void load(true), [load])
+  const refresh = React.useCallback(() => load(true), [load])
 
   return { state, retry, refresh }
 }

@@ -31,6 +31,7 @@ type Handler = (request: Request, context: { params: Promise<Record<string, stri
 let prisma: Prisma
 let connectRoute: Handler
 let applyRuleRoute: Handler
+let bookHelloAssoPayouts: typeof import('@/lib/banking/helloasso-payouts.service').bookHelloAssoPayouts
 let refreshCompany: typeof import('@/lib/tasks/refresh-company').refreshCompany
 let disconnectConnection: typeof import('@/lib/banking/connections.service').disconnectConnection
 let ensureDefaultDonationRules: typeof import('@/lib/transactions/default-donation-rules').ensureDefaultDonationRules
@@ -92,6 +93,7 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
     ;({ prisma } = await import('@/lib/prisma'))
     connectRoute = (await import('@/app/api/integrations/route')).POST as Handler
     applyRuleRoute = (await import('@/app/api/transactions/[id]/apply-rule/route')).POST as Handler
+    ;({ bookHelloAssoPayouts } = await import('@/lib/banking/helloasso-payouts.service'))
     ;({ refreshCompany } = await import('@/lib/tasks/refresh-company'))
     ;({ disconnectConnection } = await import('@/lib/banking/connections.service'))
     ;({ ensureDefaultDonationRules } = await import('@/lib/transactions/default-donation-rules'))
@@ -124,6 +126,19 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
     expect(await entryOf(prisma, onCutover.id)).toEqual(settled(320))
     expect(await entryOf(prisma, later.id)).toEqual(settled(47.5))
     expect(result.rulesExecution).toMatchObject({ transactionsProcessed: 2, transactionsFailed: 0 })
+  })
+
+  it('books a payout once, however often it runs, and leaves a pending credit alone', async () => {
+    await connect()
+    const payout = await credit('2026-06-15')
+    const pending = await credit('2026-06-16', `${PAYOUT_LABEL} EN ATTENTE`)
+    await prisma.bankTransaction.update({ where: { id: pending.id }, data: { status: 'pending' } })
+
+    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 1, failures: [] })
+    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 0, failures: [] })
+
+    expect(await entryOf(prisma, payout.id)).toEqual(settled(320))
+    expect(await entryOf(prisma, pending.id)).toBeNull()
   })
 
   it('settles the payout on 467100 even when HelloAsso has never answered yet', async () => {

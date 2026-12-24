@@ -4,12 +4,19 @@
  * not an error: `{ valid: false, error }` carries a French reason
  * (lib/banking/errors.ts errorReason), never the provider's message, which
  * goes to the server log only.
+ *
+ * HelloAsso: the cutover date is checked as at creation
+ * (lib/banking/helloasso-cutover.service.ts). Its checks against the books
+ * come first, so a date they refuse never calls HelloAsso.
  */
 
 import { z } from 'zod'
 import { createBankProvider } from '@/lib/banking/providers'
 import { errorReason } from '@/lib/banking/errors'
-import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/provider'
+import { HelloAssoConfigSchema, HelloAssoProvider } from '@/lib/banking/providers/helloasso/provider'
+import { assertHelloAssoCutover } from '@/lib/banking/helloasso-cutover.service'
+import { assertHelloAssoDateAllowed } from '@/lib/banking/helloasso-setup.service'
+import { prisma } from '@/lib/prisma'
 import { TypedCredentials, TypedCredentialsProvider } from '@/lib/integrations/create-integration.service'
 
 export const VerifyBankCredentialsSchema = z
@@ -36,10 +43,15 @@ export type VerifyBankCredentialsResult =
   | { valid: true; organization: { bankAccountsCount: number } }
   | { valid: false; error: string }
 
-export async function verifyBankCredentials(input: VerifyBankCredentialsInput): Promise<VerifyBankCredentialsResult> {
+export async function verifyBankCredentials(companyId: string, input: VerifyBankCredentialsInput): Promise<VerifyBankCredentialsResult> {
   try {
+    if (input.config) await assertHelloAssoDateAllowed(prisma, companyId, input.config.cutoverDate)
     const options: [] | [{ config: unknown }] = input.config ? [{ config: input.config }] : []
     const accounts = await createBankProvider(input.provider, input.credentials, ...options).listAccounts()
+    if (input.config) {
+      const { clientId, clientSecret } = input.credentials
+      await assertHelloAssoCutover(companyId, new HelloAssoProvider({ clientId, clientSecret }, input.config), input.config.cutoverDate)
+    }
     return { valid: true, organization: { bankAccountsCount: accounts.length } }
   } catch (error) {
     // Refused credentials are an expected answer here, not a failure of the request

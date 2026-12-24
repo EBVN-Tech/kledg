@@ -5,6 +5,8 @@ import { CreateIntegrationSchema, HelloAssoConnectionConfig, createIntegration }
 import { guardBankConnect } from '@/lib/banking/guard'
 import { setUpStripeBooks, stripeBalanceAccountOf } from '@/lib/banking/stripe-setup.service'
 import { setUpHelloAssoBooks } from '@/lib/banking/helloasso-setup.service'
+import { assertHelloAssoCutover } from '@/lib/banking/helloasso-cutover.service'
+import { HelloAssoProvider } from '@/lib/banking/providers/helloasso/provider'
 
 /**
  * GET /api/integrations?companyId= - Liste les intégrations d'une société.
@@ -19,6 +21,7 @@ export const GET = companyRoute(
  * POST /api/integrations: creates a Qonto, Ponto, Stripe or HelloAsso connection (Stripe and HelloAsso with their
  * rules and their ledger account, lib/banking/stripe-setup.service.ts and helloasso-setup.service.ts).
  * Body: { companyId, provider, type: 'BANKING', name?, credentials, features?, config? }.
+ * A new HelloAsso cutover date is checked first (lib/banking/helloasso-cutover.service.ts).
  * The credentials are checked first by POST /api/integrations/verify.
  */
 export const POST = companyRoute(
@@ -26,6 +29,12 @@ export const POST = companyRoute(
   async ({ request, companyId, user, body }) => {
     // Instance policy, same origin, bank API rate limit (as every bank connection).
     await guardBankConnect(request, companyId, user)
+    // Reads HelloAsso, so before the transaction that creates the connection
+    if (body.provider === 'HELLOASSO') {
+      const { cutoverDate } = HelloAssoConnectionConfig.parse(body.config)
+      const { clientId, clientSecret } = body.credentials
+      await assertHelloAssoCutover(companyId, new HelloAssoProvider({ clientId, clientSecret }, body.config), cutoverDate)
+    }
     const integration = await createIntegration(companyId, body)
     // HelloAsso and Stripe: their ledger account and their rules, before the first sync maps the account
     if (body.provider === 'HELLOASSO') {

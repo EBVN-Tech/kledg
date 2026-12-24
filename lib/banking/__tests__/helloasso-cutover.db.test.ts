@@ -199,6 +199,13 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
     expect((await connect('2026-03-01')).status).toBe(409)
   })
 
+  it('does not take a declined credit marked as checked for a credit already booked', async () => {
+    const declined = await credit('2026-04-10')
+    await prisma.bankTransaction.update({ where: { id: declined.id }, data: { status: 'declined', reconciled: true } })
+
+    expect((await connect('2026-03-01')).status).toBe(200)
+  })
+
   it('refuses with the French reason when HelloAsso cannot be read, and creates nothing', async () => {
     vi.stubGlobal('fetch', async () => new Response('internal detail', { status: 503 }))
     const reason = 'HelloAsso est indisponible pour le moment. Réessayez dans quelques minutes.'

@@ -263,6 +263,39 @@ describe.skipIf(!available)('company settings routes', () => {
       expect(await storedRegime()).toBeNull()
     })
 
+    it('refuses a worship regime for a company that is not an association, judged on the legal type sent, else stored', async () => {
+      const message = "Le régime d'exercice du culte ne concerne que les associations."
+      const expectRefused = async (body: object) => {
+        const response = await patch(body)
+        expect(response.status).toBe(400)
+        expect(await errorOf(response)).toBe(message)
+        expect(await storedRegime()).toBeNull()
+      }
+      await expectRefused({ worshipRegime: 'law-1905' }) // stored: none
+      await prisma.company.update({ where: { id: A() }, data: { legalType: 'SAS' } })
+      await expectRefused({ worshipRegime: 'law-1907' }) // stored: SAS
+      await prisma.company.update({ where: { id: A() }, data: { legalType: 'ASSOCIATION' } })
+      await expectRefused({ legalType: 'SARL', worshipRegime: 'law-1905' }) // sent: SARL
+      await expectRefused({ legalType: '', worshipRegime: 'law-1905' }) // sent: none
+      // A null regime is accepted for any company
+      expect((await patch({ legalType: 'SAS', worshipRegime: null })).status).toBe(200)
+    })
+
+    it('clears the worship regime when the legal type leaves ASSOCIATION, without the call sending it', async () => {
+      for (const legalType of ['SAS', '', null]) {
+        expect((await patch({ legalType: 'ASSOCIATION', worshipRegime: 'law-1905' })).status).toBe(200)
+        expect((await patch({ legalType })).status).toBe(200)
+        expect(await storedRegime()).toBeNull()
+      }
+    })
+
+    it('keeps the worship regime of an association when the call does not send it', async () => {
+      expect((await patch({ legalType: 'ASSOCIATION', worshipRegime: 'law-1907' })).status).toBe(200)
+      expect((await patch({ name: 'EBVN' })).status).toBe(200)
+      expect((await patch({ legalType: 'ASSOCIATION' })).status).toBe(200)
+      expect(await storedRegime()).toBe('law-1907')
+    })
+
     it('is refused to a viewer (403) and to a member of another company (404)', async () => {
       expect((await patch({ name: 'x' }, 'viewer')).status).toBe(403)
       expect((await patch({ name: 'x' }, 'memberB')).status).toBe(404)

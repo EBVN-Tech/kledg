@@ -39,7 +39,7 @@ const AUTHORIZATION_HINTS: Record<BankProviderName, string> = {
   Revolut: "Revolut refuse l'accès : autorisez de nouveau Kledg dans Revolut Business.",
   Stripe: "Stripe refuse l'accès : vérifiez la clé restreinte dans le Dashboard Stripe, puis mettez-la à jour depuis la page Banque.",
   HelloAsso:
-    "HelloAsso refuse l'accès : vérifiez l'identifiant et le secret de l'API de l'association, puis mettez-les à jour depuis la page Banque.",
+    "HelloAsso refuse l'accès\u00a0: vérifiez l'identifiant et le secret de l'API de l'association, puis mettez-les à jour depuis la page Banque.",
 }
 
 /** Provider error codes with a message of their own. */

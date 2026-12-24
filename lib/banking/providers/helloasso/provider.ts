@@ -32,7 +32,7 @@ export class HelloAssoProvider implements BankProvider {
 
   constructor(credentials: HelloAssoClientOptions, config: unknown) {
     if (!credentials.clientId || !credentials.clientSecret) {
-      throw new ValidationError("Les identifiants HelloAsso sont incomplets : saisissez l'identifiant et le secret de l'API.")
+      throw new ValidationError("Les identifiants HelloAsso sont incomplets\u00a0: saisissez l'identifiant et le secret de l'API.")
     }
     const parsed = HelloAssoConfigSchema.safeParse(config)
     if (!parsed.success) throw new ValidationError("La connexion HelloAsso n'est pas terminée.")

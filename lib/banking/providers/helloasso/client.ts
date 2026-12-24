@@ -136,7 +136,7 @@ export class HelloAssoClient {
       url.searchParams.set('continuationToken', next)
     }
     throw new ExternalServiceError(
-      'HelloAsso renvoie plus de 100 000 paiements pour cette association : réduisez la période de synchronisation (SYNC_MAX_DAYS), puis réessayez.',
+      'HelloAsso renvoie plus de 100 000 paiements pour cette association\u00a0: réduisez la période de synchronisation (SYNC_MAX_DAYS), puis réessayez.',
     )
   }
 }

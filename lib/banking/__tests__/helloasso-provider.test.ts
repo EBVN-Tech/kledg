@@ -64,7 +64,7 @@ describe('helloasso access token', () => {
 
     expect(error).toBeInstanceOf(BankAuthorizationError)
     expect((error as Error).message).toBe(
-      "HelloAsso refuse l'accès : vérifiez l'identifiant et le secret de l'API de l'association, puis mettez-les à jour depuis la page Banque.",
+      "HelloAsso refuse l'accès\u00a0: vérifiez l'identifiant et le secret de l'API de l'association, puis mettez-les à jour depuis la page Banque.",
     )
   })
 })

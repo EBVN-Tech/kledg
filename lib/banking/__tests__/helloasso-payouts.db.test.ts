@@ -274,6 +274,37 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
     expect(await donationEntry(801)).toEqual(donationBooked(2026))
   })
 
+  it('keeps a waiting payout away from an automatic rule without donation source, and counts the donation once', async () => {
+    // The treasurer's own rule, for a company that has no default donation rule
+    await prisma.transactionRule.deleteMany({ where: { companyId: association.company } })
+    await prisma.transactionRule.create({
+      data: {
+        companyId: association.company,
+        name: 'Virements HelloAsso en dons',
+        autoCreate: true,
+        journalCode: 'BQ',
+        conditions: { create: [{ conditionType: 'label', operator: 'contains', value: 'helloasso' }] },
+        entryLines: { create: [{ accountCode: '75411', lineType: 'auto', amountType: 'full', order: 0 }] },
+      },
+    })
+    await connect()
+    helloAssoDown()
+    const payout = await credit('2026-06-15', PAYOUT_LABEL, 30)
+
+    const waiting = await refreshCompany(association.company)
+
+    expect(await isReconciled(payout.id)).toBe(false)
+    expect(await ledger('75411')).toEqual([0, 0])
+    expect(waiting.rulesExecution).toMatchObject({ success: true, transactionsProcessed: 0, transactionsFailed: 0, failures: [] })
+
+    stubHelloAsso(() => [donationPayment(801, '2026-06-05', '2026-06-12')])
+    await refreshCompany(association.company)
+
+    expect(await entryOf(prisma, payout.id)).toEqual(settled(30))
+    expect(await ledger('75411')).toEqual([1, -30])
+    expect(await ledger('467100')).toEqual([2, 0])
+  })
+
   it('counts each donation once after a reconnection, when HelloAsso could not be read before the disconnection', async () => {
     await connect()
     helloAssoDown()

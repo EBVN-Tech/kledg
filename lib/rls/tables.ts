@@ -92,6 +92,7 @@ export const COMPANY_TABLES: readonly string[] = [
   'ledger_seals',
   'receipt_files',
   'staged_receipts',
+  'foreign_resources',
 ]
 
 /** Child tables reachable through their parent (EXISTS policies): table -> [parent, foreign key]. */

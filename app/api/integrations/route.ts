@@ -16,8 +16,8 @@ export const GET = companyRoute(
 )
 
 /**
- * POST /api/integrations - Crée une connexion Qonto, Ponto, Stripe ou HelloAsso (Stripe et HelloAsso avec leurs règles
- * et leur compte, lib/banking/stripe-setup.service.ts et helloasso-setup.service.ts).
+ * POST /api/integrations: creates a Qonto, Ponto, Stripe or HelloAsso connection (Stripe and HelloAsso with their
+ * rules and their ledger account, lib/banking/stripe-setup.service.ts and helloasso-setup.service.ts).
  * Body: { companyId, provider, type: 'BANKING', name?, credentials, features?, config? }.
  * The credentials are checked first by POST /api/integrations/verify.
  */

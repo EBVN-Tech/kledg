@@ -16,6 +16,7 @@
 
 import type { Prisma } from '@prisma/client'
 import { ConflictError, ValidationError } from '@/lib/accounting/errors'
+import { todayParis } from '@/lib/accounting/entry-date'
 import { ensureAccounts } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { prisma } from '@/lib/prisma'
 import { createRule } from '@/lib/transactions/manage-rules.service'
@@ -52,9 +53,10 @@ async function frozenCutover(tx: Prisma.TransactionClient, companyId: string): P
 
 /**
  * Refuses a connection Kledg could not book: HelloAsso is for associations,
- * the cutover is a day of an open fiscal year and does not change once lines
- * are stored, and every account chosen for a type of payment exists in each
- * open year (its rule resolves the code in the fiscal year of the payment).
+ * the cutover is a day of an open fiscal year, today in Paris at the latest,
+ * and does not change once lines are stored, and every account chosen for a
+ * type of payment exists in each open year (its rule resolves the code in the
+ * fiscal year of the payment).
  */
 export async function assertHelloAssoConnectable(tx: Prisma.TransactionClient, companyId: string, config: HelloAssoConnectionConfig): Promise<void> {
   const company = await tx.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
@@ -71,6 +73,10 @@ export async function assertHelloAssoConnectable(tx: Prisma.TransactionClient, c
   const inOpenYear = years.some((y) => toIsoDateUtc(y.startDate) <= config.cutoverDate && config.cutoverDate <= toIsoDateUtc(y.endDate))
   // A frozen date stays valid once its year is closed: it is the only one the association can give
   if (!frozen && !inOpenYear) throw new ValidationError('La date de bascule doit être dans un exercice ouvert.')
+  // A donation not paid out yet is booked on 75411; paid out before a later cutover, its payout would book it again
+  if (!frozen && config.cutoverDate > todayParis()) {
+    throw new ValidationError("La date de bascule ne peut pas être après aujourd'hui\u00a0: choisissez aujourd'hui ou une date passée.")
+  }
 
   const codes = [...new Set(Object.values(config.accounts).filter((code): code is string => !!code))]
   if (codes.length === 0) return

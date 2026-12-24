@@ -179,8 +179,9 @@ export async function refreshCompany(
   }
 
   // Step 2: apply the rules marked "Créer automatiquement l'écriture" to the
-  // unreconciled transactions of the active fiscal year. The other rules stay
-  // suggestions in the Rapprochement queue (lib/transactions/rule-matcher.ts).
+  // unreconciled transactions of the active fiscal year, and of every open year
+  // for the HelloAsso account. The other rules stay suggestions in the
+  // Rapprochement queue (lib/transactions/rule-matcher.ts).
   try {
     const { loadRuleMatcher } = await import('@/lib/transactions/rule-service')
     const { applyRule } = await import('@/lib/transactions/rule-executor')
@@ -188,14 +189,20 @@ export async function refreshCompany(
     const { startOfDay, endOfDay } = await import('@/lib/utils/date')
 
     const activeFiscalYear = await getActiveFiscalYear(companyId)
-    const dateFilter = activeFiscalYear
-      ? {
-          date: {
-            gte: startOfDay(activeFiscalYear.startDate),
-            lte: endOfDay(activeFiscalYear.endDate),
-          },
-        }
-      : {}
+    const openFiscalYears = await prisma.fiscalYear.findMany({
+      where: { companyId, isClosed: false },
+      select: { startDate: true, endDate: true },
+    })
+    const datedIn = ({ startDate, endDate }: { startDate: Date; endDate: Date }) => ({
+      date: { gte: startOfDay(startDate), lte: endOfDay(endDate) },
+    })
+    // HelloAsso payments are booked in every open year, like their payouts:
+    // each operation belongs to the year of its date (Code de commerce art.
+    // L123-12 and L123-13). The other banks stay on the active year.
+    const periodFilter = [
+      { bankAccount: { bankConnection: { provider: { not: 'HELLOASSO' as const } } }, ...(activeFiscalYear && datedIn(activeFiscalYear)) },
+      ...openFiscalYears.map((year) => ({ bankAccount: { bankConnection: { provider: 'HELLOASSO' as const } }, ...datedIn(year) })),
+    ]
 
     const transactions = await prisma.bankTransaction.findMany({
       where: {
@@ -209,7 +216,7 @@ export async function refreshCompany(
         id: { notIn: helloAssoPayouts.failures.map((failure) => failure.transactionId) },
         // Pending, declined or reversed operations are never posted (#118)
         AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE],
-        ...dateFilter,
+        OR: periodFilter,
       },
       include: {
         bankAccount: { select: { name: true, iban: true } },

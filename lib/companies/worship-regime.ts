@@ -15,3 +15,7 @@ export type WorshipRegime = (typeof WORSHIP_REGIMES)[number]
 export const WORSHIP_REGIME_INVALID_MESSAGE = "Régime d'exercice du culte inconnu."
 
 export const WORSHIP_REGIME_ONLY_ASSOCIATION_MESSAGE = "Le régime d'exercice du culte ne concerne que les associations."
+
+export function keepsForeignResources(_company: { legalType: string | null; worshipRegime: string | null }): boolean {
+  return false
+}

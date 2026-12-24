@@ -204,6 +204,16 @@ export async function prepareRuleEntry(
   if (donation && normalizeSide(transaction.side) === 'debit') {
     return fail(`La règle « ${rule.name} » est une règle de don\u00a0: elle ne s'applique qu'à un crédit.`);
   }
+  // A HelloAsso payout from the cutover on settles 467: its donations are booked one by one
+  if (donation) {
+    const { isHelloAssoPayout } = await import('@/lib/banking/helloasso-payouts.service');
+    if (await isHelloAssoPayout(companyId, transaction.id)) {
+      return fail(
+        `La règle « ${rule.name} » est une règle de don\u00a0: depuis la date de bascule, un versement HelloAsso solde le compte HelloAsso (467), ses dons sont déjà comptabilisés un par un.`,
+        409
+      );
+    }
+  }
 
   // Entries go in the fiscal year of the transaction date, which must be open
   const entryDate = toIsoDateUtc(transaction.date);

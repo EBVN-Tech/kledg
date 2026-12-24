@@ -362,6 +362,10 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
       record('expense_category_rules', p, id('expense_category_rules'))
       await prisma.volunteerMileageRate.create({ data: { id: id('volunteer_mileage_rates'), companyId, year: 2026, vehicleClass: 'CAR', rateMilli: 335, source: 'Decision du bureau' } })
       record('volunteer_mileage_rates', p, id('volunteer_mileage_rates'))
+      await prisma.foreignResource.create({
+        data: { id: id('foreign_resources'), companyId, fiscalYearId: id('fiscal_years'), entryId: id('accounting_entries'), country: 'CH', contributorKind: 'legal_person', nature: 'cash_gift', channel: 'direct', paymentMethod: 'transfer', date: day('2026-03-10'), amount: 10 },
+      })
+      record('foreign_resources', p, id('foreign_resources'))
 
       await prisma.budget.create({ data: { id: id('budgets'), companyId, fiscalYearId: id('fiscal_years') } })
       record('budgets', p, id('budgets'))

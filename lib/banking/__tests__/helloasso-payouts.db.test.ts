@@ -22,7 +22,7 @@ vi.mock('@/lib/session', async () => ({ getCurrentUser: async () => (await impor
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
-import { addFiscalYear, bankCredit, entryOf, HELLOASSO_SLUG, seedAssociation, stubHelloAsso, type SeededAssociation } from './fixtures/helloasso'
+import { addFiscalYear, bankCredit, entryOf, helloAssoPayment, HELLOASSO_SLUG, seedAssociation, stubHelloAsso, type SeededAssociation } from './fixtures/helloasso'
 
 const available = await testDatabaseAvailable()
 
@@ -201,6 +201,36 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
 
     expect(await entryOf(prisma, payout.id)).toBeNull()
     expect(result.rulesExecution).toMatchObject({ success: true, transactionsProcessed: 0, transactionsFailed: 0 })
+  })
+
+  // A donation read before the cutover and paid out before it would be booked on 75411 one by one, then again by its payout
+  it('refuses a cutover date later than today, so a donation is never booked twice', async () => {
+    const donation = helloAssoPayment(901, '2026-06-20T12:00:00+02:00', [{ id: 11, type: 'Donation', shareAmount: 3000 }])
+    const payments = [donation]
+    stubHelloAsso(() => payments)
+
+    expect(await connect('2026-07-15')).toEqual({
+      status: 400,
+      body: { error: "La date de bascule ne peut pas être après aujourd'hui\u00a0: choisissez aujourd'hui ou une date passée." },
+    })
+    expect((await connect('2026-06-30')).status).toBe(200)
+    await refreshCompany(association.company)
+
+    // HelloAsso pays the donation out and the bank receives it
+    vi.setSystemTime(new Date('2026-07-03T08:00:00Z'))
+    payments[0] = { ...donation, cashOutDate: '2026-07-02T10:00:00+02:00' } as typeof donation
+    const payout = await credit('2026-07-02', PAYOUT_LABEL, 30)
+    await refreshCompany(association.company)
+
+    expect(await entryOf(prisma, payout.id)).toEqual(settled(30))
+    expect(await prisma.entryLine.count({ where: { account: { companyId: association.company, code: '75411' } } })).toBe(1)
+  })
+
+  it('accepts today as the cutover date, the day in Paris', async () => {
+    // 00:30 on the 1st of July in Paris
+    vi.setSystemTime(new Date('2026-06-30T22:30:00Z'))
+
+    expect((await connect('2026-07-01')).status).toBe(200)
   })
 
   it('reports a payout it cannot book, without booking it as a donation', async () => {

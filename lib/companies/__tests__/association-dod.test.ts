@@ -23,9 +23,9 @@ import { listNavFeatureRefs } from '../nav-features'
 import { profitTaxationOf } from '../profit-taxation'
 import { termsOf } from '../vocabulary'
 
-type Row = { id: string; slug: string; legalType: string | null; isVatExempt: boolean; partialVatDeduction: boolean; establishments: Array<{ id: string }> }
+type Row = { id: string; slug: string; legalType: string | null; worshipRegime: string | null; isVatExempt: boolean; partialVatDeduction: boolean; establishments: Array<{ id: string }> }
 
-const association = (id: string, isVatExempt: boolean): Row => ({ id, slug: `${id}-slug`, legalType: 'ASSOCIATION', isVatExempt, partialVatDeduction: false, establishments: [] })
+const association = (id: string, isVatExempt: boolean): Row => ({ id, slug: `${id}-slug`, legalType: 'ASSOCIATION', worshipRegime: null, isVatExempt, partialVatDeduction: false, establishments: [] })
 
 const user = { id: 'u1', role: 'USER' } as never
 

@@ -198,3 +198,90 @@ describe('Informations page, capital card', () => {
     expect(screen.getByLabelText('Nombre total de parts')).toHaveValue(2000)
   })
 })
+
+describe('Informations page, worship regime', () => {
+  const FIELD = 'Exercice d\'un culte'
+  const CULTUELLE = 'Association cultuelle (loi de 1905)'
+  const MIXED = 'Association loi 1901 qui exerce aussi un culte (loi de 1907)'
+  const NOTICE = 'Kledg ne présente pas encore les activités cultuelles séparément dans les états (ANC 2018-06 art. 531-2).'
+
+  const field = () => screen.findByRole('combobox', { name: FIELD })
+
+  async function chooseRegime(user: ReturnType<typeof userEvent.setup>, option: string) {
+    await user.click(await field())
+    await user.click(await screen.findByRole('option', { name: option }))
+  }
+
+  it('offers an association without a regime the three choices, "Aucun" selected', async () => {
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    expect(await field()).toHaveTextContent('Aucun')
+    await user.click(await field())
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Aucun', CULTUELLE, MIXED])
+  })
+
+  it('shows no regime field for a company', async () => {
+    company = { ...base, legalType: 'SAS', rna: null }
+    render(<CompanyInformationsPage />)
+    expect(await screen.findByRole('combobox', { name: 'Forme juridique' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: FIELD })).toBeNull()
+  })
+
+  it('saves the chosen regime, shows it after a reload, and saves null for "Aucun"', async () => {
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'PATCH') {
+        company = { ...company, ...JSON.parse(String(init.body)) }
+        return Response.json(company)
+      }
+      return Response.json(String(input) === '/api/companies/c1' ? company : [])
+    })
+    const user = userEvent.setup()
+    const first = render(<CompanyInformationsPage />)
+    await chooseRegime(user, CULTUELLE)
+    await user.click(saveButton())
+    await waitFor(() => expect(patchBody()).toMatchObject({ worshipRegime: 'law-1905' }))
+    first.unmount()
+
+    fetchMock.mockClear()
+    render(<CompanyInformationsPage />)
+    expect(await field()).toHaveTextContent(CULTUELLE)
+    await chooseRegime(user, 'Aucun')
+    await user.click(saveButton())
+    await waitFor(() => expect(patchBody()).toMatchObject({ worshipRegime: null }))
+  })
+
+  it('says for the 1907 regime only that worship activities are not presented separately', async () => {
+    company = { ...base, worshipRegime: 'law-1907' }
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    expect(await field()).toHaveAccessibleDescription(NOTICE)
+    for (const other of [CULTUELLE, 'Aucun']) {
+      await chooseRegime(user, other)
+      expect(screen.queryByText(NOTICE)).toBeNull()
+    }
+  })
+
+  it('clears the regime when the form leaves Association', async () => {
+    company = { ...base, worshipRegime: 'law-1907' }
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    await field()
+    await chooseForm(user, /^SAS /)
+    expect(screen.queryByRole('combobox', { name: FIELD })).toBeNull()
+    await chooseForm(user, /^Association$/)
+    expect(await field()).toHaveTextContent('Aucun')
+    await chooseForm(user, /^SAS /)
+    await user.click(saveButton())
+    await waitFor(() => expect(patchBody()).toMatchObject({ legalType: 'SAS', worshipRegime: null }))
+  })
+
+  it('sends no regime for a company that never had one', async () => {
+    company = { ...base, legalType: 'SAS', rna: null, worshipRegime: null }
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    await chooseForm(user, /^SARL /)
+    await user.click(saveButton())
+    await waitFor(() => expect(patchBody()).toMatchObject({ legalType: 'SARL' }))
+    expect(patchBody()).not.toHaveProperty('worshipRegime')
+  })
+})

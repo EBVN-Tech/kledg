@@ -13,11 +13,19 @@ import type { BankProvider, ConnectionHealth, ProviderAccount, ProviderBalance, 
 import { HelloAssoClient, type HelloAssoClientOptions } from './client'
 import { mapHelloAssoPayment } from './map'
 
-/** Settings of a connection (Integration.config). */
-const HelloAssoConfigSchema = z.object({
-  organizationSlug: z.string().min(1),
+const SLUG_MESSAGE =
+  "Saisissez l'identifiant de l'association dans HelloAsso, la fin de l'adresse de sa page\u00a0: lettres minuscules, chiffres, « - » et « _ »."
+const CUTOVER_MESSAGE = 'Saisissez la date de bascule.'
+
+/**
+ * Settings of a connection (Integration.config), checked when they are typed
+ * and when they are read. The slug is a path segment of the API URL: nothing
+ * that could change the path (`..`, `/`) gets through.
+ */
+export const HelloAssoConfigSchema = z.object({
+  organizationSlug: z.string({ error: SLUG_MESSAGE }).trim().regex(/^[a-z0-9][a-z0-9_-]*$/, SLUG_MESSAGE),
   /** Payouts before this day were booked outside the connection. */
-  cutoverDate: z.string().refine(isIsoDate),
+  cutoverDate: z.string({ error: CUTOVER_MESSAGE }).refine(isIsoDate, CUTOVER_MESSAGE),
 })
 
 /** A payment changes state or is paid out weeks after its date: always read again this far back. */

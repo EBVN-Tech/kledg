@@ -179,6 +179,54 @@ describe('POST /api/integrations', () => {
   })
 })
 
+describe('POST /api/integrations with HelloAsso', () => {
+  const config = { organizationSlug: 'les-amis-du-quartier', cutoverDate: '2026-03-01' }
+  const valid = {
+    companyId: 'company-1',
+    provider: 'HELLOASSO',
+    type: 'BANKING',
+    credentials: { clientId: 'the-id', clientSecret: 'the-secret' },
+    config,
+  }
+
+  beforeEach(() => {
+    db.company.findUnique.mockResolvedValue({ legalType: 'ASSOCIATION' })
+    db.integration.count.mockResolvedValue(0)
+    db.bankAccount.findMany.mockResolvedValue([])
+    db.fiscalYear.findMany.mockResolvedValue([{ id: 'fy-2026', startDate: new Date('2026-01-01'), endDate: new Date('2026-12-31') }])
+  })
+
+  it('answers 409 to a company that is not an association', async () => {
+    db.company.findUnique.mockResolvedValue({ legalType: 'SAS' })
+    const response = await call(list.POST, '/api/integrations', { method: 'POST', body: valid })
+    expect(response.status).toBe(409)
+    expect((await response.json()).error).toBe('HelloAsso ne se connecte qu’à une association.')
+    expect(db.integration.create).not.toHaveBeenCalled()
+  })
+
+  it.each([['2025-12-31'], ['2027-01-01']])('answers 400 for the cutover date %s, outside every open fiscal year', async (cutoverDate) => {
+    const response = await call(list.POST, '/api/integrations', { method: 'POST', body: { ...valid, config: { ...config, cutoverDate } } })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('La date de bascule doit être dans un exercice ouvert.')
+    expect(db.integration.create).not.toHaveBeenCalled()
+  })
+
+  it.each([['..'], ['a/b'], ['Les-Amis'], ['-amis']])('answers 400 for the organisation slug %s', async (organizationSlug) => {
+    const response = await call(list.POST, '/api/integrations', { method: 'POST', body: { ...valid, config: { ...config, organizationSlug } } })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toMatch(/^config\.organizationSlug: Saisissez l'identifiant de l'association/)
+    expect(db.integration.create).not.toHaveBeenCalled()
+    expect(createProvider).not.toHaveBeenCalled()
+  })
+
+  it('answers 400 without the settings of the connection', async () => {
+    const response = await call(list.POST, '/api/integrations', { method: 'POST', body: { ...valid, config: undefined } })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toContain('config.cutoverDate: Saisissez la date de bascule.')
+    expect(db.integration.create).not.toHaveBeenCalled()
+  })
+})
+
 describe('PUT /api/integrations/[id]', () => {
   const url = '/api/integrations/int-1'
 

@@ -16,6 +16,12 @@ export const WORSHIP_REGIME_INVALID_MESSAGE = "Régime d'exercice du culte incon
 
 export const WORSHIP_REGIME_ONLY_ASSOCIATION_MESSAGE = "Le régime d'exercice du culte ne concerne que les associations."
 
-export function keepsForeignResources(_company: { legalType: string | null; worshipRegime: string | null }): boolean {
-  return false
+/**
+ * Whether the obligations of an association that exercises a worship apply,
+ * starting with the separate statement of the resources received from abroad
+ * (loi du 9 décembre 1905 art. 21, loi du 2 janvier 1907 art. 4 and 4-1,
+ * règlement ANC 2018-06 art. 434-1). The only place that decides it.
+ */
+export function keepsForeignResources(company: { legalType: string | null; worshipRegime: string | null }): boolean {
+  return company.legalType === 'ASSOCIATION' && company.worshipRegime !== null
 }

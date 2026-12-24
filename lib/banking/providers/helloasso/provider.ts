@@ -7,7 +7,7 @@
 import { z } from 'zod'
 import { ValidationError } from '@/lib/accounting/errors'
 import { errorReason } from '@/lib/banking/errors'
-import { addUtcDays, isIsoDate, todayUtc } from '@/lib/utils/date'
+import { addUtcDays, isIsoDate, todayUtc, utcDate } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 import type { BankProvider, ConnectionHealth, ProviderAccount, ProviderBalance, ProviderTransaction } from '../types'
 import { HelloAssoClient, type HelloAssoClientOptions } from './client'
@@ -32,6 +32,11 @@ export const HelloAssoConfigSchema = z.object({
 export function cutoverDateIn(value: unknown): string | null {
   const parsed = HelloAssoConfigSchema.pick({ cutoverDate: true }).safeParse(value)
   return parsed.success ? parsed.data.cutoverDate : null
+}
+
+/** The day 12 months before `day`: how far back payments still waiting for a payout are looked for. */
+export function twelveMonthsBefore(day: Date): Date {
+  return utcDate(day.getUTCFullYear() - 1, day.getUTCMonth() + 1, day.getUTCDate())
 }
 
 /** A payment changes state or is paid out weeks after its date: always read again this far back. */
@@ -63,7 +68,8 @@ export class HelloAssoProvider implements BankProvider {
 
   async listAccounts(): Promise<ProviderAccount[]> {
     const { organizationSlug, cutoverDate } = this.config
-    const waiting = (await this.listPayments())
+    // What is not paid out yet can be months old: further back than the usual read
+    const waiting = (await this.listPayments(twelveMonthsBefore(todayUtc(this.now()))))
       .filter((payment) => !payment.cashOutDate)
       .flatMap((payment) => mapHelloAssoPayment(payment, organizationSlug, cutoverDate))
     return [

@@ -40,7 +40,8 @@ import { earliestExpiry } from '@/lib/banking/consent'
 import { errorReason } from '@/lib/banking/errors'
 import { AccountingError } from '@/lib/accounting/errors'
 import { centsToDecimal, toCents } from '@/lib/utils/money'
-import { addUtcDays, todayUtc } from '@/lib/utils/date'
+import { addUtcDays, isoDateToUtc, todayUtc } from '@/lib/utils/date'
+import { cutoverDateIn, twelveMonthsBefore } from '@/lib/banking/providers/helloasso/provider'
 import { bankSyncPause, bankSyncPausedMessage } from '@/lib/banking/sync-pause'
 
 const UNREADABLE_CREDENTIALS_MESSAGE =
@@ -308,17 +309,19 @@ async function syncTransactions(
   const result: SyncResult = { success: true, itemsSynced: 0, matched: 0, errors: [] }
   const resources = await prisma.integrationResource.findMany({
     where: { integrationId: integration.id, resourceType: 'bank_account', shouldSync: true },
-    include: { bankAccount: { select: { id: true, iban: true, bankConnectionId: true, supersededById: true } } },
+    include: { bankAccount: { select: { id: true, iban: true, bankConnectionId: true, supersededById: true, lastSyncedAt: true } } },
   })
 
   const maxDays = maxDaysOption || syncMaxDays()
   const since = syncSince(integration.lastSyncAt, maxDays, now)
+  const cutover = integration.provider === 'HELLOASSO' ? cutoverDateIn(integration.config) : null
 
   for (const resource of resources) {
     const bankAccount = resource.bankAccount
     if (!bankAccount || bankAccount.supersededById) continue
     try {
-      const incoming = (await provider.syncTransactions(resource.externalId, since)).filter((tx) =>
+      const from = cutover ? helloAssoSince(cutover, integration.lastSyncAt, bankAccount.lastSyncedAt, since) : since
+      const incoming = (await provider.syncTransactions(resource.externalId, from)).filter((tx) =>
         shouldStoreTransaction(provider.id, tx),
       )
       const stored = await storeSyncedTransactions({ ...bankAccount, companyId: integration.companyId }, incoming)
@@ -334,6 +337,19 @@ async function syncTransactions(
     }
   }
   return result
+}
+
+/**
+ * First day of HelloAsso payments to read. HelloAsso filters on the payment
+ * date, and a payment made before the cutover may be paid out after it: until
+ * a read of this connection succeeded, from 12 months before the cutover.
+ * Then `usual`, never later than the last successful read of the account
+ * (Integration.lastSyncAt also moves when a sync fails).
+ */
+function helloAssoSince(cutover: string, connectionSyncedAt: Date | null, accountSyncedAt: Date | null, usual: Date): Date {
+  if (!connectionSyncedAt || !accountSyncedAt) return twelveMonthsBefore(isoDateToUtc(cutover))
+  const lastRead = todayUtc(accountSyncedAt)
+  return lastRead < usual ? lastRead : usual
 }
 
 /** SYNC_MAX_DAYS (1 to 3650), else 90. */

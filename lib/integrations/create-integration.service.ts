@@ -102,7 +102,11 @@ export async function createIntegration(
         `${BANK_PROVIDER_LABELS[provider] ?? provider} est déjà connecté pour cette société : modifiez la connexion existante.`,
       )
     }
-    if (helloAsso) await assertHelloAssoConnectable(tx, companyId, helloAsso)
+    if (helloAsso) {
+      await assertHelloAssoConnectable(tx, companyId, helloAsso)
+      // A renewed connection has read nothing yet: its first read goes back before the cutover again (sync.ts)
+      await tx.bankAccount.updateMany({ where: { bankConnection: { companyId, provider } }, data: { lastSyncedAt: null } })
+    }
     return tx.integration.create({
       data: {
         companyId,

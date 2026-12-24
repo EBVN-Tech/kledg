@@ -22,7 +22,7 @@ import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/li
 import { ensureHelloAssoLedgerAccount } from '@/lib/banking/helloasso-setup.service'
 import { cutoverDateIn } from '@/lib/banking/providers/helloasso/provider'
 import { createEntryAndReconcile, bankAccountMissingMessage, fiscalYearPeriods, MESSAGES } from '@/lib/reconciliation/service'
-import { checkEntryDate, type FiscalYearPeriod } from '@/lib/reconciliation/validation'
+import { checkEntryDate, fiscalYearForDate, type FiscalYearPeriod } from '@/lib/reconciliation/validation'
 import { HELLOASSO_LABEL_KEYWORD } from '@/lib/transactions/default-donation-rules'
 import { ApprovedStateChangedError } from '@/lib/approved-state/guard'
 import { isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
@@ -140,6 +140,8 @@ export async function bookHelloAssoPayouts(companyId: string): Promise<HelloAsso
   const journal = await journalByCode(prisma, companyId, 'BQ')
   const context = journal && { journalId: journal.id, periods: await fiscalYearPeriods(companyId), code: await helloAssoLedgerCode(companyId) }
   for (const payout of payouts) {
+    // Nothing can be written in a closed year: left in the queue, like the lines the rules no longer reach
+    if (context && fiscalYearForDate(context.periods, toIsoDateUtc(payout.date))?.isClosed) continue
     try {
       if (!context) throw new ValidationError('Journal BQ introuvable.')
       await bookPayout(companyId, payout, context)

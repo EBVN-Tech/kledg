@@ -22,7 +22,7 @@ vi.mock('@/lib/session', async () => ({ getCurrentUser: async () => (await impor
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
-import { bankCredit, entryOf, HELLOASSO_SLUG, seedAssociation, stubHelloAsso, type SeededAssociation } from './fixtures/helloasso'
+import { addFiscalYear, bankCredit, entryOf, HELLOASSO_SLUG, seedAssociation, stubHelloAsso, type SeededAssociation } from './fixtures/helloasso'
 
 const available = await testDatabaseAvailable()
 
@@ -174,6 +174,18 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
 
     expect((await applyByHand(before.id, 'Versements HelloAsso')).status).toBe(200)
     expect((await applyByHand(transfer.id, 'Dons par virement')).status).toBe(200)
+  })
+
+  it('leaves a payout of a closed fiscal year alone, without reporting it at every refresh', async () => {
+    await connect()
+    const payout = await credit('2026-06-15')
+    await addFiscalYear(prisma, association, 2027)
+    await prisma.fiscalYear.update({ where: { id: association.years[2026] }, data: { isClosed: true } })
+
+    const result = await refreshCompany(association.company)
+
+    expect(await entryOf(prisma, payout.id)).toBeNull()
+    expect(result.rulesExecution).toMatchObject({ success: true, transactionsProcessed: 0, transactionsFailed: 0 })
   })
 
   it('reports a payout it cannot book, without booking it as a donation', async () => {

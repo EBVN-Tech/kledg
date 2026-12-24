@@ -236,6 +236,15 @@ describe('helloasso payments as account lines', () => {
       },
     ])
   })
+
+  it('counts in the balance the payments of the last 12 months that are not paid out yet', async () => {
+    const api = fakeHelloAsso([{ data: [payment({ id: 1, date: '2025-09-01T12:00:00+02:00' })] }])
+
+    const [account] = await providerOf(api).listAccounts()
+
+    expect(api.reads[0].searchParams.get('from')).toBe('2025-06-30T00:00:00.000Z')
+    expect(account.balance).toBe(30)
+  })
 })
 
 describe('helloasso payments read', () => {

@@ -237,6 +237,15 @@ describe.skipIf(!available)('HelloAsso setup', () => {
       expect((await connect()).status).toBe(200)
     })
 
+    it('has read nothing yet: the first sync of the renewed connection goes back before the cutover again', async () => {
+      await connectThenDisconnect([donation])
+
+      await connect()
+
+      const account = await prisma.bankAccount.findFirstOrThrow({ where: { bankConnection: { provider: 'HELLOASSO' } }, select: { lastSyncedAt: true } })
+      expect(account.lastSyncedAt).toBeNull()
+    })
+
     it('accepts another cutover date while no HelloAsso line is stored', async () => {
       await connectThenDisconnect([])
 

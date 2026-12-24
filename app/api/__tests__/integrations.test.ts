@@ -192,7 +192,6 @@ describe('POST /api/integrations with HelloAsso', () => {
   beforeEach(() => {
     db.company.findUnique.mockResolvedValue({ legalType: 'ASSOCIATION' })
     db.integration.count.mockResolvedValue(0)
-    db.bankAccount.findMany.mockResolvedValue([])
     db.fiscalYear.findMany.mockResolvedValue([{ id: 'fy-2026', startDate: new Date('2026-01-01'), endDate: new Date('2026-12-31') }])
   })
 
@@ -422,7 +421,6 @@ describe('POST /api/integrations/[id]/resources', () => {
       id: 'conn-1',
       bankAccounts: [{ id: 'ba-1', supersededById: null, integrationResourceId: 'res-account' }],
     })
-    db.bankAccount.findMany.mockResolvedValue([])
     const response = await call(resources.POST, url, {
       method: 'POST',
       id: 'int-1',

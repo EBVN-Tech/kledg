@@ -1,0 +1,106 @@
+/**
+ * An association and a fake HelloAsso API (global fetch) for the database
+ * tests of the HelloAsso connection: setup, rules and payouts.
+ */
+
+import { vi } from 'vitest'
+import type { PrismaClient } from '@prisma/client'
+import { seedMembership } from '@/lib/__tests__/helpers/membership'
+
+export const HELLOASSO_SLUG = 'les-amis-du-quartier'
+export const ADMIN = { id: 'u-treasurer', email: 'tresorier@test.local', name: 'Trésorier', role: 'user' }
+
+/** Accounts of the association chart that the connection and its rules post to. */
+const CHART = ['4', '46', '467', '5', '51', '512', '512000', '7', '70', '706', '707', '75', '754', '7541', '75411', '756', '758']
+
+export interface HelloAssoItem {
+  id: number
+  type: string
+  shareAmount: number
+}
+
+export function helloAssoPayment(id: number, date: string, items: HelloAssoItem[], overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    state: 'Authorized',
+    date,
+    amount: items.reduce((sum, item) => sum + item.shareAmount, 0),
+    items,
+    payer: { firstName: 'Léa', lastName: 'Martin' },
+    order: { id: id + 1000 },
+    ...overrides,
+  }
+}
+
+/** Token and payments of HelloAsso: one page holding `payments`, then an empty one. Returns the URLs read. */
+export function stubHelloAsso(payments: () => unknown[]) {
+  const reads: URL[] = []
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/oauth2/token') return Response.json({ access_token: 'token', expires_in: 1800 })
+    reads.push(url)
+    const first = !url.searchParams.has('continuationToken')
+    return Response.json({ data: first ? payments() : [], pagination: { continuationToken: 'next' } })
+  })
+  return reads
+}
+
+export interface SeededAssociation {
+  company: string
+  /** Fiscal year ids by year: 2025 closed, the others open. */
+  years: Record<number, string>
+  /** Bank account at La Banque Postale, mapped to 512000. */
+  bankAccount: string
+}
+
+export async function seedAssociation(prisma: PrismaClient, openYears: number[] = [2026]): Promise<SeededAssociation> {
+  const company = await prisma.company.create({
+    data: { name: 'Les Amis du quartier', slug: HELLOASSO_SLUG, siren: '111111111', legalType: 'ASSOCIATION' },
+  })
+  const years: Record<number, string> = {}
+  for (const year of [2025, ...openYears]) {
+    const fiscalYear = await prisma.fiscalYear.create({
+      data: {
+        companyId: company.id,
+        year,
+        startDate: new Date(`${year}-01-01T00:00:00Z`),
+        endDate: new Date(`${year}-12-31T00:00:00Z`),
+        isClosed: year === 2025,
+      },
+    })
+    for (const code of CHART) await prisma.account.create({ data: { companyId: company.id, fiscalYearId: fiscalYear.id, code, label: `Compte ${code}` } })
+    years[year] = fiscalYear.id
+  }
+  await prisma.journal.create({ data: { companyId: company.id, code: 'BQ', label: 'Banque' } })
+  const connection = await prisma.bankConnection.create({ data: { companyId: company.id, provider: 'MANUAL' } })
+  const bankAccount = await prisma.bankAccount.create({
+    data: { bankConnectionId: connection.id, externalAccountId: 'lbp', name: 'La Banque Postale', ledgerAccountCode: '512000' },
+  })
+  await seedMembership(prisma, ADMIN.id, company.id, 'companyAdmin')
+  return { company: company.id, years, bankAccount: bankAccount.id }
+}
+
+/** A line of the bank statement of the association. */
+export function bankCredit(prisma: PrismaClient, bankAccountId: string, date: string, label: string, amount: number) {
+  return prisma.bankTransaction.create({
+    data: { bankAccountId, externalTransactionId: `${date}:${label}`, date: new Date(`${date}T00:00:00Z`), label, amount, side: 'credit' },
+  })
+}
+
+/** The entry booked for a bank transaction: its status, donation source and lines as [code, debit, credit]. */
+export async function entryOf(prisma: PrismaClient, transactionId: string) {
+  const entry = await prisma.accountingEntry.findFirst({
+    where: { sourceBankTransactionId: transactionId },
+    select: {
+      status: true,
+      donationSource: true,
+      lines: { select: { debit: true, credit: true, account: { select: { code: true } } }, orderBy: { debit: 'desc' } },
+    },
+  })
+  if (!entry) return null
+  return {
+    status: entry.status,
+    donationSource: entry.donationSource,
+    lines: entry.lines.map((line) => [line.account.code, Number(line.debit), Number(line.credit)]),
+  }
+}

@@ -20,10 +20,16 @@ import { assertHelloAssoDateAllowed } from '@/lib/banking/helloasso-setup.servic
 import { helloAssoCreditWhere } from '@/lib/banking/helloasso-payouts.service'
 import type { HelloAssoProvider } from '@/lib/banking/providers/helloasso/provider'
 import { prisma } from '@/lib/prisma'
-import { formatIsoDateFr, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
+import { addUtcDays, formatIsoDateFr, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
 
-/** How long before the cutover a payout can still be waiting for its transfer. */
+/** How long after a payout its transfer can still reach the bank. */
 const TRANSFER_DELAY_DAYS = 10
+
+/**
+ * How far back the payouts take their transfer: an older payout must take its
+ * own, so that it does not stand for the one of a payout still waiting.
+ */
+const PAYOUT_WINDOW_DAYS = 20
 
 /** The HelloAsso credits that reached the bank: a declined or pending transfer moved no money. */
 const receivedCreditWhere = (companyId: string) => ({ ...helloAssoCreditWhere(companyId), AND: [POSTABLE_TRANSACTION_WHERE] })
@@ -40,9 +46,11 @@ async function assertNothingBookedFrom(companyId: string, cutoverDate: string): 
 }
 
 /**
- * Each payout made just before the cutover needs a transfer of its own,
- * received between its day and the cutover. Amounts are not compared: a
- * payout can keep back a refund.
+ * In date order, each payout takes the first unused credit received from its
+ * day to 10 days later, before the cutover. A payout of the last 10 days
+ * without one refuses the date; an older one is ignored, its transfer can be
+ * missing from Kledg. Amounts are not compared: a payout can keep back a
+ * refund.
  */
 async function assertPayoutsReceived(companyId: string, payoutDays: string[], cutoverDate: string): Promise<void> {
   if (payoutDays.length === 0) return
@@ -52,15 +60,18 @@ async function assertPayoutsReceived(companyId: string, payoutDays: string[], cu
     select: { date: true },
   })
   const unused = credits.map((credit) => toIsoDateUtc(credit.date))
+  const stillExpected = toIsoDateUtc(addUtcDays(isoDateToUtc(cutoverDate), -TRANSFER_DELAY_DAYS))
   for (const payoutDay of payoutDays) {
-    const received = unused.findIndex((day) => day >= payoutDay)
-    if (received < 0) {
+    const latest = toIsoDateUtc(addUtcDays(isoDateToUtc(payoutDay), TRANSFER_DELAY_DAYS))
+    const received = unused.findIndex((day) => day >= payoutDay && day <= latest)
+    if (received >= 0) {
+      unused.splice(received, 1)
+    } else if (payoutDay >= stillExpected) {
       const day = formatIsoDateFr(payoutDay)
       throw new ConflictError(
         `Le versement HelloAsso du ${day} n'a pas de virement reçu en banque avant le ${formatIsoDateFr(cutoverDate)}\u00a0: choisissez le ${day} comme date de bascule, ou un jour postérieur à la réception du virement.`,
       )
     }
-    unused.splice(received, 1)
   }
 }
 
@@ -72,5 +83,5 @@ export async function assertHelloAssoCutover(
   const { frozen } = await assertHelloAssoDateAllowed(prisma, companyId, cutoverDate)
   if (frozen) return
   await assertNothingBookedFrom(companyId, cutoverDate)
-  await assertPayoutsReceived(companyId, await provider.payoutsBefore(cutoverDate, TRANSFER_DELAY_DAYS), cutoverDate)
+  await assertPayoutsReceived(companyId, await provider.payoutsBefore(cutoverDate, PAYOUT_WINDOW_DAYS), cutoverDate)
 }

@@ -6,8 +6,10 @@
  * goes to the server log only.
  *
  * HelloAsso: the cutover date is checked as at creation
- * (lib/banking/helloasso-cutover.service.ts). Its checks against the books
- * come first, so a date they refuse never calls HelloAsso.
+ * (lib/banking/helloasso-cutover.service.ts). The checks that need nothing
+ * from HelloAsso (assertHelloAssoDateAllowed) come first: a date they refuse
+ * never calls it. The checks of the credits and payouts run after the
+ * credentials are tried.
  */
 
 import { z } from 'zod'

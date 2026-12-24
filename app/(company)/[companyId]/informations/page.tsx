@@ -26,8 +26,8 @@ import { useForm, FormProvider } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
 import { Save } from 'lucide-react'
-import { companySchema, optionalNumberInput, rnaRequestValue, type CompanyFormData } from '@/components/features/companies/company-informations-schemas'
-import { ASSOCIATION_FORM_HELP, RnaField, legalFormOptionLabel } from '@/components/features/companies/association-fields'
+import { companySchema, optionalNumberInput, rnaRequestValue, worshipRegimeRequestValue, type CompanyFormData } from '@/components/features/companies/company-informations-schemas'
+import { ASSOCIATION_FORM_HELP, RnaField, WorshipRegimeField, legalFormOptionLabel } from '@/components/features/companies/association-fields'
 import { ShareholdersManagement } from '@/components/features/companies/shareholders-management'
 import { PersonsPrivacyCard } from '@/components/features/companies/persons-privacy-card'
 import { EstablishmentsManagement } from '@/components/features/companies/establishments-management'
@@ -98,8 +98,8 @@ export default function CompanyInformationsPage() {
   const [accounts, setAccounts] = useState<Array<{ id: string; code: string; label: string }>>([])
   const [logoPreview, setLogoPreview] = useState<string | null>(null)
   const [savedSlug, setSavedSlug] = useState<string | null>(null)
-  /** Legal form and RNA as saved: an RNA is cleared when the company stops being an association. */
-  const [saved, setSaved] = useState<{ legalType?: string | null; rna?: string | null }>({})
+  /** Legal form, RNA and worship regime as saved: both are cleared when the company stops being an association. */
+  const [saved, setSaved] = useState<{ legalType?: string | null; rna?: string | null; worshipRegime?: string | null }>({})
   const { can, denied } = useCompanyAccess()
   const canEdit = can({ settings: ['update'] })
 
@@ -200,6 +200,7 @@ export default function CompanyInformationsPage() {
             corporateTaxRegime: companyData.corporateTaxRegime || '',
             legalType: companyData.legalType || undefined,
             rna: companyData.rna || '',
+            worshipRegime: companyData.worshipRegime || '',
             totalShares: companyData.totalShares || undefined,
             shareNominalValue: companyData.shareNominalValue ? parseFloat(companyData.shareNominalValue.toString()) : undefined,
             sector: companyData.sector || undefined,
@@ -209,7 +210,7 @@ export default function CompanyInformationsPage() {
           })
           setLogoPreview(companyData.logo || null)
           setSavedSlug(companyData.slug || null)
-          setSaved({ legalType: companyData.legalType, rna: companyData.rna })
+          setSaved({ legalType: companyData.legalType, rna: companyData.rna, worshipRegime: companyData.worshipRegime })
           setFormValue('closingMonth', closingMonth)
           
           // Charger les comptes pour la sélection du compte bancaire par défaut
@@ -277,9 +278,10 @@ export default function CompanyInformationsPage() {
       ? data.totalShares * data.shareNominalValue
       : undefined
 
-    const { rna, totalShares: sharesInput, shareNominalValue: nominalInput, ...rest } = data
+    const { rna, worshipRegime, totalShares: sharesInput, shareNominalValue: nominalInput, ...rest } = data
     const capitalFields = isAssociation ? {} : { totalShares: sharesInput, shareNominalValue: nominalInput, shareCapital: calculatedShareCapital }
     const rnaValue = rnaRequestValue({ legalType: data.legalType, rna, saved })
+    const worshipValue = worshipRegimeRequestValue({ legalType: data.legalType, worshipRegime, saved })
 
     setLoading(true)
     try {
@@ -292,6 +294,7 @@ export default function CompanyInformationsPage() {
           ...rest,
           ...capitalFields,
           ...(rnaValue === undefined ? {} : { rna: rnaValue }),
+          ...(worshipValue === undefined ? {} : { worshipRegime: worshipValue }),
           // No cessation: no kind nor publication of a sale
           cessationKind: data.vatActivityEndedOn && data.cessationKind ? data.cessationKind : null,
           cessationPublishedOn: data.vatActivityEndedOn && data.cessationKind === 'business-sale' ? data.cessationPublishedOn ?? '' : '',
@@ -303,8 +306,8 @@ export default function CompanyInformationsPage() {
         const updated = await response.json().catch(() => null)
         // The saved values become the new reference: the form is no longer dirty.
         // The VAT number comes back in its canonical form (uppercase, no spaces).
-        reset({ ...data, vatNumber: updated?.vatNumber ?? '', rna: updated?.rna ?? '' })
-        setSaved({ legalType: updated?.legalType ?? data.legalType, rna: updated?.rna })
+        reset({ ...data, vatNumber: updated?.vatNumber ?? '', rna: updated?.rna ?? '', worshipRegime: updated?.worshipRegime ?? '' })
+        setSaved({ legalType: updated?.legalType ?? data.legalType, rna: updated?.rna, worshipRegime: updated?.worshipRegime })
         const newSlug: string | undefined = updated?.slug ?? data.slug
         // The company switcher keeps its own list (name, logo): reload it after every save.
         window.dispatchEvent(new Event('companies:refresh'))
@@ -780,6 +783,14 @@ export default function CompanyInformationsPage() {
                   registration={register('rna')}
                   error={errors.rna?.message}
                   onNormalize={(value) => setValue('rna', value)}
+                />
+              ) : null}
+
+              {isAssociation ? (
+                <WorshipRegimeField
+                  className="md:col-span-2"
+                  value={watch('worshipRegime') ?? ''}
+                  onChange={(value) => setValue('worshipRegime', value)}
                 />
               ) : null}
 

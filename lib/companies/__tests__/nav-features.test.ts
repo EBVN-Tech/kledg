@@ -12,12 +12,13 @@ vi.mock('@/lib/rls/context', () => ({ withUserContext: (_userId: string, fn: () 
 
 import { listNavFeatureRefs } from '../nav-features'
 
-type Row = { id: string; slug: string; legalType: string | null; isVatExempt: boolean; partialVatDeduction: boolean; establishments: Array<{ id: string }> }
+type Row = { id: string; slug: string; legalType: string | null; worshipRegime: string | null; isVatExempt: boolean; partialVatDeduction: boolean; establishments: Array<{ id: string }> }
 
 const company = (id: string, over: Partial<Row> = {}): Row => ({
   id,
   slug: `${id}-slug`,
   legalType: 'SAS',
+  worshipRegime: null,
   isVatExempt: false,
   partialVatDeduction: false,
   establishments: [],
@@ -45,6 +46,7 @@ describe('listNavFeatureRefs', () => {
       vat: [],
       payrollTax: [],
       association: [],
+      foreignResources: [],
     })
   })
 
@@ -64,6 +66,18 @@ describe('listNavFeatureRefs', () => {
   it('gives association to the associations only, a null legal type excluded', async () => {
     const result = await refs(company('sas'), company('none', { legalType: null }), company('asso', { legalType: 'ASSOCIATION' }), company('asso2', { legalType: 'ASSOCIATION', isVatExempt: true }))
     expect(result.association).toEqual([...both('asso'), ...both('asso2')])
+  })
+
+  it('gives foreignResources to an association with a worship regime only', async () => {
+    const result = await refs(
+      company('sas', { worshipRegime: 'law-1905' }),
+      company('none', { legalType: null }),
+      company('asso', { legalType: 'ASSOCIATION' }),
+      company('cultuelle', { legalType: 'ASSOCIATION', worshipRegime: 'law-1905' }),
+      company('mixed', { legalType: 'ASSOCIATION', worshipRegime: 'law-1907' }),
+    )
+    expect(db.findMany.mock.calls[0][0].select).toMatchObject({ worshipRegime: true })
+    expect(result.foreignResources).toEqual([...both('cultuelle'), ...both('mixed')])
   })
 
   it('gives vat to every company except an association exempt from VAT', async () => {

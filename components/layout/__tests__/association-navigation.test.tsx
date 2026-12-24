@@ -20,7 +20,7 @@ import { findNavEntry, navGroups, simpleNavGroups, standardNavGroups, titleNavGr
 import { companyNavGroups, NavMain } from '../nav-main'
 import { SidebarMenuEditor } from '../sidebar-menu-editor'
 
-const NONE: NavFeatureRefs = { training: [], vatCoefficient: [], shareholders: [], corporateTax: [], liasse: [], vat: [], payrollTax: [], association: [] }
+const NONE: NavFeatureRefs = { training: [], vatCoefficient: [], shareholders: [], corporateTax: [], liasse: [], vat: [], payrollTax: [], association: [], foreignResources: [] }
 // What listNavFeatureRefs returns for company 'alpha'
 const sas: NavFeatureRefs = { ...NONE, shareholders: ['alpha'], corporateTax: ['alpha'], liasse: ['alpha'], vat: ['alpha'] }
 const associationExemptFromVat: NavFeatureRefs = { ...NONE, payrollTax: ['alpha'], association: ['alpha'] }

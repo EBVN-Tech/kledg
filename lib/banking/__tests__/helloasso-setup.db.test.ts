@@ -29,13 +29,14 @@ const available = await testDatabaseAvailable()
 type Prisma = typeof import('@/lib/prisma').prisma
 let prisma: Prisma
 let connectRoute: typeof import('@/app/api/integrations/route').POST
+let disconnectConnection: typeof import('@/lib/banking/connections.service').disconnectConnection
 let setUpHelloAssoBooks: typeof import('@/lib/banking/helloasso-setup.service').setUpHelloAssoBooks
 let refreshCompany: typeof import('@/lib/tasks/refresh-company').refreshCompany
 let association: SeededAssociation
 
 const NOW = new Date('2026-06-30T08:00:00Z')
 
-async function connect(accounts?: Record<string, string>) {
+async function connect(accounts?: Record<string, string>, cutoverDate = '2026-03-01') {
   const response = await connectRoute(
     new NextRequest('https://kledg.example.com/api/integrations', {
       method: 'POST',
@@ -46,7 +47,7 @@ async function connect(accounts?: Record<string, string>) {
         type: 'BANKING',
         credentials: { clientId: 'the-client-id', clientSecret: 'the-client-secret' },
         features: ['BANKING_ACCOUNTS', 'BANKING_TRANSACTIONS'],
-        config: { organizationSlug: HELLOASSO_SLUG, cutoverDate: '2026-03-01', accounts },
+        config: { organizationSlug: HELLOASSO_SLUG, cutoverDate, accounts },
       }),
     }),
     { params: Promise.resolve({}) },
@@ -86,6 +87,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
     ;({ POST: connectRoute } = await import('@/app/api/integrations/route'))
     ;({ setUpHelloAssoBooks } = await import('@/lib/banking/helloasso-setup.service'))
     ;({ refreshCompany } = await import('@/lib/tasks/refresh-company'))
+    ;({ disconnectConnection } = await import('@/lib/banking/connections.service'))
   }, 60_000)
 
   beforeEach(async () => {
@@ -202,5 +204,43 @@ describe.skipIf(!available)('HelloAsso setup', () => {
     expect(status).toBe(400)
     expect(body.error).toContain('7561')
     expect(await prisma.integration.count({ where: { companyId: association.company } })).toBe(0)
+  })
+
+  describe('reconnecting after a disconnection', () => {
+    async function connectThenDisconnect(payments: unknown[]) {
+      stubHelloAsso(() => payments)
+      await connect()
+      await refreshCompany(association.company)
+      const connection = await prisma.bankConnection.findFirstOrThrow({ where: { companyId: association.company, provider: 'HELLOASSO' } })
+      await disconnectConnection(connection.id, association.company)
+    }
+
+    const donation = helloAssoPayment(901, '2026-06-10T12:00:00+02:00', [{ id: 11, type: 'Donation', shareAmount: 3000 }])
+
+    it('refuses another cutover date once HelloAsso lines are stored', async () => {
+      await connectThenDisconnect([donation])
+
+      const { status, body } = await connect(undefined, '2026-04-01')
+
+      expect(status).toBe(409)
+      expect(body.error).toBe(
+        'La date de bascule HelloAsso de cette association est le 01/03/2026 et ne change plus\u00a0: des opérations HelloAsso sont déjà enregistrées.',
+      )
+      expect(await prisma.integration.count({ where: { companyId: association.company } })).toBe(0)
+    })
+
+    it('keeps accepting the same cutover date, even once its fiscal year is closed', async () => {
+      await connectThenDisconnect([donation])
+      await addFiscalYear(prisma, association, 2027)
+      await prisma.fiscalYear.update({ where: { id: association.years[2026] }, data: { isClosed: true } })
+
+      expect((await connect()).status).toBe(200)
+    })
+
+    it('accepts another cutover date while no HelloAsso line is stored', async () => {
+      await connectThenDisconnect([])
+
+      expect((await connect(undefined, '2026-04-01')).status).toBe(200)
+    })
   })
 })

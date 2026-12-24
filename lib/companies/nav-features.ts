@@ -15,6 +15,9 @@
  *   (BOI-TVA-CHAMP-30-10-30-10): Déclarations de TVA;
  * - association: the company is an association (legalType ASSOCIATION, a null
  *   one excluded): Fonds dédiés (ANC 2018-06 art. 132-1);
+ * - foreignResources: an association with a worship regime
+ *   (keepsForeignResources, lib/companies/worship-regime.ts): separate
+ *   statement of the resources received from abroad (ANC 2018-06 art. 434-1);
  * - payrollTax: the former vatCoefficient rule, kept for an association not
  *   liable to VAT, which owes Taxe sur les salaires (CGI art. 231).
  * The pages stay reachable by URL; the navigation only lists them where
@@ -25,21 +28,22 @@
 import { prisma } from '@/lib/prisma'
 import { withUserContext } from '@/lib/rls/context'
 import type { CurrentUser } from '@/lib/session'
+import { keepsForeignResources } from './worship-regime'
 
-export type NavFeature = 'training' | 'vatCoefficient' | 'shareholders' | 'corporateTax' | 'liasse' | 'vat' | 'payrollTax' | 'association'
+export type NavFeature = 'training' | 'vatCoefficient' | 'shareholders' | 'corporateTax' | 'liasse' | 'vat' | 'payrollTax' | 'association' | 'foreignResources'
 export type NavFeatureRefs = Record<NavFeature, string[]>
 
 /** Companies listed at most (the company switcher lists the user's companies). */
 const MAX_COMPANIES = 500
 
 export async function listNavFeatureRefs(user: Pick<CurrentUser, 'id' | 'role'>, companyIds: readonly string[]): Promise<NavFeatureRefs> {
-  if (companyIds.length === 0) return { training: [], vatCoefficient: [], shareholders: [], corporateTax: [], liasse: [], vat: [], payrollTax: [], association: [] }
+  if (companyIds.length === 0) return { training: [], vatCoefficient: [], shareholders: [], corporateTax: [], liasse: [], vat: [], payrollTax: [], association: [], foreignResources: [] }
   const rows = await withUserContext(
     user.id,
     () =>
       prisma.company.findMany({
         where: { id: { in: [...companyIds] } },
-        select: { id: true, slug: true, legalType: true, isVatExempt: true, partialVatDeduction: true, establishments: { where: { isTrainingOrganization: true }, select: { id: true }, take: 1 } },
+        select: { id: true, slug: true, legalType: true, worshipRegime: true, isVatExempt: true, partialVatDeduction: true, establishments: { where: { isTrainingOrganization: true }, select: { id: true }, take: 1 } },
         take: MAX_COMPANIES,
       }),
     { companyIds },
@@ -59,6 +63,7 @@ export async function listNavFeatureRefs(user: Pick<CurrentUser, 'id' | 'role'>,
     vat: refs((row) => !vatExemptAssociation(row)),
     payrollTax: refs(deductsByCoefficient),
     association: refs(association),
+    foreignResources: refs(keepsForeignResources),
   }
 }
 

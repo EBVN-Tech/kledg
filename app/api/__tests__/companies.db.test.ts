@@ -229,6 +229,73 @@ describe.skipIf(!available)('company settings routes', () => {
       expect((await prisma.company.findUniqueOrThrow({ where: { id: A() } })).rna).toBeNull()
     })
 
+    it('has a nullable worship regime column that only takes law-1905 and law-1907', async () => {
+      const read = () =>
+        prisma.$queryRaw<Array<{ worshipRegime: string | null }>>`SELECT "worshipRegime" FROM companies WHERE id = ${A()}`
+      const write = (value: string | null) => prisma.$executeRaw`UPDATE companies SET "worshipRegime" = ${value} WHERE id = ${A()}`
+      expect(await read()).toEqual([{ worshipRegime: null }])
+      for (const value of ['law-1905', 'law-1907', null]) {
+        await write(value)
+        expect(await read()).toEqual([{ worshipRegime: value }])
+      }
+      await expect(write('law-1901')).rejects.toThrow(/companies_worship_regime_check/)
+    })
+
+    const storedRegime = async () => (await prisma.company.findUniqueOrThrow({ where: { id: A() } })).worshipRegime
+
+    it('saves the worship regime of an association, and clears it with null or an empty string', async () => {
+      for (const cleared of ['', null]) {
+        for (const regime of ['law-1905', 'law-1907']) {
+          const saved = await patch({ legalType: 'ASSOCIATION', worshipRegime: regime })
+          expect(saved.status).toBe(200)
+          expect(await saved.json()).toMatchObject({ worshipRegime: regime })
+          expect(await storedRegime()).toBe(regime)
+        }
+        expect((await patch({ worshipRegime: cleared })).status).toBe(200)
+        expect(await storedRegime()).toBeNull()
+      }
+    })
+
+    it.each(['law-1901', 'LAW-1905', 1905])('refuses the worship regime %j with a French 400', async (worshipRegime) => {
+      const response = await patch({ legalType: 'ASSOCIATION', worshipRegime })
+      expect(response.status).toBe(400)
+      expect(await errorOf(response)).toMatch(/Régime de culte inconnu\./)
+      expect(await storedRegime()).toBeNull()
+    })
+
+    it('refuses a worship regime for a company that is not an association, judged on the legal type sent, else stored', async () => {
+      const message = 'Le régime de culte ne concerne que les associations.'
+      const expectRefused = async (body: object) => {
+        const response = await patch(body)
+        expect(response.status).toBe(400)
+        expect(await errorOf(response)).toBe(message)
+        expect(await storedRegime()).toBeNull()
+      }
+      await expectRefused({ worshipRegime: 'law-1905' }) // stored: none
+      await prisma.company.update({ where: { id: A() }, data: { legalType: 'SAS' } })
+      await expectRefused({ worshipRegime: 'law-1907' }) // stored: SAS
+      await prisma.company.update({ where: { id: A() }, data: { legalType: 'ASSOCIATION' } })
+      await expectRefused({ legalType: 'SARL', worshipRegime: 'law-1905' }) // sent: SARL
+      await expectRefused({ legalType: '', worshipRegime: 'law-1905' }) // sent: none
+      // A null regime is accepted for any company
+      expect((await patch({ legalType: 'SAS', worshipRegime: null })).status).toBe(200)
+    })
+
+    it('clears the worship regime when the legal type leaves ASSOCIATION, without the call sending it', async () => {
+      for (const legalType of ['SAS', '', null]) {
+        expect((await patch({ legalType: 'ASSOCIATION', worshipRegime: 'law-1905' })).status).toBe(200)
+        expect((await patch({ legalType })).status).toBe(200)
+        expect(await storedRegime()).toBeNull()
+      }
+    })
+
+    it('keeps the worship regime of an association when the call does not send it', async () => {
+      expect((await patch({ legalType: 'ASSOCIATION', worshipRegime: 'law-1907' })).status).toBe(200)
+      expect((await patch({ name: 'EBVN' })).status).toBe(200)
+      expect((await patch({ legalType: 'ASSOCIATION' })).status).toBe(200)
+      expect(await storedRegime()).toBe('law-1907')
+    })
+
     it('is refused to a viewer (403) and to a member of another company (404)', async () => {
       expect((await patch({ name: 'x' }, 'viewer')).status).toBe(403)
       expect((await patch({ name: 'x' }, 'memberB')).status).toBe(404)

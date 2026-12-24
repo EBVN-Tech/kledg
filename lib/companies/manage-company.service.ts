@@ -22,6 +22,7 @@ import { LEGAL_TYPES } from './legal-forms'
 import { RNA_FORMAT_MESSAGE, RNA_ONLY_ASSOCIATION_MESSAGE, RNA_PATTERN, normalizeRna } from './rna'
 import { parseLogoInput } from './logo'
 import { companySlugFromChoice } from './slug'
+import { WORSHIP_REGIMES, WORSHIP_REGIME_INVALID_MESSAGE, WORSHIP_REGIME_ONLY_ASSOCIATION_MESSAGE } from './worship-regime'
 import { legalIdentifierTaken } from './identifiers'
 import { assertMicroRegimeAllowed } from './tax-regimes'
 import { isValidVatNumber, normalizeVatNumber } from '@/lib/tiers/identifiers'
@@ -68,6 +69,11 @@ export const UpdateCompanySchema = z.object({
     .union([z.string(), z.null()])
     .transform((value) => normalizeRna(value ?? '') || null)
     .refine((value) => value === null || RNA_PATTERN.test(value), RNA_FORMAT_MESSAGE)
+    .optional(),
+  /** Law under which an association exercises a worship; '' and null clear it. */
+  worshipRegime: z
+    .union([z.literal(''), z.null(), z.enum(WORSHIP_REGIMES)], { error: WORSHIP_REGIME_INVALID_MESSAGE })
+    .transform((value) => (value === '' ? null : value))
     .optional(),
   totalShares: numberInput,
   shareNominalValue: numberInput,
@@ -199,10 +205,17 @@ export async function updateCompany(id: string, input: UpdateCompanyInput) {
   if (input.corporateTaxRegime === 'micro') await assertMicroRegimeAllowed(prisma, id, input.legalType)
   if (input.corporateTaxRegime !== undefined) data.corporateTaxRegime = input.corporateTaxRegime
   if (input.legalType !== undefined) data.legalType = input.legalType
+  // The legal type after this update decides what only an association may hold.
+  const legalType = input.legalType !== undefined ? input.legalType : current.legalType
   if (input.rna !== undefined) {
-    const legalType = input.legalType !== undefined ? input.legalType : current.legalType
     if (input.rna !== null && legalType !== 'ASSOCIATION') throw new ValidationError(RNA_ONLY_ASSOCIATION_MESSAGE)
     data.rna = input.rna
+  }
+  if (legalType !== 'ASSOCIATION') {
+    if (input.worshipRegime) throw new ValidationError(WORSHIP_REGIME_ONLY_ASSOCIATION_MESSAGE)
+    data.worshipRegime = null
+  } else if (input.worshipRegime !== undefined) {
+    data.worshipRegime = input.worshipRegime
   }
   if (input.totalShares !== undefined) data.totalShares = input.totalShares ? sharesCount(input.totalShares) : null
   if (input.shareNominalValue !== undefined) {

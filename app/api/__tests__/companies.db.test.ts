@@ -241,6 +241,28 @@ describe.skipIf(!available)('company settings routes', () => {
       await expect(write('law-1901')).rejects.toThrow(/companies_worship_regime_check/)
     })
 
+    const storedRegime = async () => (await prisma.company.findUniqueOrThrow({ where: { id: A() } })).worshipRegime
+
+    it('saves the worship regime of an association, and clears it with null or an empty string', async () => {
+      for (const cleared of ['', null]) {
+        for (const regime of ['law-1905', 'law-1907']) {
+          const saved = await patch({ legalType: 'ASSOCIATION', worshipRegime: regime })
+          expect(saved.status).toBe(200)
+          expect(await saved.json()).toMatchObject({ worshipRegime: regime })
+          expect(await storedRegime()).toBe(regime)
+        }
+        expect((await patch({ worshipRegime: cleared })).status).toBe(200)
+        expect(await storedRegime()).toBeNull()
+      }
+    })
+
+    it.each(['law-1901', 'LAW-1905', 1905])('refuses the worship regime %j with a French 400', async (worshipRegime) => {
+      const response = await patch({ legalType: 'ASSOCIATION', worshipRegime })
+      expect(response.status).toBe(400)
+      expect(await errorOf(response)).toMatch(/Régime d'exercice du culte inconnu\./)
+      expect(await storedRegime()).toBeNull()
+    })
+
     it('is refused to a viewer (403) and to a member of another company (404)', async () => {
       expect((await patch({ name: 'x' }, 'viewer')).status).toBe(403)
       expect((await patch({ name: 'x' }, 'memberB')).status).toBe(404)

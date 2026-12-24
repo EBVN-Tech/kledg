@@ -47,6 +47,8 @@ Quand plusieurs règles correspondent à une même transaction, Kledg retient la
 
 Une règle crée toujours l'écriture **en brouillon**, rapprochée de sa transaction. La ligne de banque reprend exactement le montant de l'opération, au crédit pour une sortie d'argent et au débit pour une entrée ; une règle dont les lignes ne donnent pas ce montant est refusée (`prepareRuleEntry`, `lib/transactions/rule-executor.ts`). La TVA d'une ligne est passée du côté de sa ligne : un remboursement de fournisseur reverse la TVA déductible. Les opérations en attente, refusées ou annulées ne sont jamais comptabilisées (`lib/banking/postable.ts`). Le brouillon reçoit son numéro définitif à la validation (PCG art. 1031-3) ; jusque-là, il se corrige ou se supprime, et annuler le rapprochement le supprime.
 
+Une règle de don ne s'applique pas à un débit, ni, pour une association qui a connecté HelloAsso, à un versement HelloAsso reçu à partir de la date de bascule : il solde le compte HelloAsso ([connexions bancaires](connexions-bancaires.md#helloasso-directe-paiements-dune-association)).
+
 Si la règle a des étiquettes analytiques, elles sont posées sur le brouillon dans la même transaction (sauf ce qui a été archivé depuis) et consignées avec la règle comme source.
 
 La case « Nécessite une approbation » a été retirée : toutes les écritures des règles attendent déjà une validation. La colonne correspondante reste dans la base pour les versions publiées, mais n'est plus lue.

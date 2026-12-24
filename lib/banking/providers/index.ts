@@ -1,9 +1,11 @@
 /**
  * Builds the adapter of an integration from its decrypted credentials, and
- * its settings (Integration.config: Stripe's granularity).
+ * its settings (Integration.config: Stripe's granularity, HelloAsso's
+ * organization and cutover date).
  */
 
 import { ValidationError } from '@/lib/accounting/errors'
+import { HelloAssoProvider } from './helloasso/provider'
 import { PontoProvider } from './ponto/provider'
 import { QontoProvider } from './qonto'
 import { getRevolutUrls, type RevolutEnvironment } from './revolut/config'
@@ -14,7 +16,7 @@ import type { BankProvider, BankProviderId } from './types'
 
 export type { BankProvider, BankProviderId } from './types'
 
-export const BANK_PROVIDERS: readonly BankProviderId[] = ['QONTO', 'REVOLUT', 'PONTO', 'STRIPE']
+export const BANK_PROVIDERS: readonly BankProviderId[] = ['QONTO', 'REVOLUT', 'PONTO', 'STRIPE', 'HELLOASSO']
 
 export function isBankProvider(value: unknown): value is BankProviderId {
   return typeof value === 'string' && (BANK_PROVIDERS as readonly string[]).includes(value)
@@ -47,6 +49,11 @@ export function createBankProvider(
       return new StripeProvider(
         credentials.auth === 'app' ? { accessToken: options.stripeAccessToken } : { secretKey: str(credentials.secretKey) },
         { fetch: options.fetch, granularity: (options.config as { granularity?: unknown } | null)?.granularity === 'payout' ? 'payout' : 'payment' },
+      )
+    case 'HELLOASSO':
+      return new HelloAssoProvider(
+        { clientId: str(credentials.clientId), clientSecret: str(credentials.clientSecret), fetch: options.fetch },
+        options.config,
       )
     case 'PONTO':
       return new PontoProvider({

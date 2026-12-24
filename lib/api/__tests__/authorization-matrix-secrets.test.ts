@@ -24,7 +24,7 @@ vi.mock('@/lib/session', async () => {
   return { getCurrentUser: async () => session.user }
 })
 
-import { available, useMatrix, prisma, ids, SECRET, Call, call, A, WRITES, READS } from './helpers/authorization-matrix'
+import { available, useMatrix, prisma, ids, SECRET, HELLOASSO_SECRET, Call, call, A, WRITES, READS } from './helpers/authorization-matrix'
 
 describe.skipIf(!available)('authorization matrix', () => {
   const reseed = useMatrix('matrix_secrets')
@@ -33,6 +33,7 @@ describe.skipIf(!available)('authorization matrix', () => {
     /** Values seeded in secret columns: none may appear in any response. */
     const SECRETS = {
       bankSecret: SECRET,
+      helloAssoSecret: HELLOASSO_SECRET,
       bankSecretEncrypted: 'encrypted-secret',
       passwordHash: 'scrypt-password-hash-never-returned',
       sessionToken: 'session-token-never-returned',
@@ -102,6 +103,19 @@ describe.skipIf(!available)('authorization matrix', () => {
     it('reads bank credentials only masked, through their own route', async () => {
       const text = await (await call('companyAdmin', WRITES.find((w) => w.label === 'read bank credentials')!)).text()
       for (const secret of Object.values(SECRETS)) expect(text).not.toContain(secret)
+    })
+
+    it('reads the HelloAsso client secret only masked', async () => {
+      const response = await call('companyAdmin', {
+        label: 'read HelloAsso credentials',
+        route: 'credentials',
+        method: 'GET',
+        path: () => `/api/integrations/${ids.aHelloAssoIntegration}/credentials`,
+        params: () => ({ id: ids.aHelloAssoIntegration }),
+      })
+      const text = await response.text()
+      expect(JSON.parse(text).credentials).toMatchObject({ login: expect.stringMatching(/^helloasso-/), secretKeyMasked: '••••5432' })
+      expect(text).not.toContain(HELLOASSO_SECRET)
     })
   })
 })

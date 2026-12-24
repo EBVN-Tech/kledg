@@ -2,7 +2,7 @@
 
 Le guide d'utilisation (choisir la méthode, étapes de connexion Qonto, Revolut et Ponto, compte 512, expiration de l'accès) est sur le site : [Connecter sa banque](https://www.kledg.com/fr/docs/banque/connecter-sa-banque) ; pour Stripe, [Connecter Stripe](https://www.kledg.com/fr/docs/banque/connecter-stripe). Cette page décrit le fonctionnement technique : identifiants, données lues, règles des fournisseurs, synchronisation planifiée.
 
-Kledg reçoit les opérations de cinq façons, combinables dans une même société (une connexion par fournisseur) :
+Kledg reçoit les opérations de six façons, combinables dans une même société (une connexion par fournisseur) :
 
 | Banque | Connexion | Coût | Ce qu'il faut |
 |---|---|---|---|
@@ -10,11 +10,12 @@ Kledg reçoit les opérations de cinq façons, combinables dans une même socié
 | Revolut Business | Directe (API Revolut Business) | Gratuit, offre Grow, Scale ou Enterprise | Un accès administrateur à Revolut Business |
 | Autres banques françaises | Ponto (Isabel Group) | Environ 4 € par compte et par mois, facturés par Ponto | Un compte Ponto à votre nom |
 | Stripe (solde du compte de paiement) | Directe (API Stripe) | Gratuit | Une clé restreinte en lecture seule |
+| HelloAsso (paiements reçus par une association) | Directe (API HelloAsso), pas encore proposée à la connexion | Gratuit | L'identifiant et le secret de l'API de l'association |
 | Toute banque | Import de relevés (fichier) | Gratuit | Un export CSV, Excel, OFX ou camt.053 |
 
-Code : `lib/banking/providers` (`qonto.ts`, `revolut`, `ponto`, `stripe`), `lib/banking/stripe-setup.service.ts`, `lib/banking/connections.service.ts`, `lib/banking/ponto-connection.service.ts`, `lib/banking/revolut-connection.service.ts`, `lib/banking/sync-banks.service.ts`, `lib/banking/store-synced-transactions.service.ts`, `lib/banking/sync-rules.ts` (dédoublonnage, connexion directe prioritaire, délai d'actualisation Ponto), `lib/banking/consent.ts` (expiration de l'accès), `lib/banking/credentials.ts` (chiffrement). API : `app/api/banking/*` (connexions, `ponto`, `revolut`, `revolut/authorize`, `revolut/callback`, `manual-accounts`, `accounts/sync`, `connections/[id]/refresh`). Droits : lecture `banking:read`, connexion et identifiants `banking:manage` (Administrateur), actualisation Ponto `banking:reconcile`.
+Code : `lib/banking/providers` (`qonto.ts`, `revolut`, `ponto`, `stripe`, `helloasso`), `lib/banking/stripe-setup.service.ts`, `lib/banking/connections.service.ts`, `lib/banking/ponto-connection.service.ts`, `lib/banking/revolut-connection.service.ts`, `lib/banking/sync-banks.service.ts`, `lib/banking/store-synced-transactions.service.ts`, `lib/banking/sync-rules.ts` (dédoublonnage, connexion directe prioritaire, délai d'actualisation Ponto), `lib/banking/consent.ts` (expiration de l'accès), `lib/banking/credentials.ts` (chiffrement). API : `app/api/banking/*` (connexions, `ponto`, `revolut`, `revolut/authorize`, `revolut/callback`, `manual-accounts`, `accounts/sync`, `connections/[id]/refresh`). Droits : lecture `banking:read`, connexion et identifiants `banking:manage` (Administrateur), actualisation Ponto `banking:reconcile`.
 
-Page : **Banque, Comptes bancaires, Connecter une banque**. Les identifiants (clé Qonto, clé privée et jeton Revolut, secret Ponto) sont chiffrés sur l'instance (`ENCRYPTION_KEY`, voir [Configuration](configuration.md)) (`SECRET_FIELDS` : `secretKey` Qonto et Stripe, `clientSecret` Ponto, `privateKey` et `refreshToken` Revolut) et ne sont jamais réaffichés ni renvoyés par l'API. Chaque compte (IBAN) est associé à un compte comptable de banque (512) ; ses opérations s'y enregistrent. Une transaction du fournisseur n'est stockée qu'une fois par compte bancaire (unicité `bankAccountId` + `externalTransactionId`) : une synchronisation relancée ne crée rien deux fois.
+Page : **Banque, Comptes bancaires, Connecter une banque**. Les identifiants (clé Qonto, clé privée et jeton Revolut, secret Ponto) sont chiffrés sur l'instance (`ENCRYPTION_KEY`, voir [Configuration](configuration.md)) (`SECRET_FIELDS` : `secretKey` Qonto et Stripe, `clientSecret` Ponto et HelloAsso, `privateKey` et `refreshToken` Revolut) et ne sont jamais réaffichés ni renvoyés par l'API. Chaque compte (IBAN) est associé à un compte comptable de banque (512) ; ses opérations s'y enregistrent. Une transaction du fournisseur n'est stockée qu'une fois par compte bancaire (unicité `bankAccountId` + `externalTransactionId`) : une synchronisation relancée ne crée rien deux fois.
 
 ## Qonto (directe)
 
@@ -100,6 +101,20 @@ Le nom d'une application publique ne peut pas contenir « Stripe ». L'URI de re
 
 **Reconnecter** : si Stripe refuse le jeton (application désinstallée, un an sans synchronisation), l'utilisateur se reconnecte depuis la connexion existante. Ses comptes et ses opérations restent. La reconnexion n'est acceptée qu'avec le même compte Stripe (`stripe_user_id`), sinon deux soldes se mêleraient. Coller une clé restreinte sur une connexion par l'application remplace ses jetons.
 
+## HelloAsso (directe, paiements d'une association)
+
+La lecture est en place, mais HelloAsso n'est **pas encore proposé à la connexion** : `POST /api/integrations` le refuse. Tant que le versement reçu en banque n'est pas porté au crédit du compte HelloAsso, une connexion comptabiliserait les dons deux fois.
+
+Kledg lit les paiements avec l'identifiant et le secret de l'API de l'association ([OAuth2 client credentials](https://dev.helloasso.com/docs/getting-started), jeton de 30 minutes renouvelé une minute avant son expiration). `Integration.config` = `{ organizationSlug, cutoverDate }`. L'URL de l'API est `HELLOASSO_API_URL` ([configuration](configuration.md)), pour utiliser le bac à sable.
+
+- **Un compte HelloAsso** en euros (`externalAccountId` = le slug de l'association), sans IBAN. Son solde est la somme des lignes que HelloAsso n'a pas encore versées.
+- **Une ligne par élément payé** ([paiements de l'organisation](https://dev.helloasso.com/reference/get_organizations-organizationslug-payments)) : un crédit du montant `shareAmount`, au jour du paiement (heure de Paris), `externalTransactionId` `<paiement>:<élément>`. Un paiement d'un don et d'une adhésion donne deux lignes ; deux échéances d'un même élément sont deux paiements, donc deux lignes. C'est l'enregistrement « jour par jour, opération par opération » du PCG (art. 1031-2). Un élément gratuit n'est pas une opération.
+- **États** ([états des paiements](https://dev.helloasso.com/docs/etats-des-paiements)) : `Authorized`, `Refunding`, `Refunded` et `Contested` donnent des lignes ; les autres, dont `Registered` (paiement hors ligne), aucune.
+- **La contribution volontaire à HelloAsso** (`amountTip`) n'est pas un produit de l'association : elle n'est jamais lue.
+- **Date de bascule** (`cutoverDate`) : un paiement que HelloAsso a versé avant ce jour est ignoré, son versement a déjà été comptabilisé. La date du versement (`cashOutDate`, heure de Paris) compte, pas celle du paiement.
+- **Type d'opération** : `helloasso.donation` (dons, ponctuels ou mensuels), `helloasso.membership` (adhésions), `helloasso.event` (billetterie), `helloasso.shop` (boutique), `helloasso.other` (le reste). Aucune adresse e-mail n'est conservée.
+- **Période lue** : les paiements datés depuis la dernière synchronisation, ou depuis 90 jours si c'est plus ancien, toutes les pages (`continuationToken`, jusqu'à une page vide). Une réponse sans les champs attendus interrompt la synchronisation sans rien enregistrer.
+
 ## Autre banque : Ponto
 
 Pour les banques sans connexion directe, Kledg passe par [Ponto](https://myponto.com), agrégateur agréé du groupe Isabel. Le compte Ponto est celui de l'utilisateur (aucun contrat avec Kledg), avec une **intégration personnalisée** (custom integration) ayant accès aux comptes ; Kledg reçoit son identifiant client et son secret client. La liste des banques vient de Ponto, avec un niveau de maturité : stable, bêta ou expérimental.
@@ -119,10 +134,10 @@ Un compte ajouté par **Ajouter un compte bancaire** (nom, IBAN facultatif, comp
 
 ## Synchronisation planifiée
 
-`GET /api/cron/sync-banks` synchronise chaque jour toutes les connexions actives (Qonto, Revolut, Ponto, Stripe), avec l'en-tête `Authorization: Bearer $CRON_SECRET`. Sur Vercel, `vercel.json` la planifie déjà. L'ancien chemin `/api/cron/sync-qonto` reste valable.
+`GET /api/cron/sync-banks` synchronise chaque jour toutes les connexions actives (Qonto, Revolut, Ponto, Stripe, HelloAsso), avec l'en-tête `Authorization: Bearer $CRON_SECRET`. Sur Vercel, `vercel.json` la planifie déjà. L'ancien chemin `/api/cron/sync-qonto` reste valable.
 
 ### Société en lecture seule
 
 Une société archivée, ou que la politique de l'instance met en lecture seule (abonnement impayé ou contrat terminé sur une offre hébergée), ne reçoit plus d'opérations : la synchronisation quotidienne la saute, et la synchronisation manuelle, la connexion d'une banque et l'outil MCP `sync_bank_data` n'appellent pas la banque. La page **Comptes bancaires** affiche « Synchronisation bancaire suspendue » avec la raison, et `get_bank_sync_status` la donne dans `syncPaused`. Rien n'est enregistré pendant la pause : la date de dernière synchronisation reste celle d'avant. Dès que la société redevient modifiable, la synchronisation reprend d'elle-même et lit les opérations depuis cette date, si bien que la période suspendue est rattrapée (dans la limite de l'historique que la banque met à disposition). Code : `lib/banking/sync-pause.ts`.
 
-Kledg n'est affilié ni à Qonto, ni à Revolut, ni à Isabel Group (Ponto), ni à Stripe. Ce sont des marques de leurs titulaires respectifs.
+Kledg n'est affilié ni à Qonto, ni à Revolut, ni à Isabel Group (Ponto), ni à Stripe, ni à HelloAsso. Ce sont des marques de leurs titulaires respectifs.

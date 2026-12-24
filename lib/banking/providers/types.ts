@@ -7,13 +7,16 @@
  *   (aggregator for the other banks).
  * - STRIPE: Stripe balance, restricted API key (direct, read only): the
  *   balance is an account of its own, one per currency (stripe/provider.ts).
+ * - HELLOASSO: payments an association receives through HelloAsso, API
+ *   client id and secret (direct, read only): one euro account of its own
+ *   (helloasso/provider.ts).
  *
  * Direct connectors are preferred over the aggregator when both reach the
  * same IBAN (see lib/banking/dedupe.ts). MANUAL accounts have no provider:
  * their lines come from statement files.
  */
 
-export type BankProviderId = 'QONTO' | 'REVOLUT' | 'PONTO' | 'STRIPE'
+export type BankProviderId = 'QONTO' | 'REVOLUT' | 'PONTO' | 'STRIPE' | 'HELLOASSO'
 
 /** Direct connections talk to the bank itself; aggregators reach many banks. */
 export type BankProviderKind = 'direct' | 'aggregator'

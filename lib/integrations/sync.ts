@@ -29,7 +29,7 @@ import { stripeAppAccessToken } from '@/lib/banking/stripe-app-token'
 import { logger } from '@/lib/logger'
 import { openCredentials } from '@/lib/banking/credentials'
 import { createBankProvider, isBankProvider, providerKind } from '@/lib/banking/providers'
-import { shouldStoreTransaction, type BankProvider } from '@/lib/banking/providers/types'
+import { shouldStoreTransaction, type BankProvider, type BankProviderId } from '@/lib/banking/providers/types'
 import { supersededAccounts } from '@/lib/banking/sync-rules'
 import { suggestReceiptMatches } from '@/lib/receipts/suggest-receipts.service'
 import { ensureStripeLedgerAccount, stripeBalanceAccountOf } from '@/lib/banking/stripe-setup.service'
@@ -154,7 +154,7 @@ export async function syncIntegration(
 
 /** The company's connection for this provider, linked to the integration. */
 async function ensureConnection(integration: IntegrationWithFeatures) {
-  const provider = integration.provider as 'QONTO' | 'REVOLUT' | 'PONTO' | 'STRIPE'
+  const provider = integration.provider as BankProviderId
   const login = (integration.credentials as Record<string, unknown> | null)?.login
   return prisma.bankConnection.upsert({
     where: { companyId_provider: { companyId: integration.companyId, provider } },

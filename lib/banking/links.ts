@@ -33,5 +33,6 @@ export const BANK_PROVIDER_LABELS: Record<string, string> = {
   REVOLUT: 'Revolut Business',
   PONTO: 'Ponto',
   STRIPE: 'Stripe',
+  HELLOASSO: 'HelloAsso',
   MANUAL: 'Compte manuel',
 }

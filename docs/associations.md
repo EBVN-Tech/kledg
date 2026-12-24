@@ -8,7 +8,7 @@ Kledg crée une association avec sa forme juridique, son SIREN et, si elle en a 
 
 - `CompanyLegalType.ASSOCIATION` (`prisma/schema.prisma`) et la colonne `companies.rna` (texte nul), ajoutées par la migration `20270122090000_association_legal_form`. `siren` reste obligatoire et unique, comme pour une société.
 - `lib/companies/legal-forms.ts` : `ASSOCIATION` est dans `LEGAL_TYPES` et `LEGAL_FORMS` (étiquette « Association ») ; `NAME_TOKENS` retire le mot « Association » du nom affiché (« Association EBVN » s'affiche « EBVN », le nom enregistré ne change pas).
-- Codes INSEE : `legalTypeFromNatureJuridique` rattache toute la catégorie 92 (« Association loi 1901 ou assimilé » : 9210, 9220, 9221, 9222, 9223, 9224, 9230, 9240, 9260...) à `ASSOCIATION`. Le code ne fait que préremplir l'assistant : l'utilisateur peut changer la forme. 9240 (congrégation) est rattaché aussi, sans préremplir de régime d'exercice du culte. Source : nomenclature INSEE des catégories juridiques, catégorie 92.
+- Codes INSEE : `legalTypeFromNatureJuridique` rattache toute la catégorie 92 (« Association loi 1901 ou assimilé » : 9210, 9220, 9221, 9222, 9223, 9224, 9230, 9240, 9260...) à `ASSOCIATION`. Le code ne fait que préremplir l'assistant : l'utilisateur peut changer la forme. 9240 (congrégation) est rattaché aussi, sans préremplir de régime de culte. Source : nomenclature INSEE des catégories juridiques, catégorie 92.
 - Création : l'assistant propose Association (étapes Identité, Exercice et TVA, Vérifier : ni capital, ni impôt sur les sociétés). `CreateCompanySchema` (`lib/companies/company-wizard.ts`) refuse pour une association un régime d'IS, des parts et des associés ; `vatRegime: null` n'est accepté que pour une association. La création passe par `createCompany` (`lib/companies/create-company.service.ts`).
 
 ## Numéro RNA
@@ -17,11 +17,11 @@ Kledg crée une association avec sa forme juridique, son SIREN et, si elle en a 
 
 Limite : un RNA déjà enregistré n'est pas effacé quand la forme quitte `ASSOCIATION` sans que `rna` soit envoyé ; la route PATCH préfixe ses messages d'erreur du nom du champ (`rna : ...`).
 
-## Exercice d'un culte
+## Régime de culte
 
-`companies.worshipRegime` (texte nul, contrainte `companies_worship_regime_check`, migration `20270128090000_worship_regime`) dit sous quelle loi l'association exerce un culte : `law-1905` (association cultuelle, loi du 9 décembre 1905), `law-1907` (association loi 1901 qui exerce aussi un culte, loi du 2 janvier 1907) ou nul, la valeur par défaut. Valeurs, libellés et messages : `lib/companies/worship-regime.ts` (module pur).
+`companies.worshipRegime` (texte nul, contrainte `companies_worship_regime_check`, migration `20270128090000_worship_regime`) dit sous quelle loi l'association exerce un culte : `law-1905` (association cultuelle, loi du 9 décembre 1905), `law-1907` (association loi 1901 qui exerce aussi un culte, loi du 2 janvier 1907) ou nul, la valeur par défaut. Valeurs, textes affichés et messages : `lib/companies/worship-regime.ts` (module pur).
 
-- Le réglage se choisit sur la page Informations, pour une association seulement (« Aucun » par défaut). L'assistant de création ne le demande pas, et l'outil MCP `update_company_settings` ne le propose pas.
+- Le réglage se choisit sur la page Informations, dans le groupe de boutons radio « Régime de culte », pour une association seulement (« Aucun » par défaut). Choisir le régime de 1907 affiche aussitôt un avertissement : Kledg ne présente pas les activités cultuelles à part. Changer de forme juridique masque le champ sans perdre le choix tant que rien n'est enregistré ; enregistrer une autre forme l'efface. L'assistant de création ne le demande pas, et l'outil MCP `update_company_settings` ne le propose pas.
 - `PATCH /api/companies/[id]` enregistre `law-1905`, `law-1907` ou nul (`''` efface) et refuse toute autre valeur, ainsi qu'un régime sur une société qui n'est pas une association (forme envoyée dans l'appel, sinon enregistrée), avec une erreur 400 en français. Quitter la forme `ASSOCIATION` efface le régime, même si l'appel ne l'envoie pas ; un appel sans `worshipRegime` garde celui d'une association.
 - `keepsForeignResources(company)` (forme `ASSOCIATION` et régime non nul) est le seul endroit qui décide si les obligations s'appliquent. La fonction de navigation `foreignResources` la suit ; aucune entrée du menu ne l'utilise encore.
 
@@ -50,7 +50,7 @@ Une association à but non lucratif n'est pas assujettie à la TVA (BOI-TVA-CHAM
 | `vatCoefficient` | Coefficient de déduction de TVA | règle inchangée, sauf association non assujettie |
 | `payrollTax` | Taxe sur les salaires | l'ancienne règle de `vatCoefficient`, y compris pour une association non assujettie |
 | `training` | Bilan pédagogique et financier | inchangée (organisme de formation) |
-| `foreignResources` | aucune pour l'instant | une association avec un régime d'exercice du culte |
+| `foreignResources` | aucune pour l'instant | une association avec un régime de culte |
 
 Une association non assujettie garde la taxe sur les salaires (CGI art. 231), d'où la fonction `payrollTax` séparée du coefficient. Les pages masquées restent accessibles par leur adresse (aucune garde de page), gardent leur titre dans le fil d'Ariane et n'ont pas de case dans « Personnaliser le menu ». Détail du menu : [modes-et-menu.md](modes-et-menu.md) ; l'organisme de formation, [organisme-de-formation.md](organisme-de-formation.md).
 
@@ -152,7 +152,7 @@ Limites : une association créée avant ces règles n'en reçoit pas (pas de mig
 - Les indicateurs financiers du tableau de bord lisent encore les codes de formulaire du PCG : ils ne sont pas adaptés au modèle associatif ([indicateurs-financiers.md](indicateurs-financiers.md)).
 - Un plan d'association qui existe déjà n'est pas renommé, sauf trois comptes : `completePcgChart` (vérification de conformité du plan, route et outil MCP `complete_pcg`) ajoute les comptes manquants, rattache les parents et donne à 120, 129 et 1068 leur libellé du règlement (« Résultat de l'exercice - excédent », « - déficit », « Réserves pour projet de l'entité », art. 131-3 pour 120 et 129, art. 320-2 pour 1068) quand ils portent encore celui du PCG (« - bénéfice », « - perte », « Autres réserves »). Un libellé modifié par l'utilisateur est gardé, et le plan d'une société ne change pas. Le nombre de comptes renommés est rendu dans `relabeledCount`.
 - Approbation des comptes et rémunération : refusées (voir plus haut), prévues dans une epic ultérieure.
-- Association qui exerce un culte : le réglage existe (voir « Exercice d'un culte »), pas l'état séparé des ressources de l'étranger ni la présentation séparée des activités cultuelles (ANC 2018-06 art. 531-1 et 531-2). Alsace-Moselle : non gérée.
+- Association qui exerce un culte : le réglage existe (voir « Régime de culte »), pas l'état séparé des ressources de l'étranger ni la présentation séparée des activités cultuelles (ANC 2018-06 art. 531-1 et 531-2). Alsace-Moselle : non gérée.
 - Le menu dépend de la liste des sociétés chargée par la mise en page (`MAX_COMPANIES = 500` dans `lib/companies/nav-features.ts`).
 
 ## Sources
@@ -162,7 +162,7 @@ Limites : une association créée avant ces règles n'en reçoit pas (pas de mig
 - BOI-IS-CHAMP-10-50-10-10 : non-assujettissement à l'IS des organismes sans but lucratif.
 - BOI-IS-CHAMP-30-70 et CGI art. 206, 5 : revenus patrimoniaux (hors périmètre).
 - CGI art. 231 : taxe sur les salaires.
-- Loi du 9 décembre 1905, art. 21 ; loi du 2 janvier 1907, art. 4 et 4-1 ; règlement ANC n° 2018-06, art. 434-1 (ajouté par le règlement ANC n° 2022-04), 531-1 et 531-2 : exercice d'un culte.
+- Loi du 9 décembre 1905, art. 21 ; loi du 2 janvier 1907, art. 4 et 4-1 ; règlement ANC n° 2018-06, art. 434-1 (ajouté par le règlement ANC n° 2022-04), 531-1 et 531-2 : régime de culte.
 - Règlement ANC n° 2018-06 (Recueil des normes comptables, secteur non lucratif, version du 1er janvier 2026) : art. 111-2 (renvoi au PCG), 131-3 (résultat : excédent, déficit), 320-1 et 320-2 (plan de comptes, dont 75411 « Dons manuels »), 331-3 (fonds propres, réserves pour projet de l'entité), 410-2 (structure des états, subdivisions), 421-1 (bilan), 422-1 (compte de résultat).
 - Règlement ANC n° 2018-06, fonds dédiés et contributions volontaires en nature : art. 132-1 à 132-4 (report en fonds dédiés, ressources concernées, reprise, transferts), 211-1 à 211-4 (contributions volontaires en nature, comptes 86 et 87, deux totaux égaux), 422-1 (bloc du compte de résultat), 431-6 (tableau de variation des fonds dédiés), 431-10 (modalités de recensement, de quantification et de valorisation).
 - Loi du 1er juillet 1901, art. 1 : but non lucratif, pas de partage de bénéfices.
@@ -172,7 +172,7 @@ Limites : une association créée avant ces règles n'en reçoit pas (pas de mig
 
 - `lib/companies/__tests__/association-dod.test.ts` : les parties pures ensemble, pour une association non assujettie et une assujettie à la TVA (forme depuis 9220, `termsOf`, imposition `not-subject`, refus de l'approbation, entrées du menu), et une société inchangée.
 - `lib/companies/__tests__/legal-forms.test.ts`, `rna.test.ts`, `company-wizard.test.ts`, `vocabulary.test.ts`, `nav-features.test.ts`, `profit-taxation.test.ts`, `worship-regime.test.ts`.
-- `app/api/__tests__/companies.db.test.ts` : création, unicité du SIREN, mise à jour du RNA et du régime d'exercice du culte (base de données).
+- `app/api/__tests__/companies.db.test.ts` : création, unicité du SIREN, mise à jour du RNA et du régime de culte (base de données).
 - `components/layout/__tests__/association-navigation.test.tsx`, `association-vocabulary.test.tsx`.
 - `lib/transactions/__tests__/donation-rules.db.test.ts` (règles de don, écriture, grand livre, immuabilité : base de données), `lib/reconciliation/__tests__/donation-source.db.test.ts` (source posée depuis la boîte de rapprochement) et le bloc de copie de `lib/rules-library/__tests__/rules-library.db.test.ts`, `manage-rules-schema.test.ts` et le bloc `donation rules` de `rule-matcher-conditions.test.ts`.
 - `lib/corporate-tax/__tests__/association-not-subject.test.ts`, `lib/approval/__tests__/legal-regime.test.ts`, `lib/remuneration/__tests__/load-remuneration.test.ts`, `lib/deadlines/__tests__/engine.test.ts`.

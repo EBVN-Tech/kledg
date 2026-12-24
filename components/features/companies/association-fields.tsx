@@ -1,16 +1,20 @@
 'use client'
 
+import { useId } from 'react'
 import type { UseFormRegisterReturn } from 'react-hook-form'
 
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Field, HelpTip } from '@/components/shared'
 import { normalizeRna } from '@/lib/companies/rna'
+import { cn } from '@/lib/utils'
 import type { LegalForm } from '@/lib/companies/legal-forms'
 import {
-  WORSHIP_1907_LIMIT_MESSAGE,
+  WORSHIP_1907_NOTE,
   WORSHIP_REGIMES,
-  WORSHIP_REGIME_LABELS,
+  WORSHIP_REGIME_CHOICES,
+  WORSHIP_REGIME_FIELD,
   WORSHIP_REGIME_NONE_LABEL,
   isWorshipRegime,
   type WorshipRegime,
@@ -78,44 +82,78 @@ export function RnaField({ id, registration, error, wizard = false, onNormalize 
   )
 }
 
-/** Radix Select refuses an empty item value: "none" stands for no regime in the list only. */
+/** A radio item needs a value: "none" stands for no regime in the group only. */
 const NO_REGIME = 'none'
 
 interface WorshipRegimeFieldProps {
-  id: string
   /** The form value: a regime, or '' for none. */
   value: WorshipRegime | ''
   onChange: (value: WorshipRegime | '') => void
+  className?: string
 }
 
 /**
  * Law under which an association exercises a worship
  * (lib/companies/worship-regime.ts). Shown by the caller for the Association
- * form only.
+ * form only. A radio group, not a Field: a label's `for` names no group.
  */
-export function WorshipRegimeField({ id, value, onChange }: WorshipRegimeFieldProps) {
-  const notice = value === 'law-1907' ? WORSHIP_1907_LIMIT_MESSAGE : undefined
+export function WorshipRegimeField({ value, onChange, className }: WorshipRegimeFieldProps) {
+  const id = useId()
+  const noteShown = value === 'law-1907'
+  const choices = [
+    { value: NO_REGIME, label: WORSHIP_REGIME_NONE_LABEL, description: undefined },
+    ...WORSHIP_REGIMES.map((regime) => ({ value: regime, ...WORSHIP_REGIME_CHOICES[regime] })),
+  ]
   return (
-    <Field label="Exercice d'un culte" htmlFor={id} hint={notice}>
-      <Select
+    <div className={cn('space-y-2', className)}>
+      <div className="flex items-center gap-1.5">
+        <span id={`${id}-label`} className="text-sm font-medium">
+          {WORSHIP_REGIME_FIELD.label}
+        </span>
+        <HelpTip term={WORSHIP_REGIME_FIELD.label}>{WORSHIP_REGIME_FIELD.help}</HelpTip>
+      </div>
+      <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+        {WORSHIP_REGIME_FIELD.hint}
+      </p>
+      <RadioGroup
         value={value || NO_REGIME}
         onValueChange={(next) => {
           if (next === NO_REGIME) onChange('')
           else if (isWorshipRegime(next)) onChange(next)
         }}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={noteShown ? `${id}-hint ${id}-note` : `${id}-hint`}
+        className="gap-2"
       >
-        <SelectTrigger id={id} className="w-full" aria-describedby={notice ? `${id}-hint` : undefined}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NO_REGIME}>{WORSHIP_REGIME_NONE_LABEL}</SelectItem>
-          {WORSHIP_REGIMES.map((regime) => (
-            <SelectItem key={regime} value={regime}>
-              {WORSHIP_REGIME_LABELS[regime]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </Field>
+        {choices.map((choice) => (
+          <div key={choice.value} className="flex items-start gap-2">
+            <RadioGroupItem
+              value={choice.value}
+              id={`${id}-${choice.value}`}
+              aria-describedby={choice.description ? `${id}-${choice.value}-description` : undefined}
+              className="mt-0.5"
+            />
+            <div className="space-y-0.5">
+              <Label htmlFor={`${id}-${choice.value}`} className="font-normal leading-snug">
+                {choice.label}
+              </Label>
+              {choice.description ? (
+                <p id={`${id}-${choice.value}-description`} className="text-muted-foreground text-xs">
+                  {choice.description}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </RadioGroup>
+      {/* Present as soon as the field is, so that the note is announced when it appears. */}
+      <div aria-live="polite">
+        {noteShown ? (
+          <p id={`${id}-note`} role="note" className="border-warning max-w-prose rounded-md border px-3 py-2 text-sm">
+            {WORSHIP_1907_NOTE}
+          </p>
+        ) : null}
+      </div>
+    </div>
   )
 }

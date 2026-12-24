@@ -685,11 +685,7 @@ export default function CompanyInformationsPage() {
                 <Label htmlFor="legalType">Forme juridique</Label>
                 <Select
                   value={watch('legalType') || ''}
-                  onValueChange={(value) => {
-                    setValue('legalType', isLegalType(value) ? value : undefined, { shouldDirty: true })
-                    // The regime belongs to an association: leaving the form drops the choice.
-                    if (value !== 'ASSOCIATION') setValue('worshipRegime', '')
-                  }}
+                  onValueChange={(value) => setValue('legalType', isLegalType(value) ? value : undefined, { shouldDirty: true })}
                 >
                   <SelectTrigger id="legalType" className="w-full">
                     <SelectValue placeholder="Choisir une forme juridique" />
@@ -716,7 +712,7 @@ export default function CompanyInformationsPage() {
 
               {isAssociation ? (
                 <WorshipRegimeField
-                  id="worshipRegime"
+                  className="md:col-span-2"
                   value={watch('worshipRegime') ?? ''}
                   onChange={(value) => setValue('worshipRegime', value)}
                 />

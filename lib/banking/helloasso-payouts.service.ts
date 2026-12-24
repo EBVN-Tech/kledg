@@ -10,7 +10,7 @@
  *   label names HelloAsso, dated on or after the cutover;
  * - nothing is settled before the connection has read HelloAsso once
  *   (BankAccount.lastSyncedAt of the HelloAsso account): the payout waits,
- *   unreconciled;
+ *   unreconciled, and the refresh keeps its automatic rules off it;
  * - once payments were read, the cutover outlives a disconnection
  *   (BankAccount.providerData), so a payout stays refused to donation rules,
  *   applied (rule-executor.ts) or kept from the reconciliation dialog
@@ -38,6 +38,8 @@ export interface HelloAssoPayoutsOutcome {
   booked: number
   /** Payouts left unreconciled, with the reason in French. */
   failures: Array<{ transactionId: string; error: string }>
+  /** Payouts waiting for the first read of HelloAsso: no rule books them. */
+  waiting: string[]
 }
 
 const PAYOUT_FAILED = 'Impossible de comptabiliser ce versement HelloAsso\u00a0: une erreur inattendue est survenue.'
@@ -155,15 +157,16 @@ async function bookPayout(companyId: string, payout: Payout, context: { journalI
  * reported and the others go on.
  */
 export async function bookHelloAssoPayouts(companyId: string): Promise<HelloAssoPayoutsOutcome> {
-  const outcome: HelloAssoPayoutsOutcome = { booked: 0, failures: [] }
+  const outcome: HelloAssoPayoutsOutcome = { booked: 0, failures: [], waiting: [] }
   const cutover = await helloAssoCutover(companyId)
-  if (!cutover || (await isAwaitingFirstRead(companyId))) return outcome
+  if (!cutover) return outcome
   const payouts = await prisma.bankTransaction.findMany({
     where: { ...payoutWhere(companyId, cutover), reconciled: false, AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE] },
     select: { id: true, date: true, amount: true, label: true, reference: true, bankAccountId: true },
     orderBy: { date: 'asc' },
   })
   if (payouts.length === 0) return outcome
+  if (await isAwaitingFirstRead(companyId)) return { ...outcome, waiting: payouts.map((payout) => payout.id) }
 
   const journal = await journalByCode(prisma, companyId, 'BQ')
   const context = journal && { journalId: journal.id, periods: await fiscalYearPeriods(companyId), code: await helloAssoLedgerCode(companyId) }

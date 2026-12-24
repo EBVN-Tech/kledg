@@ -202,8 +202,8 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
     const pending = await credit('2026-06-16', `${PAYOUT_LABEL} EN ATTENTE`)
     await prisma.bankTransaction.update({ where: { id: pending.id }, data: { status: 'pending' } })
 
-    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 1, failures: [] })
-    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 0, failures: [] })
+    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 1, failures: [], waiting: [] })
+    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 0, failures: [], waiting: [] })
 
     expect(await entryOf(prisma, payout.id)).toEqual(settled(320))
     expect(await entryOf(prisma, pending.id)).toBeNull()

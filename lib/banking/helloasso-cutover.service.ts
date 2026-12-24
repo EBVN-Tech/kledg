@@ -20,7 +20,7 @@ import { assertHelloAssoDateAllowed } from '@/lib/banking/helloasso-setup.servic
 import { helloAssoCreditWhere } from '@/lib/banking/helloasso-payouts.service'
 import type { HelloAssoProvider } from '@/lib/banking/providers/helloasso/provider'
 import { prisma } from '@/lib/prisma'
-import { addUtcDays, formatIsoDateFr, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
+import { addIsoDays, formatIsoDateFr, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
 
 /** How long after a payout its transfer can still reach the bank. */
 const TRANSFER_DELAY_DAYS = 10
@@ -60,9 +60,9 @@ async function assertPayoutsReceived(companyId: string, payoutDays: string[], cu
     select: { date: true },
   })
   const unused = credits.map((credit) => toIsoDateUtc(credit.date))
-  const stillExpected = toIsoDateUtc(addUtcDays(isoDateToUtc(cutoverDate), -TRANSFER_DELAY_DAYS))
+  const stillExpected = addIsoDays(cutoverDate, -TRANSFER_DELAY_DAYS)
   for (const payoutDay of payoutDays) {
-    const latest = toIsoDateUtc(addUtcDays(isoDateToUtc(payoutDay), TRANSFER_DELAY_DAYS))
+    const latest = addIsoDays(payoutDay, TRANSFER_DELAY_DAYS)
     const received = unused.findIndex((day) => day >= payoutDay && day <= latest)
     if (received >= 0) {
       unused.splice(received, 1)

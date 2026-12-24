@@ -1,0 +1,61 @@
+# Ressources reçues de l'étranger (association qui exerce un culte)
+
+Une association qui exerce un culte joint à son annexe un état séparé des avantages et des ressources provenant de l'étranger. Kledg enregistre les mentions de chaque ressource ; la saisie et le tableau de l'annexe ne sont pas encore dans l'interface.
+
+Sont concernées les associations dont le [régime de culte](associations.md) est renseigné (`keepsForeignResources`, `lib/companies/worship-regime.ts`).
+
+## Sources
+
+- Loi du 9 décembre 1905 art. 21 ; loi du 2 janvier 1907 art. 4 et 4-1.
+- Décret n° 2021-1812 du 24 décembre 2021 : art. 1 (contributeurs), art. 3 (regroupement par État), art. 4 (mentions, ordre des dates, total par État).
+- Règlement ANC 2018-06 art. 434-1 à 434-3 (ajoutés par le règlement ANC 2022-04). L'IR3 sous l'art. 434-1 : l'état s'applique que les contributions en nature soient comptabilisées ou non.
+
+## Une ressource
+
+Table `foreign_resources`, à part des écritures : les mentions se complètent après la validation, une écriture peut porter plusieurs ressources et un avantage en nature peut n'en avoir aucune. Aucun nom de donateur ni texte libre : l'écriture est la trace.
+
+| Champ | Valeurs |
+| --- | --- |
+| `country` | Code ISO 3166-1 alpha-2 de l'État étranger, sauf `FR` (`lib/foreign-resources/countries.ts`) |
+| `contributorKind` | `public_body` (État ou autre collectivité publique), `legal_person` (Autre personne morale), `natural_person` (Personne physique) |
+| `nature`, en numéraire | `cash_contribution`, `cash_loan`, `cash_gift`, `cash_liberality`, `cash_membership`, `cash_sale`, `cash_sponsorship`, `cash_other` |
+| `nature`, en nature | `kind_staff`, `kind_real_estate`, `kind_goods`, `kind_services`, `kind_other` |
+| `nature`, fonds propres | `equity` |
+| `channel` | `direct`, `indirect` |
+| `paymentMethod` | `cash`, `transfer`, `cheque`, `card`, `other` |
+| `date` | Jour de l'exercice |
+| `periodEnd` | Fin de la période d'un avantage en nature |
+| `amount` | Montant ou valorisation, supérieur à zéro, deux décimales au maximum |
+
+Les libellés français sont dans `lib/foreign-resources/kinds.ts`.
+
+## Règles
+
+- Une ressource en numéraire a une écriture et un mode de paiement.
+- Un avantage en nature n'a pas de mode de paiement ; son écriture est facultative ; lui seul a une fin de période, qui ne précède pas sa date.
+- Un apport en fonds propres accepte les deux, ou aucun.
+- L'écriture est de la société et de l'exercice de la ressource.
+- Les montants enregistrés sur une écriture ne dépassent pas le total de son débit. La ligne de l'écriture est verrouillée avant la somme : deux enregistrements simultanés ne peuvent pas la dépasser ensemble.
+- L'enregistrement, la modification et la suppression restent possibles quand l'écriture est validée et quand l'exercice est clôturé : ils ne changent pas les comptes. Chacun écrit une ligne d'audit, avec les identifiants seulement.
+- Supprimer un brouillon supprime ses ressources. Un exercice qui porte une ressource ne se supprime pas.
+
+## État de l'année
+
+`lib/foreign-resources/statement.ts` est le seul endroit qui regroupe et totalise : par État, dans l'ordre des noms français, les lignes dans l'ordre des dates, un total par État et un total général en centimes. Une ressource compte quand elle n'a pas d'écriture, ou quand son écriture est validée et non contre-passée. Les autres sont rendues avec `countedReason` (`draft` ou `reversed`) et restent hors des totaux.
+
+## API
+
+| Route | Droit | Effet |
+| --- | --- | --- |
+| `GET /api/foreign-resources?companyId=&fiscalYearId=` | `entries:read` | Exercices, ressources de l'exercice (par défaut l'exercice ouvert) et groupes par État ; `unsupportedReason` pour les autres sociétés |
+| `POST /api/foreign-resources` | `entries:create` | Enregistre (201) ; 409 sans régime de culte |
+| `PATCH /api/foreign-resources/[id]` | `entries:create` | Modifie les champs envoyés, sous les mêmes règles |
+| `DELETE /api/foreign-resources/[id]` | `entries:create` | Supprime (204) |
+
+## Limites
+
+- Une écriture en brouillon dont le montant diminue, ou qui change d'exercice, garde ses ressources : la règle est revérifiée à la prochaine modification de la ressource.
+- Retirer le régime de culte garde les ressources : elles se relisent et se modifient quand il est rétabli.
+- La déclaration en préfecture (loi de 1905 art. 19-3), la certification des comptes et les seuils ne sont pas gérés.
+- L'origine n'est jamais devinée depuis un libellé bancaire ou un IBAN.
+- Le serveur MCP n'a pas d'outil pour ces ressources.

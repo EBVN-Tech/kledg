@@ -42,7 +42,8 @@ async function call(as: keyof typeof USERS, method: 'GET' | 'POST' | 'PATCH' | '
     ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
   })
   const id = /^\/api\/foreign-resources\/([^?]+)/.exec(path)?.[1]
-  return (id ? item : collection)[method](request, { params: Promise.resolve(id ? { id } : {}) })
+  const params: Record<string, string> = id ? { id } : {}
+  return (id ? item : collection)[method](request, { params: Promise.resolve(params) })
 }
 
 const post = (body: object, as: keyof typeof USERS = 'accountant') => call(as, 'POST', '/api/foreign-resources', body)

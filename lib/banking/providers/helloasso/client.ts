@@ -44,6 +44,8 @@ const PaymentSchema = z
     state: z.string(),
     date: DateSchema,
     cashOutDate: DateSchema.nullish(),
+    /** The payout the payment is part of. */
+    idCashOut: z.number().int().nullish(),
     items: z.array(z.looseObject({ id: z.number().int(), type: z.string(), shareAmount: z.number().int().min(0) })).nullish(),
     payer: z.looseObject({ firstName: z.string().nullish(), lastName: z.string().nullish() }).nullish(),
     order: z.looseObject({ id: z.number().int() }).nullish(),

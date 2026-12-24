@@ -135,7 +135,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
     await connect({ membership: '756' })
     const again = await setUpHelloAssoBooks(association.company, { membership: '756' })
 
-    expect(again).toEqual({ ledgerAccountCode: '467101', rules: { added: [] } })
+    expect(again).toEqual({ ledgerAccountCode: '467101', rules: { added: [], kept: [] } })
     expect((await accounts467(2026)).map((a) => a.code)).toEqual(['467', '467101'])
     expect((await accounts467(2027)).map((a) => a.code)).toEqual(['467', '467100', '467101'])
     expect((await rules()).map((r) => r.name)).toEqual(['Adhésions HelloAsso', 'Dons HelloAsso'])
@@ -199,6 +199,8 @@ describe.skipIf(!available)('HelloAsso setup', () => {
   })
 
   it('refuses an account that an open fiscal year does not have', async () => {
+    stubHelloAsso(() => [])
+
     const { status, body } = await connect({ membership: '7561' })
 
     expect(status).toBe(400)
@@ -207,9 +209,9 @@ describe.skipIf(!available)('HelloAsso setup', () => {
   })
 
   describe('reconnecting after a disconnection', () => {
-    async function connectThenDisconnect(payments: unknown[]) {
+    async function connectThenDisconnect(payments: unknown[], accounts?: Record<string, string>) {
       stubHelloAsso(() => payments)
-      await connect()
+      await connect(accounts)
       await refreshCompany(association.company)
       const connection = await prisma.bankConnection.findFirstOrThrow({ where: { companyId: association.company, provider: 'HELLOASSO' } })
       await disconnectConnection(connection.id, association.company)
@@ -250,6 +252,43 @@ describe.skipIf(!available)('HelloAsso setup', () => {
       await connectThenDisconnect([])
 
       expect((await connect(undefined, '2026-04-01')).status).toBe(200)
+    })
+
+    const membership = helloAssoPayment(902, '2026-06-10T12:00:00+02:00', [{ id: 12, type: 'Membership', shareAmount: 2000 }])
+    const ruleAccounts = async () => Object.fromEntries((await rules()).map((r) => [r.name, r.entryLines.map((line) => line.accountCode)]))
+
+    it('applies another account chosen for memberships to the existing rule, and keeps the entries and the other rules', async () => {
+      await connectThenDisconnect([membership], { membership: '756', event: '706' })
+
+      const { status, body } = await connect({ membership: '758' })
+
+      expect(status).toBe(200)
+      expect(body.helloasso.rules).toEqual({ added: [], kept: [] })
+      expect(await ruleAccounts()).toEqual({ 'Adhésions HelloAsso': ['758'], 'Billetterie HelloAsso': ['706'], 'Dons HelloAsso': ['75411'] })
+      expect((await rules()).find((r) => r.name === 'Adhésions HelloAsso')).toMatchObject({
+        priority: 20,
+        autoCreate: true,
+        journalCode: 'BQ',
+        conditions: [
+          { conditionType: 'operationType', value: 'helloasso.membership' },
+          { conditionType: 'side', value: 'credit' },
+        ],
+      })
+      expect((await entryOf(prisma, (await helloAssoLine('902:12')).id))?.lines).toEqual([
+        ['467100', 20, 0],
+        ['756', 0, 20],
+      ])
+    })
+
+    it('leaves a rule the treasurer gave several lines as it is, and returns its name in rules.kept', async () => {
+      await connectThenDisconnect([], { membership: '756' })
+      const rule = await prisma.transactionRule.findFirstOrThrow({ where: { companyId: association.company, name: 'Adhésions HelloAsso' } })
+      await prisma.transactionRuleEntryLine.create({ data: { ruleId: rule.id, accountCode: '706', lineType: 'auto', amountType: 'full', order: 1 } })
+
+      const { body } = await connect({ membership: '758' })
+
+      expect(body.helloasso.rules).toEqual({ added: [], kept: ['Adhésions HelloAsso'] })
+      expect((await ruleAccounts())['Adhésions HelloAsso'].sort()).toEqual(['706', '756'])
     })
   })
 })

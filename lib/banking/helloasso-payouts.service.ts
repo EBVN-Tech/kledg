@@ -57,13 +57,17 @@ export async function helloAssoCutover(companyId: string): Promise<string | null
   return cutoverDateIn(account?.providerData)
 }
 
-function payoutWhere(companyId: string, cutover: string): Prisma.BankTransactionWhereInput {
+/** The credits of HelloAsso received on the bank accounts of the company, at any date. */
+export function helloAssoCreditWhere(companyId: string): Prisma.BankTransactionWhereInput {
   return {
     side: 'credit',
     label: { contains: HELLOASSO_LABEL_KEYWORD, mode: 'insensitive' },
-    date: { gte: isoDateToUtc(cutover) },
     bankAccount: { bankConnection: { companyId, provider: { not: 'HELLOASSO' } } },
   }
+}
+
+function payoutWhere(companyId: string, cutover: string): Prisma.BankTransactionWhereInput {
+  return { ...helloAssoCreditWhere(companyId), date: { gte: isoDateToUtc(cutover) } }
 }
 
 /** Whether a bank transaction of the company is a HelloAsso payout from the cutover on. */

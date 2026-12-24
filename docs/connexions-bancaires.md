@@ -127,9 +127,7 @@ Kledg lit les paiements avec l'identifiant et le secret de l'API de l'associatio
 
 ### Versements reçus en banque (`lib/banking/helloasso-payouts.service.ts`)
 
-Un versement est un crédit d'un autre compte bancaire dont le libellé contient « helloasso », daté de la bascule ou après. Ses dons sont déjà comptabilisés un par un : avant les règles, le rafraîchissement le passe en brouillon **débit banque, crédit 467100**, quel que soit son montant et sans source de don, et toute règle de don appliquée à la main sur lui est refusée (409), même après une déconnexion. Un versement impossible à comptabiliser est rapporté dans le résultat du rafraîchissement ; celui d'un exercice clôturé est laissé en l'état. Avant la bascule, rien ne change.
-
-Limite : un rapprochement envoyé directement à l'API avec des lignes saisies et le `ruleId` d'une règle de don reçoit encore sa source (`reconcileWithNewEntry`) ; la fenêtre de rapprochement ne le fait pas, la règle n'y étant plus proposée pour un versement.
+Un versement est un crédit d'un autre compte bancaire dont le libellé contient « helloasso », daté de la bascule ou après. Ses dons sont déjà comptabilisés un par un : avant les règles, le rafraîchissement le passe en brouillon **débit banque, crédit 467100**, quel que soit son montant et sans source de don, et toute règle de don appliquée à la main sur lui, ou gardée par un rapprochement avec lignes saisies (fenêtre, API), est refusée (409), même après une déconnexion. Un versement impossible à comptabiliser est rapporté dans le résultat du rafraîchissement ; celui d'un exercice clôturé est laissé en l'état. Avant la bascule, rien ne change.
 
 ## Autre banque : Ponto
 

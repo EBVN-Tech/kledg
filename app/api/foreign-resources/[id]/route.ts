@@ -1,9 +1,18 @@
 import { NextResponse } from 'next/server'
 import { companyRoute, fromResource } from '@/lib/api/route'
-import { prisma } from '@/lib/prisma'
+import { companyOfForeignResource } from '@/lib/api/resources'
+import { UpdateForeignResourceBody, deleteForeignResource, updateForeignResource } from '@/lib/foreign-resources/manage-foreign-resources.service'
 
-const company = fromResource((id) => prisma.foreignResource.findUnique({ where: { id }, select: { companyId: true } }))
+const company = fromResource(companyOfForeignResource)
 
-export const PATCH = companyRoute({ company, permission: { entries: ['create'] } }, async () => new NextResponse(null, { status: 501 }))
+/** PATCH /api/foreign-resources/[id]: changes the mentions sent, under the rules of the creation. */
+export const PATCH = companyRoute(
+  { company, permission: { entries: ['create'] }, body: UpdateForeignResourceBody },
+  async ({ params, companyId, body }) => NextResponse.json(await updateForeignResource(companyId, params.id as string, body)),
+)
 
-export const DELETE = companyRoute({ company, permission: { entries: ['create'] } }, async () => new NextResponse(null, { status: 501 }))
+/** DELETE /api/foreign-resources/[id]: removes the record (204); the entry is untouched. */
+export const DELETE = companyRoute({ company, permission: { entries: ['create'] } }, async ({ params, companyId }) => {
+  await deleteForeignResource(companyId, params.id as string)
+  return new NextResponse(null, { status: 204 })
+})

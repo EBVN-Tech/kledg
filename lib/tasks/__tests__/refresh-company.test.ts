@@ -40,6 +40,7 @@ function resetSteps() {
   mocks.encryptionKey = 'key'
   db.integration.findMany.mockResolvedValue([])
   db.bankTransaction.findMany.mockResolvedValue([])
+  db.fiscalYear.findMany.mockResolvedValue([])
   vi.mocked(getActiveFiscalYear).mockResolvedValue(null)
 }
 

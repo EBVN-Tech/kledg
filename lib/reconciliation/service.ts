@@ -228,11 +228,21 @@ export const reconcileWithEntrySchema = z.object({
 })
 export type ReconcileWithEntryInput = z.infer<typeof reconcileWithEntrySchema>
 
-/** The donation of the rule the dialog was prefilled with: none without a rule, with a rule of another company or with a rule that is not a donation rule. */
-async function donationOfRule(companyId: string, ruleId: string | null | undefined, counterpartyName: string | null) {
+/**
+ * The donation of the rule the dialog was prefilled with: none without a rule,
+ * with a rule of another company or with a rule that is not a donation rule.
+ * A donation rule is refused (409) on a HelloAsso payout, as applyRule does.
+ */
+async function donationOfRule(companyId: string, ruleId: string | null | undefined, transaction: { id: string; counterpartyName: string | null }) {
   if (!ruleId) return null
-  const rule = await prisma.transactionRule.findFirst({ where: { id: ruleId, companyId }, select: { donationSource: true } })
-  return donationOf(rule?.donationSource ?? null, counterpartyName)
+  const rule = await prisma.transactionRule.findFirst({ where: { id: ruleId, companyId }, select: { name: true, donationSource: true } })
+  if (!rule) return null
+  const donation = donationOf(rule.donationSource, transaction.counterpartyName)
+  if (!donation) return null
+  // Imported here: helloasso-payouts.service imports this module
+  const { isHelloAssoPayout, payoutDonationRuleMessage } = await import('@/lib/banking/helloasso-payouts.service')
+  if (await isHelloAssoPayout(companyId, transaction.id)) throw new ConflictError(payoutDonationRuleMessage(rule.name))
+  return donation
 }
 
 /**
@@ -297,7 +307,7 @@ export async function reconcileWithNewEntry(companyId: string, transactionId: st
 
   const description = input.description?.trim() || transaction.label || 'Transaction bancaire'
   // A donation is money received (ANC 2018-06, art. 320-2): a debit never gets a donation source
-  const donation = normalizeSide(transaction.side) === 'debit' ? null : await donationOfRule(companyId, input.ruleId, transaction.counterpartyName)
+  const donation = normalizeSide(transaction.side) === 'debit' ? null : await donationOfRule(companyId, input.ruleId, transaction)
   const entry = await createEntryAndReconcile({
     companyId,
     transactionId,

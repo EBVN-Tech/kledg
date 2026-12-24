@@ -53,24 +53,29 @@ export interface SeededAssociation {
   bankAccount: string
 }
 
-export async function seedAssociation(prisma: PrismaClient, openYears: number[] = [2026]): Promise<SeededAssociation> {
+/** A fiscal year of the association with its chart; 2025 is closed. */
+export async function addFiscalYear(prisma: PrismaClient, association: Pick<SeededAssociation, 'company' | 'years'>, year: number) {
+  const companyId = association.company
+  const fiscalYear = await prisma.fiscalYear.create({
+    data: {
+      companyId,
+      year,
+      startDate: new Date(`${year}-01-01T00:00:00Z`),
+      endDate: new Date(`${year}-12-31T00:00:00Z`),
+      isClosed: year === 2025,
+    },
+  })
+  for (const code of CHART) await prisma.account.create({ data: { companyId, fiscalYearId: fiscalYear.id, code, label: `Compte ${code}` } })
+  association.years[year] = fiscalYear.id
+}
+
+/** An association with its 2025 (closed) and 2026 fiscal years, a BQ journal and its bank account. */
+export async function seedAssociation(prisma: PrismaClient): Promise<SeededAssociation> {
   const company = await prisma.company.create({
     data: { name: 'Les Amis du quartier', slug: HELLOASSO_SLUG, siren: '111111111', legalType: 'ASSOCIATION' },
   })
   const years: Record<number, string> = {}
-  for (const year of [2025, ...openYears]) {
-    const fiscalYear = await prisma.fiscalYear.create({
-      data: {
-        companyId: company.id,
-        year,
-        startDate: new Date(`${year}-01-01T00:00:00Z`),
-        endDate: new Date(`${year}-12-31T00:00:00Z`),
-        isClosed: year === 2025,
-      },
-    })
-    for (const code of CHART) await prisma.account.create({ data: { companyId: company.id, fiscalYearId: fiscalYear.id, code, label: `Compte ${code}` } })
-    years[year] = fiscalYear.id
-  }
+  for (const year of [2025, 2026]) await addFiscalYear(prisma, { company: company.id, years }, year)
   await prisma.journal.create({ data: { companyId: company.id, code: 'BQ', label: 'Banque' } })
   const connection = await prisma.bankConnection.create({ data: { companyId: company.id, provider: 'MANUAL' } })
   const bankAccount = await prisma.bankAccount.create({

@@ -33,6 +33,7 @@ import { shouldStoreTransaction, type BankProvider, type BankProviderId } from '
 import { supersededAccounts } from '@/lib/banking/sync-rules'
 import { suggestReceiptMatches } from '@/lib/receipts/suggest-receipts.service'
 import { ensureStripeLedgerAccount, stripeBalanceAccountOf } from '@/lib/banking/stripe-setup.service'
+import { ensureHelloAssoLedgerAccount } from '@/lib/banking/helloasso-setup.service'
 import { ledgerCodePickerForNewBankAccounts } from '@/lib/banking/ledger-account'
 import { storeSyncedTransactions } from '@/lib/banking/store-synced-transactions.service'
 import { earliestExpiry } from '@/lib/banking/consent'
@@ -182,11 +183,7 @@ async function syncAccounts(
     ).map((a) => a.externalAccountId),
   )
   // Read once, only when this sync creates an account
-  const ledgerCodeFor = accounts.some((a) => !known.has(a.externalId))
-    ? integration.provider === 'STRIPE'
-      ? await stripeLedgerCodePicker(integration)
-      : await ledgerCodePickerForNewBankAccounts(integration.companyId)
-    : () => null
+  const ledgerCodeFor = accounts.some((a) => !known.has(a.externalId)) ? await ledgerCodePickerFor(integration) : () => null
 
   for (const account of accounts) {
     try {
@@ -250,6 +247,20 @@ async function syncAccounts(
 
   await applyDirectPreference(integration.companyId)
   return result
+}
+
+/**
+ * The ledger account of a new account of the connection: the Stripe or the
+ * HelloAsso one for the money these hold, else a 512 account of the company.
+ */
+async function ledgerCodePickerFor(integration: IntegrationWithFeatures): Promise<(currency: string) => string | null> {
+  if (integration.provider === 'STRIPE') return stripeLedgerCodePicker(integration)
+  if (integration.provider === 'HELLOASSO') {
+    // HelloAsso pays in euros only: its one account is mapped to 467100, never to a bank account
+    const code = await ensureHelloAssoLedgerAccount(integration.companyId)
+    return () => code
+  }
+  return ledgerCodePickerForNewBankAccounts(integration.companyId)
 }
 
 /**

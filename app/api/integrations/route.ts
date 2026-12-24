@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 import { companyRoute, fromBody, fromQuery } from '@/lib/api/route'
 import { listIntegrations } from '@/lib/integrations/list-integrations.service'
-import { CreateIntegrationSchema, createIntegration } from '@/lib/integrations/create-integration.service'
+import { CreateIntegrationSchema, HelloAssoConnectionConfig, createIntegration } from '@/lib/integrations/create-integration.service'
 import { guardBankConnect } from '@/lib/banking/guard'
 import { setUpStripeBooks, stripeBalanceAccountOf } from '@/lib/banking/stripe-setup.service'
+import { setUpHelloAssoBooks } from '@/lib/banking/helloasso-setup.service'
 
 /**
  * GET /api/integrations?companyId= - Liste les intégrations d'une société.
@@ -15,8 +16,9 @@ export const GET = companyRoute(
 )
 
 /**
- * POST /api/integrations - Crée une connexion Qonto, Ponto ou Stripe (avec ses règles et son compte, lib/banking/stripe-setup.service.ts).
- * Body: { companyId, provider, type: 'BANKING', name?, credentials, features? }.
+ * POST /api/integrations - Crée une connexion Qonto, Ponto, Stripe ou HelloAsso (Stripe et HelloAsso avec leurs règles
+ * et leur compte, lib/banking/stripe-setup.service.ts et helloasso-setup.service.ts).
+ * Body: { companyId, provider, type: 'BANKING', name?, credentials, features?, config? }.
  * The credentials are checked first by POST /api/integrations/verify.
  */
 export const POST = companyRoute(
@@ -25,8 +27,12 @@ export const POST = companyRoute(
     // Instance policy, same origin, bank API rate limit (as every bank connection).
     await guardBankConnect(request, companyId, user)
     const integration = await createIntegration(companyId, body)
+    // HelloAsso and Stripe: their ledger account and their rules, before the first sync maps the account
+    if (body.provider === 'HELLOASSO') {
+      const helloasso = await setUpHelloAssoBooks(companyId, HelloAssoConnectionConfig.parse(body.config).accounts)
+      return NextResponse.json({ integration, helloasso })
+    }
     if (body.provider !== 'STRIPE') return NextResponse.json({ integration })
-    // Stripe: its ledger account and its rules, before the first sync maps the account
     const stripe = await setUpStripeBooks(companyId, stripeBalanceAccountOf(body.config))
     return NextResponse.json({ integration, stripe })
   },

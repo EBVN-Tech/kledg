@@ -22,7 +22,7 @@ vi.mock('@/lib/session', async () => ({ getCurrentUser: async () => (await impor
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
-import { bankCredit, entryOf, helloAssoPayment, HELLOASSO_SLUG, seedAssociation, stubHelloAsso, type SeededAssociation } from './fixtures/helloasso'
+import { addFiscalYear, entryOf, helloAssoPayment, HELLOASSO_SLUG, seedAssociation, stubHelloAsso, type SeededAssociation } from './fixtures/helloasso'
 
 const available = await testDatabaseAvailable()
 
@@ -91,7 +91,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: NOW })
     await prepareTestDatabase('helloasso_setup')
-    association = await seedAssociation(prisma, [2026, 2027])
+    association = await seedAssociation(prisma)
   })
 
   afterEach(() => {
@@ -105,6 +105,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
 
   it('connects an association, creates 467100 « HelloAsso » in each open fiscal year and maps the HelloAsso account to it', async () => {
     stubHelloAsso(() => [])
+    await addFiscalYear(prisma, association, 2027)
 
     const { status, body } = await connect()
 
@@ -126,6 +127,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
 
   it('takes the next free code when 467100 has another label, and creates nothing twice', async () => {
     stubHelloAsso(() => [])
+    await addFiscalYear(prisma, association, 2027)
     await prisma.account.create({ data: { companyId: association.company, fiscalYearId: association.years[2027], code: '467100', label: 'Débiteurs divers' } })
 
     await connect({ membership: '756' })

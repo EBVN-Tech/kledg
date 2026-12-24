@@ -141,9 +141,9 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
     expect(await entryOf(prisma, pending.id)).toBeNull()
   })
 
-  it('settles the payout on 467100 even when HelloAsso has never answered yet', async () => {
-    vi.stubGlobal('fetch', async () => new Response('down', { status: 503 }))
+  it('settles the payout on 467100 even when HelloAsso stops answering after the connection', async () => {
     await connect()
+    vi.stubGlobal('fetch', async () => new Response('down', { status: 503 }))
     const payout = await credit('2026-06-15')
 
     await refreshCompany(association.company)
@@ -152,7 +152,7 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
   })
 
   it('still books a credit dated before the cutover by the donation rule, and leaves existing entries unchanged', async () => {
-    const alreadyBooked = await credit('2026-04-10', `${PAYOUT_LABEL} AVRIL`)
+    const alreadyBooked = await credit('2026-02-10', `${PAYOUT_LABEL} FEVRIER`)
     await refreshCompany(association.company)
     await connect()
     const beforeCutover = await credit('2026-02-28')

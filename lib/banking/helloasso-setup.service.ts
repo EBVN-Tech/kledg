@@ -9,7 +9,7 @@
  * 2. One automatic rule per type of payment: donations on 75411 "Dons
  *    manuels" (ANC 2018-06, art. 320-2) with their donation source, the other
  *    types on the account the treasurer chose, and no rule for a type without
- *    one.
+ *    one. On a reconnection, the account chosen replaces the one of the rule.
  *
  * Both steps are idempotent: running them again creates nothing new.
  */
@@ -19,7 +19,7 @@ import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { ensureAccounts } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { prisma } from '@/lib/prisma'
-import { createRule } from '@/lib/transactions/manage-rules.service'
+import { createRule, listRules, updateRule, type RuleWithDetails } from '@/lib/transactions/manage-rules.service'
 import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
 import { cutoverDateIn } from '@/lib/banking/providers/helloasso/provider'
 import type { HelloAssoConnectionConfig } from '@/lib/integrations/create-integration.service'
@@ -52,32 +52,40 @@ async function frozenCutover(tx: Prisma.TransactionClient, companyId: string): P
 }
 
 /**
- * Refuses a connection Kledg could not book: HelloAsso is for associations,
- * the cutover is a day of an open fiscal year, today in Paris at the latest,
- * and does not change once lines are stored, and every account chosen for a
- * type of payment exists in each open year (its rule resolves the code in the
- * fiscal year of the payment).
+ * The checks of a cutover date that need nothing from HelloAsso: HelloAsso is
+ * for associations, and the cutover is a day of an open fiscal year, today in
+ * Paris at the latest, that does not change once lines are stored (`frozen`).
+ * Returns the open fiscal years.
  */
-export async function assertHelloAssoConnectable(tx: Prisma.TransactionClient, companyId: string, config: HelloAssoConnectionConfig): Promise<void> {
+export async function assertHelloAssoDateAllowed(tx: Prisma.TransactionClient, companyId: string, cutoverDate: string) {
   const company = await tx.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
   if (company?.legalType !== 'ASSOCIATION') throw new ConflictError('HelloAsso ne se connecte qu’à une association.')
 
   const frozen = await frozenCutover(tx, companyId)
-  if (frozen && frozen !== config.cutoverDate) {
+  if (frozen && frozen !== cutoverDate) {
     throw new ConflictError(
       `La date de bascule HelloAsso de cette association est le ${formatIsoDateFr(frozen)} et ne change plus\u00a0: des opérations HelloAsso sont déjà enregistrées.`,
     )
   }
 
   const years = await tx.fiscalYear.findMany({ where: { companyId, isClosed: false }, select: { id: true, startDate: true, endDate: true } })
-  const inOpenYear = years.some((y) => toIsoDateUtc(y.startDate) <= config.cutoverDate && config.cutoverDate <= toIsoDateUtc(y.endDate))
+  const inOpenYear = years.some((y) => toIsoDateUtc(y.startDate) <= cutoverDate && cutoverDate <= toIsoDateUtc(y.endDate))
   // A frozen date stays valid once its year is closed: it is the only one the association can give
   if (!frozen && !inOpenYear) throw new ValidationError('La date de bascule doit être dans un exercice ouvert.')
   // A donation not paid out yet is booked on 75411; paid out before a later cutover, its payout would book it again
-  if (!frozen && config.cutoverDate > todayParis()) {
+  if (!frozen && cutoverDate > todayParis()) {
     throw new ValidationError("La date de bascule ne peut pas être après aujourd'hui\u00a0: choisissez aujourd'hui ou une date passée.")
   }
+  return { frozen: frozen !== null, years }
+}
 
+/**
+ * Refuses a connection Kledg could not book: the checks of its cutover date
+ * above, and every account chosen for a type of payment exists in each open
+ * year (its rule resolves the code in the fiscal year of the payment).
+ */
+export async function assertHelloAssoConnectable(tx: Prisma.TransactionClient, companyId: string, config: HelloAssoConnectionConfig): Promise<void> {
+  const { years } = await assertHelloAssoDateAllowed(tx, companyId, config.cutoverDate)
   const codes = [...new Set(Object.values(config.accounts).filter((code): code is string => !!code))]
   if (codes.length === 0) return
   const found = await tx.account.findMany({
@@ -111,40 +119,61 @@ export async function ensureHelloAssoLedgerAccount(companyId: string): Promise<s
   return code
 }
 
-/**
- * Adds the rules the company does not have yet and returns their names. A rule
- * with the same name, or already matching the same type, is left as it is.
- */
-async function installHelloAssoRules(companyId: string, accounts: HelloAssoConnectionConfig['accounts']): Promise<string[]> {
-  const existing = await prisma.transactionRule.findMany({
-    where: { companyId },
-    select: { name: true, conditions: { where: { conditionType: 'operationType' }, select: { value: true } } },
+/** Puts `accountCode` on the only entry line of a rule, the rest of the rule unchanged. */
+async function setRuleAccount(companyId: string, rule: RuleWithDetails, accountCode: string): Promise<void> {
+  const [line] = rule.entryLines
+  await updateRule(companyId, rule.id, {
+    description: rule.description,
+    defaultVatAccountCode: rule.defaultVatAccountCode,
+    conditions: rule.conditions,
+    entryLines: [{ ...line, accountCode, amountValue: line.amountValue?.toNumber(), vatRate: line.vatRate?.toNumber() }],
   })
+}
+
+/**
+ * Adds the rules the company does not have yet, and puts the account chosen
+ * for a type on the rule that already books it (a reconnection). A rule the
+ * treasurer gave several lines is theirs: left as it is and returned in
+ * `kept`, like several rules of a type none of which Kledg named. Donations
+ * have no choice, so their rule is never changed.
+ */
+async function installHelloAssoRules(companyId: string, accounts: HelloAssoConnectionConfig['accounts']) {
+  const existing = await listRules(companyId)
   const added: string[] = []
+  const kept: string[] = []
   const codes: Partial<Record<PaymentKind, string>> = { ...accounts, donation: DONATION_ACCOUNT }
   for (const [kind, name] of Object.entries(RULE_NAMES) as Array<[PaymentKind, string]>) {
     const accountCode = codes[kind]
+    if (!accountCode) continue
     const operationType = `helloasso.${kind}`
-    if (!accountCode || existing.some((rule) => rule.name === name || rule.conditions.some((c) => c.value === operationType))) continue
-    await createRule(companyId, {
-      name,
-      priority: RULE_PRIORITY,
-      autoCreate: true,
-      journalCode: 'BQ',
-      donationSource: kind === 'donation' ? 'helloasso' : null,
-      conditions: [
-        { conditionType: 'side', operator: 'equals', value: 'credit' },
-        { conditionType: 'operationType', operator: 'equals', value: operationType },
-      ],
-      entryLines: [{ accountCode, lineType: 'auto', amountType: 'full' }],
-    })
-    added.push(name)
+    const ofType = existing.filter((rule) => rule.conditions.some((c) => c.conditionType === 'operationType' && c.value === operationType))
+    if (ofType.length === 0 && !existing.some((rule) => rule.name === name)) {
+      await createRule(companyId, {
+        name,
+        priority: RULE_PRIORITY,
+        autoCreate: true,
+        journalCode: 'BQ',
+        donationSource: kind === 'donation' ? 'helloasso' : null,
+        conditions: [
+          { conditionType: 'side', operator: 'equals', value: 'credit' },
+          { conditionType: 'operationType', operator: 'equals', value: operationType },
+        ],
+        entryLines: [{ accountCode, lineType: 'auto', amountType: 'full' }],
+      })
+      added.push(name)
+      continue
+    }
+    if (kind === 'donation') continue
+    const rule = ofType.find((r) => r.name === name) ?? (ofType.length === 1 ? ofType[0] : undefined)
+    if (!rule) kept.push(...ofType.map((r) => r.name))
+    else if (rule.entryLines.length !== 1) kept.push(rule.name)
+    else if (rule.entryLines[0].accountCode !== accountCode) await setRuleAccount(companyId, rule, accountCode)
   }
-  return added
+  return { added, kept }
 }
 
 /** Both steps, run once the HelloAsso connection is saved. */
 export async function setUpHelloAssoBooks(companyId: string, accounts: HelloAssoConnectionConfig['accounts']) {
   const ledgerAccountCode = await ensureHelloAssoLedgerAccount(companyId)
-  return { ledgerAccountCode, rules: { added: await installHelloAssoRules(companyId, accounts) } }
+  return { ledgerAccountCode, rules: await installHelloAssoRules(companyId, accounts) }
 }

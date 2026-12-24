@@ -34,6 +34,10 @@ vi.mock('@/lib/banking/providers', () => ({
   createBankProvider: vi.fn(),
 }))
 
+// The checks of a HelloAsso cutover date read the books and HelloAsso: lib/banking/__tests__/helloasso-cutover.db.test.ts
+vi.mock('@/lib/banking/helloasso-setup.service', () => ({ assertHelloAssoDateAllowed: async () => undefined }))
+vi.mock('@/lib/banking/helloasso-cutover.service', () => ({ assertHelloAssoCutover: async () => undefined }))
+
 import { createBankProvider } from '@/lib/banking/providers'
 
 const createProvider = vi.mocked(createBankProvider)

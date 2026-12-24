@@ -7,10 +7,10 @@
 import { z } from 'zod'
 import { ValidationError } from '@/lib/accounting/errors'
 import { errorReason } from '@/lib/banking/errors'
-import { addUtcDays, isIsoDate, todayUtc, utcDate } from '@/lib/utils/date'
+import { addUtcDays, isIsoDate, isoDateToUtc, parisIsoDay, todayUtc, toIsoDateUtc, utcDate } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 import type { BankProvider, ConnectionHealth, ProviderAccount, ProviderBalance, ProviderTransaction } from '../types'
-import { HelloAssoClient, type HelloAssoClientOptions } from './client'
+import { HelloAssoClient, isPaidPayment, type HelloAssoClientOptions } from './client'
 import { mapHelloAssoPayment } from './map'
 
 const SLUG_MESSAGE =
@@ -82,6 +82,23 @@ export class HelloAssoProvider implements BankProvider {
         providerData: { cutoverDate },
       },
     ]
+  }
+
+  /**
+   * The payouts HelloAsso made in the `days` days before the cutover, as their
+   * day in Paris, oldest first. A payout is the payments sharing its id, or
+   * its day when HelloAsso gives none.
+   */
+  async payoutsBefore(cutoverDate: string, days: number): Promise<string[]> {
+    const cutover = isoDateToUtc(cutoverDate)
+    const from = toIsoDateUtc(addUtcDays(cutover, -days))
+    const payouts = new Map<number | string, string>()
+    for (const payment of await this.client.listPayments(this.config.organizationSlug, twelveMonthsBefore(cutover))) {
+      if (!isPaidPayment(payment) || !payment.cashOutDate) continue
+      const day = parisIsoDay(payment.cashOutDate)
+      if (day >= from && day < cutoverDate) payouts.set(payment.idCashOut ?? day, day)
+    }
+    return [...payouts.values()].sort()
   }
 
   async syncTransactions(accountExternalId: string, since?: Date): Promise<ProviderTransaction[]> {

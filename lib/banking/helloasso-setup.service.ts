@@ -19,7 +19,8 @@ import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { ensureAccounts } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { prisma } from '@/lib/prisma'
 import { createRule } from '@/lib/transactions/manage-rules.service'
-import { toIsoDateUtc } from '@/lib/utils/date'
+import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
+import { cutoverDateIn } from '@/lib/banking/providers/helloasso/provider'
 import type { HelloAssoConnectionConfig } from '@/lib/integrations/create-integration.service'
 
 const LEDGER_LABEL = 'HelloAsso'
@@ -38,18 +39,38 @@ const RULE_NAMES = {
 type PaymentKind = keyof typeof RULE_NAMES
 
 /**
+ * The cutover date the stored HelloAsso lines were read with, null without any.
+ * It is written once: those lines and the payouts already settled depend on it.
+ */
+async function frozenCutover(tx: Prisma.TransactionClient, companyId: string): Promise<string | null> {
+  const line = await tx.bankTransaction.findFirst({
+    where: { bankAccount: { bankConnection: { companyId, provider: 'HELLOASSO' } } },
+    select: { bankAccount: { select: { providerData: true } } },
+  })
+  return cutoverDateIn(line?.bankAccount.providerData)
+}
+
+/**
  * Refuses a connection Kledg could not book: HelloAsso is for associations,
- * the cutover is a day of an open fiscal year, and every account chosen for a
- * type of payment exists in each open one (its rule resolves the code in the
- * fiscal year of the payment).
+ * the cutover is a day of an open fiscal year and does not change once lines
+ * are stored, and every account chosen for a type of payment exists in each
+ * open year (its rule resolves the code in the fiscal year of the payment).
  */
 export async function assertHelloAssoConnectable(tx: Prisma.TransactionClient, companyId: string, config: HelloAssoConnectionConfig): Promise<void> {
   const company = await tx.company.findUnique({ where: { id: companyId }, select: { legalType: true } })
   if (company?.legalType !== 'ASSOCIATION') throw new ConflictError('HelloAsso ne se connecte qu’à une association.')
 
+  const frozen = await frozenCutover(tx, companyId)
+  if (frozen && frozen !== config.cutoverDate) {
+    throw new ConflictError(
+      `La date de bascule HelloAsso de cette association est le ${formatIsoDateFr(frozen)} et ne change plus\u00a0: des opérations HelloAsso sont déjà enregistrées.`,
+    )
+  }
+
   const years = await tx.fiscalYear.findMany({ where: { companyId, isClosed: false }, select: { id: true, startDate: true, endDate: true } })
   const inOpenYear = years.some((y) => toIsoDateUtc(y.startDate) <= config.cutoverDate && config.cutoverDate <= toIsoDateUtc(y.endDate))
-  if (!inOpenYear) throw new ValidationError('La date de bascule doit être dans un exercice ouvert.')
+  // A frozen date stays valid once its year is closed: it is the only one the association can give
+  if (!frozen && !inOpenYear) throw new ValidationError('La date de bascule doit être dans un exercice ouvert.')
 
   const codes = [...new Set(Object.values(config.accounts).filter((code): code is string => !!code))]
   if (codes.length === 0) return

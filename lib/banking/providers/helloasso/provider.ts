@@ -28,6 +28,12 @@ export const HelloAssoConfigSchema = z.object({
   cutoverDate: z.string({ error: CUTOVER_MESSAGE }).refine(isIsoDate, CUTOVER_MESSAGE),
 })
 
+/** The cutover date a connection config or an account's providerData holds, null when neither has one. */
+export function cutoverDateIn(value: unknown): string | null {
+  const parsed = HelloAssoConfigSchema.pick({ cutoverDate: true }).safeParse(value)
+  return parsed.success ? parsed.data.cutoverDate : null
+}
+
 /** A payment changes state or is paid out weeks after its date: always read again this far back. */
 const READ_WINDOW_DAYS = 90
 

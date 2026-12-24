@@ -20,7 +20,7 @@ import { journalByCode } from '@/lib/accounting/journal-by-code'
 import { resolveBankAccountLedger } from '@/lib/banking/ledger-account'
 import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
 import { ensureHelloAssoLedgerAccount } from '@/lib/banking/helloasso-setup.service'
-import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/provider'
+import { cutoverDateIn } from '@/lib/banking/providers/helloasso/provider'
 import { createEntryAndReconcile, bankAccountMissingMessage, fiscalYearPeriods, MESSAGES } from '@/lib/reconciliation/service'
 import { checkEntryDate, type FiscalYearPeriod } from '@/lib/reconciliation/validation'
 import { HELLOASSO_LABEL_KEYWORD } from '@/lib/transactions/default-donation-rules'
@@ -37,13 +37,6 @@ export interface HelloAssoPayoutsOutcome {
 
 const PAYOUT_FAILED = 'Impossible de comptabiliser ce versement HelloAsso\u00a0: une erreur inattendue est survenue.'
 
-const CutoverSchema = HelloAssoConfigSchema.pick({ cutoverDate: true })
-
-function cutoverIn(value: unknown): string | null {
-  const parsed = CutoverSchema.safeParse(value)
-  return parsed.success ? parsed.data.cutoverDate : null
-}
-
 /**
  * The cutover date of the company (null when it never connected HelloAsso):
  * the one of the connection, else the one its HelloAsso account keeps after a
@@ -54,14 +47,14 @@ export async function helloAssoCutover(companyId: string): Promise<string | null
     where: { companyId, provider: 'HELLOASSO', type: 'BANKING' },
     select: { config: true },
   })
-  const fromConnection = cutoverIn(integration?.config)
+  const fromConnection = cutoverDateIn(integration?.config)
   if (fromConnection) return fromConnection
   const account = await prisma.bankAccount.findFirst({
     where: { bankConnection: { companyId, provider: 'HELLOASSO' } },
     orderBy: { createdAt: 'desc' },
     select: { providerData: true },
   })
-  return cutoverIn(account?.providerData)
+  return cutoverDateIn(account?.providerData)
 }
 
 function payoutWhere(companyId: string, cutover: string): Prisma.BankTransactionWhereInput {

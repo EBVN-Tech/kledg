@@ -259,12 +259,12 @@ describe.skipIf(!available)('company settings routes', () => {
     it.each(['law-1901', 'LAW-1905', 1905])('refuses the worship regime %j with a French 400', async (worshipRegime) => {
       const response = await patch({ legalType: 'ASSOCIATION', worshipRegime })
       expect(response.status).toBe(400)
-      expect(await errorOf(response)).toMatch(/Régime d'exercice du culte inconnu\./)
+      expect(await errorOf(response)).toMatch(/Régime de culte inconnu\./)
       expect(await storedRegime()).toBeNull()
     })
 
     it('refuses a worship regime for a company that is not an association, judged on the legal type sent, else stored', async () => {
-      const message = "Le régime d'exercice du culte ne concerne que les associations."
+      const message = 'Le régime de culte ne concerne que les associations.'
       const expectRefused = async (body: object) => {
         const response = await patch(body)
         expect(response.status).toBe(400)

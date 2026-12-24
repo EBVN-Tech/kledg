@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }))
 vi.mock('next/navigation', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/components/features/deadlines/deadline-settings-card', () => ({ Deadl
 vi.mock('@/components/features/invoices/invoice-numbering-card', () => ({ InvoiceNumberingCard: () => null }))
 vi.mock('@/components/features/accounting/account-combobox', () => ({ AccountCombobox: () => null }))
 
+import { CompanyAccessProvider } from '@/components/features/companies/company-access'
 import CompanyInformationsPage from '../page'
 
 const base = {
@@ -200,34 +202,22 @@ describe('Informations page, capital card', () => {
 })
 
 describe('Informations page, worship regime', () => {
-  const FIELD = 'Exercice d\'un culte'
+  const GROUP = 'Régime de culte'
+  const NONE = 'Aucun'
   const CULTUELLE = 'Association cultuelle (loi de 1905)'
   const MIXED = 'Association loi 1901 qui exerce aussi un culte (loi de 1907)'
-  const NOTICE = 'Kledg ne présente pas encore les activités cultuelles séparément dans les états (ANC 2018-06 art. 531-2).'
+  const HINT = "D'après les statuts de l'association. Laissez «\u00a0Aucun\u00a0» si elle n'exerce pas de culte."
+  const NOTE =
+    'Le règlement ANC 2018-06 (art. 531-2) demande de présenter à part les activités cultuelles dans les comptes. Kledg ne le fait pas encore\u00a0: préparez cette présentation en dehors de Kledg.'
+  const UNSAVED = 'Modifications non enregistrées'
 
-  const field = () => screen.findByRole('combobox', { name: FIELD })
+  const group = () => screen.findByRole('radiogroup', { name: GROUP })
+  const radio = (name: string) => screen.getByRole('radio', { name })
+  /** The text content, no-break spaces kept (the default normalizer turns them into spaces). */
+  const exact = (text: string) => (_: string, element: Element | null) => element?.tagName === 'P' && element.textContent === text
 
-  async function chooseRegime(user: ReturnType<typeof userEvent.setup>, option: string) {
-    await user.click(await field())
-    await user.click(await screen.findByRole('option', { name: option }))
-  }
-
-  it('offers an association without a regime the three choices, "Aucun" selected', async () => {
-    const user = userEvent.setup()
-    render(<CompanyInformationsPage />)
-    expect(await field()).toHaveTextContent('Aucun')
-    await user.click(await field())
-    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Aucun', CULTUELLE, MIXED])
-  })
-
-  it('shows no regime field for a company', async () => {
-    company = { ...base, legalType: 'SAS', rna: null }
-    render(<CompanyInformationsPage />)
-    expect(await screen.findByRole('combobox', { name: 'Forme juridique' })).toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: FIELD })).toBeNull()
-  })
-
-  it('saves the chosen regime, shows it after a reload, and saves null for "Aucun"', async () => {
+  /** PATCH stores the body, so that a reload reads it back. */
+  function persist() {
     fetchMock.mockImplementation(async (input, init) => {
       if (init?.method === 'PATCH') {
         company = { ...company, ...JSON.parse(String(init.body)) }
@@ -235,44 +225,103 @@ describe('Informations page, worship regime', () => {
       }
       return Response.json(String(input) === '/api/companies/c1' ? company : [])
     })
-    const user = userEvent.setup()
-    const first = render(<CompanyInformationsPage />)
-    await chooseRegime(user, CULTUELLE)
-    await user.click(saveButton())
-    await waitFor(() => expect(patchBody()).toMatchObject({ worshipRegime: 'law-1905' }))
-    first.unmount()
+  }
 
+  async function save(user: ReturnType<typeof userEvent.setup>) {
     fetchMock.mockClear()
-    render(<CompanyInformationsPage />)
-    expect(await field()).toHaveTextContent(CULTUELLE)
-    await chooseRegime(user, 'Aucun')
     await user.click(saveButton())
-    await waitFor(() => expect(patchBody()).toMatchObject({ worshipRegime: null }))
+    await waitFor(() => expect(screen.queryByText(UNSAVED)).toBeNull())
+  }
+
+  it('offers an association without a regime exactly three choices, "Aucun" checked, without a note', async () => {
+    render(<CompanyInformationsPage />)
+    await group()
+    expect(screen.getAllByRole('radio')).toEqual([radio(NONE), radio(CULTUELLE), radio(MIXED)])
+    expect(radio(NONE)).toBeChecked()
+    expect(screen.queryByText(exact(NOTE))).toBeNull()
   })
 
-  it('says for the 1907 regime only that worship activities are not presented separately', async () => {
-    company = { ...base, worshipRegime: 'law-1907' }
-    const user = userEvent.setup()
+  it.each([
+    ['law-1905', CULTUELLE],
+    ['law-1907', MIXED],
+  ])('loads the stored regime %s with its choice checked', async (worshipRegime, choice) => {
+    company = { ...base, worshipRegime }
     render(<CompanyInformationsPage />)
-    expect(await field()).toHaveAccessibleDescription(NOTICE)
-    for (const other of [CULTUELLE, 'Aucun']) {
-      await chooseRegime(user, other)
-      expect(screen.queryByText(NOTICE)).toBeNull()
+    await group()
+    expect(radio(choice)).toBeChecked()
+  })
+
+  it.each([['SAS'], [null]])('shows no regime field for the legal form %s', async (legalType) => {
+    company = { ...base, legalType, rna: null }
+    render(<CompanyInformationsPage />)
+    expect(await screen.findByRole('combobox', { name: 'Forme juridique' })).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: GROUP })).toBeNull()
+    expect(screen.queryByText(GROUP)).toBeNull()
+  })
+
+  it('saves the chosen regime and null for "Aucun", the choice staying checked, also after a reload', async () => {
+    persist()
+    const user = userEvent.setup()
+    const first = render(<CompanyInformationsPage />)
+    await group()
+    await user.click(radio(CULTUELLE))
+    await save(user)
+    expect(patchBody()).toMatchObject({ worshipRegime: 'law-1905' })
+    expect(radio(CULTUELLE)).toBeChecked()
+
+    first.unmount()
+    render(<CompanyInformationsPage />)
+    await group()
+    expect(radio(CULTUELLE)).toBeChecked()
+    await user.click(radio(NONE))
+    await save(user)
+    expect(patchBody()).toMatchObject({ worshipRegime: null })
+    expect(radio(NONE)).toBeChecked()
+  })
+
+  it('shows the note as soon as 1907 is chosen, in a live region already there, and for no other choice', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<CompanyInformationsPage />)
+    await group()
+    const live = container.querySelector('[aria-live="polite"]')
+    expect(live).toBeEmptyDOMElement()
+    await user.click(radio(MIXED))
+    expect(screen.getByRole('note')).toHaveTextContent(NOTE.replace('\u00a0', ' '))
+    expect(live).toContainElement(screen.getByText(exact(NOTE)))
+    for (const other of [CULTUELLE, NONE]) {
+      await user.click(radio(other))
+      expect(screen.queryByText(exact(NOTE))).toBeNull()
     }
   })
 
-  it('clears the regime when the form leaves Association', async () => {
-    company = { ...base, worshipRegime: 'law-1907' }
+  it('leaves no unsaved bar after choosing 1907 then "Aucun" again', async () => {
     const user = userEvent.setup()
     render(<CompanyInformationsPage />)
-    await field()
+    await group()
+    await user.click(radio(MIXED))
+    expect(screen.getByText(UNSAVED)).toBeInTheDocument()
+    await user.click(radio(NONE))
+    await waitFor(() => expect(screen.queryByText(UNSAVED)).toBeNull())
+  })
+
+  it('keeps the choice while the form changes and back, and never sends a regime when saving as SAS', async () => {
+    company = { ...base, worshipRegime: 'law-1907' }
+    persist()
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    await group()
     await chooseForm(user, /^SAS /)
-    expect(screen.queryByRole('combobox', { name: FIELD })).toBeNull()
+    expect(screen.queryByRole('radiogroup', { name: GROUP })).toBeNull()
+    expect(screen.queryByText(exact(NOTE))).toBeNull()
     await chooseForm(user, /^Association$/)
-    expect(await field()).toHaveTextContent('Aucun')
+    expect(radio(MIXED)).toBeChecked()
+
     await chooseForm(user, /^SAS /)
-    await user.click(saveButton())
-    await waitFor(() => expect(patchBody()).toMatchObject({ legalType: 'SAS', worshipRegime: null }))
+    await save(user)
+    expect(patchBody()).toMatchObject({ legalType: 'SAS', worshipRegime: null })
+    // Cleared by the save: coming back later shows "Aucun"
+    await chooseForm(user, /^Association$/)
+    expect(radio(NONE)).toBeChecked()
   })
 
   it('sends no regime for a company that never had one', async () => {
@@ -283,5 +332,67 @@ describe('Informations page, worship regime', () => {
     await user.click(saveButton())
     await waitFor(() => expect(patchBody()).toMatchObject({ legalType: 'SARL' }))
     expect(patchBody()).not.toHaveProperty('worshipRegime')
+  })
+
+  it('shows the server message of a refused save and keeps the choice and the unsaved bar', async () => {
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'PATCH') return Response.json({ error: 'Régime de culte inconnu.' }, { status: 400 })
+      return Response.json(String(input) === '/api/companies/c1' ? company : [])
+    })
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    await group()
+    await user.click(radio(CULTUELLE))
+    await user.click(saveButton())
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Régime de culte inconnu.'))
+    expect(radio(CULTUELLE)).toBeChecked()
+    expect(screen.getByText(UNSAVED)).toBeInTheDocument()
+  })
+
+  it('shows the stored choice with the three radios disabled without settings:update', async () => {
+    company = { ...base, worshipRegime: 'law-1905' }
+    render(
+      <CompanyAccessProvider value={{ granted: {}, roleLabel: 'Lecture seule' }}>
+        <CompanyInformationsPage />
+      </CompanyAccessProvider>,
+    )
+    await group()
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    for (const choice of screen.getAllByRole('radio')) expect(choice).toBeDisabled()
+    expect(radio(CULTUELLE)).toBeChecked()
+  })
+
+  it('is reached by Tab between the RNA and the sector, moves with the arrows and selects on a click on the text', async () => {
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    await group()
+    await user.click(screen.getByLabelText('Numéro RNA'))
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Aide\u00a0: Régime de culte' })).toHaveFocus()
+    await user.tab()
+    expect(radio(NONE)).toHaveFocus()
+    await user.keyboard('{ArrowDown>}')
+    await waitFor(() => expect(radio(CULTUELLE)).toBeChecked())
+    await user.keyboard('{/ArrowDown}')
+    await user.tab()
+    expect(screen.getByRole('button', { name: /Secteur d'activité/ })).toHaveFocus()
+    await user.click(screen.getByText(MIXED))
+    expect(radio(MIXED)).toBeChecked()
+  })
+
+  it('names the group, describes it with the hint and the 1907 note, and names each radio by its choice alone', async () => {
+    const user = userEvent.setup()
+    render(<CompanyInformationsPage />)
+    const field = await group()
+    expect(field).toHaveAccessibleName(GROUP)
+    expect(field).toHaveAccessibleDescription(HINT.replace(/\u00a0/g, ' '))
+    expect(radio(NONE)).toHaveAccessibleName(NONE)
+    expect(radio(NONE)).toHaveAccessibleDescription('')
+    expect(radio(CULTUELLE)).toHaveAccessibleName(CULTUELLE)
+    expect(radio(CULTUELLE)).toHaveAccessibleDescription("L'exercice d'un culte est son seul objet.")
+    expect(radio(MIXED)).toHaveAccessibleName(MIXED)
+    expect(radio(MIXED)).toHaveAccessibleDescription("Le culte est une de ses activités, à côté d'autres.")
+    await user.click(radio(MIXED))
+    expect(field).toHaveAccessibleDescription(`${HINT} ${NOTE}`.replace(/\u00a0/g, ' '))
   })
 })

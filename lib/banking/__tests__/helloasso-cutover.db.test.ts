@@ -176,8 +176,31 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
     expect((await connect('2026-03-01')).status).toBe(200)
   })
 
-  it('takes the payments of one payout together, and ignores a payout more than 10 days before the cutover', async () => {
-    stubHelloAsso(() => [paidOut(901, '2026-02-25', 7001), paidOut(902, '2026-02-25', 7001), paidOut(903, '2026-02-18', 7000)])
+  it('takes the payments of one payout together', async () => {
+    stubHelloAsso(() => [paidOut(901, '2026-02-25', 7001), paidOut(902, '2026-02-25', 7001)])
+    await credit('2026-02-26')
+
+    expect((await connect('2026-03-01')).status).toBe(200)
+  })
+
+  it('does not let the late transfer of an older payout hide a missing one, and names the missing payout', async () => {
+    stubHelloAsso(() => [paidOut(901, '2026-02-18', 7000), paidOut(902, '2026-02-24', 7001)])
+    await credit('2026-02-24')
+
+    expect(await connect('2026-03-01')).toEqual({ status: 409, body: { error: notReceived('24/02/2026', '01/03/2026') } })
+    expect(await nothingCreated()).toEqual(NOTHING)
+  })
+
+  it('accepts an older and a recent payout once each has its transfer', async () => {
+    stubHelloAsso(() => [paidOut(901, '2026-02-18', 7000), paidOut(902, '2026-02-24', 7001)])
+    await credit('2026-02-24')
+    await credit('2026-02-26')
+
+    expect((await connect('2026-03-01')).status).toBe(200)
+  })
+
+  it('does not give an older payout a transfer received more than 10 days after it', async () => {
+    stubHelloAsso(() => [paidOut(901, '2026-02-12', 7000), paidOut(902, '2026-02-24', 7001)])
     await credit('2026-02-26')
 
     expect((await connect('2026-03-01')).status).toBe(200)

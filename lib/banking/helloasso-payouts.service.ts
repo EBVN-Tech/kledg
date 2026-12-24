@@ -9,7 +9,8 @@
  * - a payout is a credit of a bank account other than the HelloAsso one, whose
  *   label names HelloAsso, dated on or after the cutover;
  * - the cutover outlives a disconnection (BankAccount.providerData), so a
- *   payout stays refused to donation rules (rule-executor.ts).
+ *   payout stays refused to donation rules, applied (rule-executor.ts) or
+ *   kept from the reconciliation dialog (reconciliation/service.ts).
  */
 
 import type { Prisma } from '@prisma/client'
@@ -36,6 +37,10 @@ export interface HelloAssoPayoutsOutcome {
 }
 
 const PAYOUT_FAILED = 'Impossible de comptabiliser ce versement HelloAsso\u00a0: une erreur inattendue est survenue.'
+
+/** Why a donation rule is refused on a HelloAsso payout. */
+export const payoutDonationRuleMessage = (ruleName: string) =>
+  `La règle « ${ruleName} » est une règle de don\u00a0: depuis la date de bascule, un versement HelloAsso solde le compte HelloAsso (467), ses dons sont déjà comptabilisés un par un.`
 
 /**
  * The cutover date of the company (null when it never connected HelloAsso):

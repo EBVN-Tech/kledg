@@ -39,7 +39,7 @@ Une règle correspond à une transaction quand **toutes** ses conditions sont re
 | --- | --- |
 | File de la page **Rapprochement** | Chaque transaction affiche les règles actives qui lui correspondent ; un clic sur la règle crée l'écriture. |
 | Bouton **Appliquer les règles** (page Rapprochement) et outil MCP `run_rules` | Toutes les règles actives, sur les transactions à rapprocher de l'exercice en cours. |
-| **Actualiser** (en-tête de l'application) | Seulement les règles où **Créer automatiquement l'écriture** est coché. Les autres restent des suggestions. |
+| **Actualiser** (en-tête de l'application) | Seulement les règles où **Créer automatiquement l'écriture** est coché, sur les transactions de l'exercice ouvert le plus récent, et de chaque exercice ouvert pour le compte HelloAsso. Les autres restent des suggestions. |
 
 Quand plusieurs règles correspondent à une même transaction, Kledg retient la priorité la plus haute, puis la règle la plus précise (celle qui a le plus de conditions).
 

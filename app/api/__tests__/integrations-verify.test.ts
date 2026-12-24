@@ -152,7 +152,7 @@ describe('API /api/integrations/verify', () => {
     const data = await response.json()
 
     expect(response.status).toBe(400)
-    expect(data.error).toBe('provider: Choisissez le fournisseur : Qonto, Ponto ou Stripe.')
+    expect(data.error).toBe('provider: Choisissez le fournisseur : Qonto, Ponto, Stripe ou HelloAsso.')
   })
 
   it('should return 400 if credentials are missing', async () => {
@@ -207,5 +207,41 @@ describe('API /api/integrations/verify', () => {
 
     expect(response.status).toBe(403)
     expect(createProvider).not.toHaveBeenCalled()
+  })
+
+  describe('HelloAsso', () => {
+    const config = { organizationSlug: 'les-amis-du-quartier', cutoverDate: '2026-03-01' }
+    const credentials = { clientId: 'the-id', clientSecret: 'the-secret' }
+    const verify = (body: Record<string, unknown>) =>
+      POST(
+        new NextRequest('http://localhost/api/integrations/verify', {
+          method: 'POST',
+          body: JSON.stringify({ companyId: 'company-1', provider: 'HELLOASSO', credentials, ...body }),
+        }),
+        { params: Promise.resolve({}) },
+      )
+
+    it('checks the credentials against the association of the given slug', async () => {
+      createProvider.mockReturnValue({ listAccounts: vi.fn().mockResolvedValue([{}]) } as unknown as ReturnType<typeof createBankProvider>)
+
+      const response = await verify({ config })
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ valid: true, organization: { bankAccountsCount: 1 } })
+      expect(createProvider).toHaveBeenCalledWith('HELLOASSO', credentials, { config })
+    })
+
+    it.each([
+      ['no settings', undefined],
+      ['no cutover date', { organizationSlug: 'les-amis' }],
+      ['no organisation slug', { cutoverDate: '2026-03-01' }],
+      ['the slug ..', { ...config, organizationSlug: '..' }],
+      ['the slug a/b', { ...config, organizationSlug: 'a/b' }],
+    ])('answers 400 with %s, before any call to HelloAsso', async (_label, settings) => {
+      const response = await verify({ config: settings })
+
+      expect(response.status).toBe(400)
+      expect(createProvider).not.toHaveBeenCalled()
+    })
   })
 })

@@ -1,6 +1,6 @@
 /**
  * Creates a bank integration from credentials typed by the user (Qonto API
- * key, Ponto client). Invariant: one integration per company and provider,
+ * key, Ponto client, Stripe key, HelloAsso API client). Invariant: one integration per company and provider,
  * checked under an advisory lock so two submissions cannot both create one;
  * secrets are always stored encrypted with the instance key.
  */
@@ -12,12 +12,14 @@ import { ConflictError } from '@/lib/accounting/errors'
 import { optionalText } from '@/lib/api/zod-fields'
 import { requireEncryptionKey, sealCredentials, SECRET_FIELDS } from '@/lib/banking/credentials'
 import { BANK_PROVIDER_LABELS } from '@/lib/banking/links'
+import { assertHelloAssoConnectable } from '@/lib/banking/helloasso-setup.service'
+import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/provider'
 import { IntegrationFeature } from '@/lib/integrations/types'
 import { INTEGRATION_SELECT, type IntegrationView } from '@/lib/integrations/list-integrations.service'
 
 /** Providers whose credentials are typed in Kledg (Revolut goes through OAuth). */
-export const TypedCredentialsProvider = z.enum(['QONTO', 'PONTO', 'STRIPE'], {
-  message: 'Fournisseur non pris en charge : choisissez Qonto, Ponto ou Stripe.',
+export const TypedCredentialsProvider = z.enum(['QONTO', 'PONTO', 'STRIPE', 'HELLOASSO'], {
+  message: 'Fournisseur non pris en charge\u00a0: choisissez Qonto, Ponto, Stripe ou HelloAsso.',
 })
 
 /**
@@ -36,7 +38,22 @@ export const StripeConnectionConfig = z.object({
 })
 export type StripeConnectionConfig = z.infer<typeof StripeConnectionConfig>
 
-/** Credentials typed by the user (Qonto: login, secretKey; Ponto: clientId, clientSecret). */
+const accountCode = z.string().trim().min(1).max(20).optional()
+
+/**
+ * Settings of a HelloAsso connection: the association, the cutover date and,
+ * per type of payment, the account its rule credits. A type without an account
+ * gets no rule. Donations have no choice: 75411 (ANC 2018-06, art. 320-2).
+ */
+export const HelloAssoConnectionConfig = HelloAssoConfigSchema.extend({
+  accounts: z.object({ membership: accountCode, event: accountCode, shop: accountCode, other: accountCode }).default({}),
+})
+export type HelloAssoConnectionConfig = z.infer<typeof HelloAssoConnectionConfig>
+
+/** The providers that have settings, kept on Integration.config. */
+const CONNECTION_CONFIGS = { STRIPE: StripeConnectionConfig, HELLOASSO: HelloAssoConnectionConfig } as const
+
+/** Credentials typed by the user (Qonto: login, secretKey; Ponto and HelloAsso: clientId, clientSecret). */
 export const TypedCredentials = z.record(z.string(), z.string().max(500, '500 caractères au maximum'), {
   message: 'Saisissez les identifiants de la connexion.',
 })
@@ -45,15 +62,23 @@ export const IntegrationFeatures = z
   .array(z.enum(IntegrationFeature, { message: 'Fonctionnalité inconnue : choisissez BANKING_ACCOUNTS ou BANKING_TRANSACTIONS.' }))
   .max(10)
 
-export const CreateIntegrationSchema = z.object({
-  provider: TypedCredentialsProvider,
-  type: z.literal('BANKING', { message: 'Seules les connexions bancaires (BANKING) sont prises en charge.' }),
-  name: optionalText(100),
-  credentials: TypedCredentials,
-  features: IntegrationFeatures.optional(),
-  /** Stripe only: settings of the connection. */
-  config: StripeConnectionConfig.optional(),
-})
+export const CreateIntegrationSchema = z
+  .object({
+    provider: TypedCredentialsProvider,
+    type: z.literal('BANKING', { message: 'Seules les connexions bancaires (BANKING) sont prises en charge.' }),
+    name: optionalText(100),
+    credentials: TypedCredentials,
+    features: IntegrationFeatures.optional(),
+    /** Stripe and HelloAsso only: settings of the connection, checked for the provider. */
+    config: z.record(z.string(), z.unknown(), { message: 'Saisissez les réglages de la connexion.' }).optional(),
+  })
+  .transform(({ config, ...body }, ctx) => {
+    if (body.provider !== 'STRIPE' && body.provider !== 'HELLOASSO') return { ...body, config: undefined }
+    const parsed = CONNECTION_CONFIGS[body.provider].safeParse(config ?? {})
+    if (parsed.success) return { ...body, config: parsed.data }
+    for (const issue of parsed.error.issues) ctx.addIssue({ code: 'custom', message: issue.message, path: ['config', ...issue.path] })
+    return z.NEVER
+  })
 export type CreateIntegrationInput = z.infer<typeof CreateIntegrationSchema>
 
 export async function createIntegration(
@@ -65,6 +90,8 @@ export async function createIntegration(
   const storedCredentials = sealCredentials(provider, input.credentials, encryptionKey, companyId)
   const hasSecret = SECRET_FIELDS[provider].some((field) => typeof storedCredentials[field] === 'string')
   const features = [...new Set(input.features ?? [])]
+  const helloAsso = provider === 'HELLOASSO' ? HelloAssoConnectionConfig.parse(input.config ?? {}) : null
+  const config = provider === 'STRIPE' ? StripeConnectionConfig.parse(input.config ?? {}) : helloAsso
 
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:integration:${companyId}:${provider}`}))`
@@ -75,6 +102,11 @@ export async function createIntegration(
         `${BANK_PROVIDER_LABELS[provider] ?? provider} est déjà connecté pour cette société : modifiez la connexion existante.`,
       )
     }
+    if (helloAsso) {
+      await assertHelloAssoConnectable(tx, companyId, helloAsso)
+      // A renewed connection has read nothing yet: its first read goes back before the cutover again (sync.ts)
+      await tx.bankAccount.updateMany({ where: { bankConnection: { companyId, provider } }, data: { lastSyncedAt: null } })
+    }
     return tx.integration.create({
       data: {
         companyId,
@@ -84,7 +116,7 @@ export async function createIntegration(
         credentials: storedCredentials as Prisma.InputJsonValue,
         credentialsEncrypted: hasSecret,
         status: 'active',
-        ...(provider === 'STRIPE' ? { config: StripeConnectionConfig.parse(input.config ?? {}) } : {}),
+        ...(config ? { config } : {}),
         featureConfigs: { create: features.map((feature) => ({ feature, enabled: true })) },
       },
       select: INTEGRATION_SELECT,

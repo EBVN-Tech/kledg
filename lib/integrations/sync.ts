@@ -33,13 +33,15 @@ import { shouldStoreTransaction, type BankProvider, type BankProviderId } from '
 import { supersededAccounts } from '@/lib/banking/sync-rules'
 import { suggestReceiptMatches } from '@/lib/receipts/suggest-receipts.service'
 import { ensureStripeLedgerAccount, stripeBalanceAccountOf } from '@/lib/banking/stripe-setup.service'
+import { ensureHelloAssoLedgerAccount } from '@/lib/banking/helloasso-setup.service'
 import { ledgerCodePickerForNewBankAccounts } from '@/lib/banking/ledger-account'
 import { storeSyncedTransactions } from '@/lib/banking/store-synced-transactions.service'
 import { earliestExpiry } from '@/lib/banking/consent'
 import { errorReason } from '@/lib/banking/errors'
 import { AccountingError } from '@/lib/accounting/errors'
 import { centsToDecimal, toCents } from '@/lib/utils/money'
-import { addUtcDays, todayUtc } from '@/lib/utils/date'
+import { addUtcDays, isoDateToUtc, todayUtc } from '@/lib/utils/date'
+import { cutoverDateIn, twelveMonthsBefore } from '@/lib/banking/providers/helloasso/provider'
 import { bankSyncPause, bankSyncPausedMessage } from '@/lib/banking/sync-pause'
 
 const UNREADABLE_CREDENTIALS_MESSAGE =
@@ -182,11 +184,7 @@ async function syncAccounts(
     ).map((a) => a.externalAccountId),
   )
   // Read once, only when this sync creates an account
-  const ledgerCodeFor = accounts.some((a) => !known.has(a.externalId))
-    ? integration.provider === 'STRIPE'
-      ? await stripeLedgerCodePicker(integration)
-      : await ledgerCodePickerForNewBankAccounts(integration.companyId)
-    : () => null
+  const ledgerCodeFor = accounts.some((a) => !known.has(a.externalId)) ? await ledgerCodePickerFor(integration) : () => null
 
   for (const account of accounts) {
     try {
@@ -253,6 +251,20 @@ async function syncAccounts(
 }
 
 /**
+ * The ledger account of a new account of the connection: the Stripe or the
+ * HelloAsso one for the money these hold, else a 512 account of the company.
+ */
+async function ledgerCodePickerFor(integration: IntegrationWithFeatures): Promise<(currency: string) => string | null> {
+  if (integration.provider === 'STRIPE') return stripeLedgerCodePicker(integration)
+  if (integration.provider === 'HELLOASSO') {
+    // HelloAsso pays in euros only: its one account is mapped to 467100, never to a bank account
+    const code = await ensureHelloAssoLedgerAccount(integration.companyId)
+    return () => code
+  }
+  return ledgerCodePickerForNewBankAccounts(integration.companyId)
+}
+
+/**
  * A Stripe balance in euros is mapped to the Stripe account of the
  * connection (517100, or 467100, created if needed); another currency is
  * not posted from its amount (#131) and stays unmapped.
@@ -297,17 +309,19 @@ async function syncTransactions(
   const result: SyncResult = { success: true, itemsSynced: 0, matched: 0, errors: [] }
   const resources = await prisma.integrationResource.findMany({
     where: { integrationId: integration.id, resourceType: 'bank_account', shouldSync: true },
-    include: { bankAccount: { select: { id: true, iban: true, bankConnectionId: true, supersededById: true } } },
+    include: { bankAccount: { select: { id: true, iban: true, bankConnectionId: true, supersededById: true, lastSyncedAt: true } } },
   })
 
   const maxDays = maxDaysOption || syncMaxDays()
   const since = syncSince(integration.lastSyncAt, maxDays, now)
+  const cutover = integration.provider === 'HELLOASSO' ? cutoverDateIn(integration.config) : null
 
   for (const resource of resources) {
     const bankAccount = resource.bankAccount
     if (!bankAccount || bankAccount.supersededById) continue
     try {
-      const incoming = (await provider.syncTransactions(resource.externalId, since)).filter((tx) =>
+      const from = cutover ? helloAssoSince(cutover, integration.lastSyncAt, bankAccount.lastSyncedAt, since) : since
+      const incoming = (await provider.syncTransactions(resource.externalId, from)).filter((tx) =>
         shouldStoreTransaction(provider.id, tx),
       )
       const stored = await storeSyncedTransactions({ ...bankAccount, companyId: integration.companyId }, incoming)
@@ -323,6 +337,19 @@ async function syncTransactions(
     }
   }
   return result
+}
+
+/**
+ * First day of HelloAsso payments to read. HelloAsso filters on the payment
+ * date, and a payment made before the cutover may be paid out after it: until
+ * a read of this connection succeeded, from 12 months before the cutover.
+ * Then `usual`, never later than the last successful read of the account
+ * (Integration.lastSyncAt also moves when a sync fails).
+ */
+function helloAssoSince(cutover: string, connectionSyncedAt: Date | null, accountSyncedAt: Date | null, usual: Date): Date {
+  if (!connectionSyncedAt || !accountSyncedAt) return twelveMonthsBefore(isoDateToUtc(cutover))
+  const lastRead = todayUtc(accountSyncedAt)
+  return lastRead < usual ? lastRead : usual
 }
 
 /** SYNC_MAX_DAYS (1 to 3650), else 90. */

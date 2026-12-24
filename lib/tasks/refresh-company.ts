@@ -8,6 +8,7 @@ import { errorReason } from '@/lib/banking/errors'
 import { plural } from '@/lib/utils/plural'
 import { pickRule } from '@/lib/transactions/rule-matcher'
 import { ApprovedStateChangedError } from '@/lib/approved-state/guard'
+import type { HelloAssoPayoutsOutcome } from '@/lib/banking/helloasso-payouts.service'
 
 export interface RefreshCompanyResult {
   bankSync: { success: boolean; message: string; accountsSynced: number }
@@ -166,6 +167,17 @@ export async function refreshCompany(
     logger.error(`Stripe invoice payments failed for company ${companyId}:`, error)
   }
 
+  // And the HelloAsso payouts received at the bank from the cutover on, which
+  // settle the HelloAsso account before a donation rule would see them.
+  let helloAssoPayouts: HelloAssoPayoutsOutcome = { booked: 0, failures: [] }
+  try {
+    const { bookHelloAssoPayouts } = await import('@/lib/banking/helloasso-payouts.service')
+    helloAssoPayouts = await bookHelloAssoPayouts(companyId)
+  } catch (error) {
+    if (error instanceof ApprovedStateChangedError) throw error
+    logger.error(`HelloAsso payouts failed for company ${companyId}:`, error)
+  }
+
   // Step 2: apply the rules marked "Créer automatiquement l'écriture" to the
   // unreconciled transactions of the active fiscal year. The other rules stay
   // suggestions in the Rapprochement queue (lib/transactions/rule-matcher.ts).
@@ -193,6 +205,8 @@ export async function refreshCompany(
           },
         },
         reconciled: false,
+        // A payout that could not be booked is left to the treasurer, not to another rule
+        id: { notIn: helloAssoPayouts.failures.map((failure) => failure.transactionId) },
         // Pending, declined or reversed operations are never posted (#118)
         AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE],
         ...dateFilter,
@@ -204,7 +218,7 @@ export async function refreshCompany(
 
     // Rules are read once for the run, not once per transaction
     const matchRules = transactions.length > 0 ? await loadRuleMatcher(companyId) : () => []
-    let processed = 0
+    let processed = helloAssoPayouts.booked
     let failed = 0
     let skipped = 0
     const failures: Array<{ transactionId: string; error: string }> = []
@@ -212,6 +226,7 @@ export async function refreshCompany(
       failed++
       if (failures.length < MAX_REPORTED_FAILURES) failures.push({ transactionId, error })
     }
+    for (const failure of helloAssoPayouts.failures) recordFailure(failure.transactionId, failure.error)
     for (const transaction of transactions) {
       try {
         const rule = pickRule(matchRules(transaction).filter((match) => match.autoCreate))

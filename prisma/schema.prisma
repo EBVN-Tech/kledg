@@ -575,6 +575,7 @@ enum BankingProvider {
   REVOLUT // Revolut Business direct API (OAuth, certificate)
   PONTO // Ponto aggregator (custom integration, other banks)
   STRIPE // Stripe balance (restricted API key, read only)
+  HELLOASSO // HelloAsso payments of an association (client credentials, read only)
   MANUAL // No API: statements imported from files
 }
 
@@ -598,6 +599,7 @@ enum IntegrationProvider {
   PONTO
   STRIPE
   IMAP
+  HELLOASSO
 }
 
 enum IntegrationFeature {

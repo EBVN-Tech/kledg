@@ -30,7 +30,7 @@ export const QONTO_CREDENTIALS_REFUSED = "Qonto refuse ces identifiants : véri
 export const UNEXPECTED_BANK_ERROR_MESSAGE =
   'Une erreur inattendue a interrompu la synchronisation. Réessayez dans quelques minutes.'
 
-export type BankProviderName = 'Qonto' | 'Ponto' | 'Revolut' | 'Stripe'
+export type BankProviderName = 'Qonto' | 'Ponto' | 'Revolut' | 'Stripe' | 'HelloAsso'
 
 /** What to do when a provider refuses the access, per provider. */
 const AUTHORIZATION_HINTS: Record<BankProviderName, string> = {
@@ -38,6 +38,8 @@ const AUTHORIZATION_HINTS: Record<BankProviderName, string> = {
   Ponto: "Ponto refuse l'accès : vérifiez l'identifiant et le secret de l'intégration Ponto, ou renouvelez l'accès à votre banque.",
   Revolut: "Revolut refuse l'accès : autorisez de nouveau Kledg dans Revolut Business.",
   Stripe: "Stripe refuse l'accès : vérifiez la clé restreinte dans le Dashboard Stripe, puis mettez-la à jour depuis la page Banque.",
+  HelloAsso:
+    "HelloAsso refuse l'accès\u00a0: vérifiez l'identifiant et le secret de l'API de l'association, puis mettez-les à jour depuis la page Banque.",
 }
 
 /** Provider error codes with a message of their own. */
@@ -49,6 +51,7 @@ const KNOWN_CODES: Record<string, (provider: BankProviderName) => AccountingErro
     new BankAuthorizationError(`L'accès de ${p} à votre banque a expiré : renouvelez-le depuis la page Banque.`),
   invalid_client: (p) => new BankAuthorizationError(AUTHORIZATION_HINTS[p]),
   invalid_grant: (p) => new BankAuthorizationError(AUTHORIZATION_HINTS[p]),
+  unauthorized_client: (p) => new BankAuthorizationError(AUTHORIZATION_HINTS[p]),
 }
 
 export interface ProviderFailure {

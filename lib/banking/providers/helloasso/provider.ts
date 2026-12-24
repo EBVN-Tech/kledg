@@ -1,0 +1,89 @@
+/**
+ * HelloAsso adapter: the payments an association receives, as the lines of
+ * one HelloAsso account (one euro account, its organization slug as id, no
+ * IBAN). Read only. The balance is what HelloAsso has not paid out yet.
+ */
+
+import { z } from 'zod'
+import { ValidationError } from '@/lib/accounting/errors'
+import { errorReason } from '@/lib/banking/errors'
+import { addUtcDays, isIsoDate, todayUtc } from '@/lib/utils/date'
+import { fromCents, toCents } from '@/lib/utils/money'
+import type { BankProvider, ConnectionHealth, ProviderAccount, ProviderBalance, ProviderTransaction } from '../types'
+import { HelloAssoClient, type HelloAssoClientOptions } from './client'
+import { mapHelloAssoPayment } from './map'
+
+/** Settings of a connection (Integration.config). */
+const HelloAssoConfigSchema = z.object({
+  organizationSlug: z.string().min(1),
+  /** Payouts before this day were booked outside the connection. */
+  cutoverDate: z.string().refine(isIsoDate),
+})
+
+/** A payment changes state or is paid out weeks after its date: always read again this far back. */
+const READ_WINDOW_DAYS = 90
+
+export class HelloAssoProvider implements BankProvider {
+  readonly id = 'HELLOASSO' as const
+  readonly kind = 'direct' as const
+  private readonly client: HelloAssoClient
+  private readonly config: z.infer<typeof HelloAssoConfigSchema>
+  private readonly now: () => Date
+
+  constructor(credentials: HelloAssoClientOptions, config: unknown) {
+    if (!credentials.clientId || !credentials.clientSecret) {
+      throw new ValidationError("Les identifiants HelloAsso sont incomplets\u00a0: saisissez l'identifiant et le secret de l'API.")
+    }
+    const parsed = HelloAssoConfigSchema.safeParse(config)
+    if (!parsed.success) throw new ValidationError("La connexion HelloAsso n'est pas terminée.")
+    this.config = parsed.data
+    this.client = new HelloAssoClient(credentials)
+    this.now = credentials.now ?? (() => new Date())
+  }
+
+  /** Payments dated from `since`, or from 90 days ago when that is earlier. */
+  private listPayments(since?: Date) {
+    const window = addUtcDays(todayUtc(this.now()), -READ_WINDOW_DAYS)
+    return this.client.listPayments(this.config.organizationSlug, since && since < window ? since : window)
+  }
+
+  async listAccounts(): Promise<ProviderAccount[]> {
+    const { organizationSlug, cutoverDate } = this.config
+    const waiting = (await this.listPayments())
+      .filter((payment) => !payment.cashOutDate)
+      .flatMap((payment) => mapHelloAssoPayment(payment, organizationSlug, cutoverDate))
+    return [
+      {
+        externalId: organizationSlug,
+        iban: null,
+        name: 'HelloAsso',
+        currency: 'EUR',
+        balance: fromCents(waiting.reduce((cents, line) => cents + (toCents(line.amount) ?? 0), 0)),
+        providerData: { cutoverDate },
+      },
+    ]
+  }
+
+  async syncTransactions(accountExternalId: string, since?: Date): Promise<ProviderTransaction[]> {
+    const payments = await this.listPayments(since)
+    return payments.flatMap((payment) => mapHelloAssoPayment(payment, accountExternalId, this.config.cutoverDate))
+  }
+
+  async getBalances(): Promise<ProviderBalance[]> {
+    return (await this.listAccounts()).map((account) => ({
+      accountExternalId: account.externalId,
+      current: account.balance,
+      available: null,
+      currency: account.currency,
+    }))
+  }
+
+  async getConnectionHealth(): Promise<ConnectionHealth> {
+    try {
+      await this.listPayments()
+      return { lastSyncAt: null, consentExpiresAt: null, error: null }
+    } catch (error) {
+      return { lastSyncAt: null, consentExpiresAt: null, error: errorReason(error) }
+    }
+  }
+}

@@ -229,6 +229,18 @@ describe.skipIf(!available)('company settings routes', () => {
       expect((await prisma.company.findUniqueOrThrow({ where: { id: A() } })).rna).toBeNull()
     })
 
+    it('has a nullable worship regime column that only takes law-1905 and law-1907', async () => {
+      const read = () =>
+        prisma.$queryRaw<Array<{ worshipRegime: string | null }>>`SELECT "worshipRegime" FROM companies WHERE id = ${A()}`
+      const write = (value: string | null) => prisma.$executeRaw`UPDATE companies SET "worshipRegime" = ${value} WHERE id = ${A()}`
+      expect(await read()).toEqual([{ worshipRegime: null }])
+      for (const value of ['law-1905', 'law-1907', null]) {
+        await write(value)
+        expect(await read()).toEqual([{ worshipRegime: value }])
+      }
+      await expect(write('law-1901')).rejects.toThrow(/companies_worship_regime_check/)
+    })
+
     it('is refused to a viewer (403) and to a member of another company (404)', async () => {
       expect((await patch({ name: 'x' }, 'viewer')).status).toBe(403)
       expect((await patch({ name: 'x' }, 'memberB')).status).toBe(404)

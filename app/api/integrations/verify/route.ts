@@ -5,7 +5,7 @@ import { VerifyBankCredentialsSchema, verifyBankCredentials } from '@/lib/integr
 
 /**
  * POST /api/integrations/verify - Vérifie les identifiants d'un fournisseur sans les enregistrer.
- * Body: { companyId, provider, credentials }. Credentials come from the JSON
+ * Body: { companyId, provider, credentials, config? } (config: HelloAsso only). Credentials come from the JSON
  * body only (never the query string). Refused credentials answer 400 with
  * `{ valid: false, error }`, a French reason.
  */

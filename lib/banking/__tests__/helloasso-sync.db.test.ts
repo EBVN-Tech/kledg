@@ -156,4 +156,72 @@ describe.skipIf(!available)('HelloAsso sync', () => {
     expect(result.errors[0]).toContain('Réponse inattendue de HelloAsso')
     expect(await storedLines()).toEqual([])
   })
+
+  describe('period read', () => {
+    // 100 days before NOW, paid out after the cutover: older than the 90 days a sync usually reads
+    const oldPayment = {
+      ...donationAndMembership,
+      id: 905,
+      date: '2026-03-22T12:00:00+01:00',
+      cashOutDate: '2026-04-05T12:00:00+02:00',
+      items: [{ id: 51, type: 'Donation', shareAmount: 3000 }],
+    }
+    const TWELVE_MONTHS_BEFORE_CUTOVER = '2025-01-01'
+
+    /** HelloAsso filtering on the payment date; `down` makes it answer 503. Records the first day each read asks for. */
+    function stubPeriod() {
+      const api = { down: false, from: [] as string[] }
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const url = new URL(String(input))
+        if (url.pathname === '/oauth2/token') return Response.json({ access_token: 'token', expires_in: 1800 })
+        if (api.down) return new Response('down', { status: 503 })
+        const first = !url.searchParams.has('continuationToken')
+        const from = url.searchParams.get('from')!
+        if (first) api.from.push(from.slice(0, 10))
+        const data = first && Date.parse(oldPayment.date) >= Date.parse(from) ? [oldPayment] : []
+        return Response.json({ data, pagination: { continuationToken: 'next' } })
+      })
+      return api
+    }
+
+    /** The first day the last read of operations asked for. */
+    const operationsReadFrom = async (api: { from: string[] }) => {
+      api.from.length = 0
+      await syncIntegration(ids.integration, process.env.ENCRYPTION_KEY!, ['BANKING_TRANSACTIONS' as never], { now: NOW })
+      return api.from.at(-1)
+    }
+
+    const account = () =>
+      prisma.bankAccount.findFirstOrThrow({ where: { bankConnection: { companyId: ids.company } }, select: { id: true, lastSyncedAt: true } })
+
+    it('reads from 12 months before the cutover at the first sync, and stores a payment made 100 days before it', async () => {
+      const api = stubPeriod()
+
+      expect((await sync()).errors).toEqual([])
+
+      expect(api.from.at(-1)).toBe(TWELVE_MONTHS_BEFORE_CUTOVER)
+      expect((await storedLines()).map((l) => l.externalTransactionId)).toEqual(['905:51'])
+    })
+
+    it('reads the same period again after a failed first sync, then the usual one', async () => {
+      const api = stubPeriod()
+      await syncIntegration(ids.integration, process.env.ENCRYPTION_KEY!, ['BANKING_ACCOUNTS' as never], { now: NOW })
+      api.down = true
+      expect((await sync()).success).toBe(false)
+      api.down = false
+
+      expect(await operationsReadFrom(api)).toBe(TWELVE_MONTHS_BEFORE_CUTOVER)
+      expect(await operationsReadFrom(api)).toBe('2026-04-01')
+    })
+
+    it('never starts later than the last successful sync of the account', async () => {
+      const api = stubPeriod()
+      await sync()
+      await prisma.bankAccount.update({ where: { id: (await account()).id }, data: { lastSyncedAt: new Date('2025-12-12T09:00:00Z') } })
+      // The attempts since failed: the integration was synced yesterday, the account was not
+      await prisma.integration.update({ where: { id: ids.integration }, data: { lastSyncAt: new Date('2026-06-29T08:00:00Z') } })
+
+      expect(await operationsReadFrom(api)).toBe('2025-12-12')
+    })
+  })
 })

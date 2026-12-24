@@ -1,0 +1,159 @@
+/**
+ * HelloAsso payouts received at the bank. From the cutover date, the payments
+ * of HelloAsso are booked one by one on the HelloAsso account (467, "Divers
+ * comptes débiteurs et produits à recevoir"), donations on 75411 (ANC
+ * 2018-06, art. 320-2). A payout is therefore never one more donation: it
+ * settles that claim, debit bank and credit 467100, whatever its amount.
+ *
+ * Invariants:
+ * - a payout is a credit of a bank account other than the HelloAsso one, whose
+ *   label names HelloAsso, dated on or after the cutover;
+ * - the cutover outlives a disconnection (BankAccount.providerData), so a
+ *   payout stays refused to donation rules (rule-executor.ts).
+ */
+
+import type { Prisma } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import { logger } from '@/lib/logger'
+import { ConflictError, handleError, ValidationError } from '@/lib/accounting/errors'
+import { journalByCode } from '@/lib/accounting/journal-by-code'
+import { resolveBankAccountLedger } from '@/lib/banking/ledger-account'
+import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
+import { ensureHelloAssoLedgerAccount } from '@/lib/banking/helloasso-setup.service'
+import { cutoverDateIn } from '@/lib/banking/providers/helloasso/provider'
+import { createEntryAndReconcile, bankAccountMissingMessage, fiscalYearPeriods, MESSAGES } from '@/lib/reconciliation/service'
+import { checkEntryDate, fiscalYearForDate, type FiscalYearPeriod } from '@/lib/reconciliation/validation'
+import { HELLOASSO_LABEL_KEYWORD } from '@/lib/transactions/default-donation-rules'
+import { ApprovedStateChangedError } from '@/lib/approved-state/guard'
+import { isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
+import { toCents } from '@/lib/utils/money'
+
+export interface HelloAssoPayoutsOutcome {
+  /** Payouts booked as drafts. */
+  booked: number
+  /** Payouts left unreconciled, with the reason in French. */
+  failures: Array<{ transactionId: string; error: string }>
+}
+
+const PAYOUT_FAILED = 'Impossible de comptabiliser ce versement HelloAsso\u00a0: une erreur inattendue est survenue.'
+
+/**
+ * The cutover date of the company (null when it never connected HelloAsso):
+ * the one of the connection, else the one its HelloAsso account keeps after a
+ * disconnection.
+ */
+export async function helloAssoCutover(companyId: string): Promise<string | null> {
+  const integration = await prisma.integration.findFirst({
+    where: { companyId, provider: 'HELLOASSO', type: 'BANKING' },
+    select: { config: true },
+  })
+  const fromConnection = cutoverDateIn(integration?.config)
+  if (fromConnection) return fromConnection
+  const account = await prisma.bankAccount.findFirst({
+    where: { bankConnection: { companyId, provider: 'HELLOASSO' } },
+    orderBy: { createdAt: 'desc' },
+    select: { providerData: true },
+  })
+  return cutoverDateIn(account?.providerData)
+}
+
+function payoutWhere(companyId: string, cutover: string): Prisma.BankTransactionWhereInput {
+  return {
+    side: 'credit',
+    label: { contains: HELLOASSO_LABEL_KEYWORD, mode: 'insensitive' },
+    date: { gte: isoDateToUtc(cutover) },
+    bankAccount: { bankConnection: { companyId, provider: { not: 'HELLOASSO' } } },
+  }
+}
+
+/** Whether a bank transaction of the company is a HelloAsso payout from the cutover on. */
+export async function isHelloAssoPayout(companyId: string, transactionId: string): Promise<boolean> {
+  const cutover = await helloAssoCutover(companyId)
+  if (!cutover) return false
+  return (await prisma.bankTransaction.count({ where: { id: transactionId, ...payoutWhere(companyId, cutover) } })) > 0
+}
+
+/** The code of the HelloAsso account: the one its bank account is mapped to, else 467100. */
+async function helloAssoLedgerCode(companyId: string): Promise<string | null> {
+  const account = await prisma.bankAccount.findFirst({
+    where: { bankConnection: { companyId, provider: 'HELLOASSO' }, ledgerAccountCode: { not: null } },
+    orderBy: { createdAt: 'desc' },
+    select: { ledgerAccountCode: true },
+  })
+  return account?.ledgerAccountCode ?? (await ensureHelloAssoLedgerAccount(companyId))
+}
+
+interface Payout {
+  id: string
+  date: Date
+  amount: Prisma.Decimal
+  label: string | null
+  reference: string | null
+  bankAccountId: string
+}
+
+async function bookPayout(companyId: string, payout: Payout, context: { journalId: string; periods: FiscalYearPeriod[]; code: string | null }) {
+  const day = toIsoDateUtc(payout.date)
+  const check = checkEntryDate(context.periods, day)
+  if (check.error !== null) throw new ValidationError(check.error)
+  const { id: fiscalYearId, year } = check.fiscalYear
+  const bank = await resolveBankAccountLedger(companyId, fiscalYearId, payout.bankAccountId)
+  if (!bank) throw new ValidationError(bankAccountMissingMessage(year))
+  const claim = context.code
+    ? await prisma.account.findFirst({ where: { companyId, fiscalYearId, code: context.code }, select: { id: true } })
+    : null
+  if (!claim) throw new ValidationError(`Le compte HelloAsso (467) n'existe pas dans l'exercice ${year}\u00a0: ajoutez-le au plan comptable.`)
+
+  const amountCents = Math.abs(toCents(payout.amount) ?? 0)
+  const description = payout.label || 'Transaction bancaire'
+  await createEntryAndReconcile({
+    companyId,
+    transactionId: payout.id,
+    journalId: context.journalId,
+    fiscalYearId,
+    date: isoDateToUtc(day),
+    description,
+    reference: payout.reference,
+    lines: [
+      { accountId: bank.id, debitCents: amountCents, creditCents: 0, description },
+      { accountId: claim.id, debitCents: 0, creditCents: amountCents, description },
+    ],
+  })
+}
+
+/**
+ * Books the unreconciled HelloAsso payouts of the company, one draft each.
+ * Run by the refresh before the rules. A payout that cannot be booked is
+ * reported and the others go on.
+ */
+export async function bookHelloAssoPayouts(companyId: string): Promise<HelloAssoPayoutsOutcome> {
+  const outcome: HelloAssoPayoutsOutcome = { booked: 0, failures: [] }
+  const cutover = await helloAssoCutover(companyId)
+  if (!cutover) return outcome
+  const payouts = await prisma.bankTransaction.findMany({
+    where: { ...payoutWhere(companyId, cutover), reconciled: false, AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE] },
+    select: { id: true, date: true, amount: true, label: true, reference: true, bankAccountId: true },
+    orderBy: { date: 'asc' },
+  })
+  if (payouts.length === 0) return outcome
+
+  const journal = await journalByCode(prisma, companyId, 'BQ')
+  const context = journal && { journalId: journal.id, periods: await fiscalYearPeriods(companyId), code: await helloAssoLedgerCode(companyId) }
+  for (const payout of payouts) {
+    // Nothing can be written in a closed year: left in the queue, like the lines the rules no longer reach
+    if (context && fiscalYearForDate(context.periods, toIsoDateUtc(payout.date))?.isClosed) continue
+    try {
+      if (!context) throw new ValidationError('Journal BQ introuvable.')
+      await bookPayout(companyId, payout, context)
+      outcome.booked++
+    } catch (error) {
+      if (error instanceof ApprovedStateChangedError) throw error
+      // Another run or a user reconciled it meanwhile: nothing left to do
+      if (error instanceof ConflictError && error.message === MESSAGES.alreadyReconciled) continue
+      logger.error(`HelloAsso payout ${payout.id} not booked:`, error)
+      const { message, statusCode } = handleError(error)
+      outcome.failures.push({ transactionId: payout.id, error: statusCode >= 500 ? PAYOUT_FAILED : message })
+    }
+  }
+  return outcome
+}

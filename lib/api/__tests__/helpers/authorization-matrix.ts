@@ -46,6 +46,7 @@ export type Who = keyof typeof USERS | 'anonymous'
 export const ids = {} as Record<string, string>
 
 export const SECRET = 'qonto-secret-key-never-returned-9876'
+export const HELLOASSO_SECRET = 'helloasso-client-secret-never-returned-5432'
 
 export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string, siren: string) {
   const company = await prisma.company.create({ data: { name, slug, siren } })
@@ -270,8 +271,20 @@ export async function seedCompany(prefix: 'a' | 'b', name: string, slug: string,
   await prisma.integration.create({
     data: { companyId: company.id, provider: 'STRIPE', type: 'BANKING', name: 'Stripe', credentials: { secretKey: 'rk_test_matrix0123456789' }, credentialsEncrypted: false },
   })
+  // A HelloAsso connection for its client secret; inactive, so no sync of the matrix reaches it
+  const helloAsso = await prisma.integration.create({
+    data: {
+      companyId: company.id,
+      provider: 'HELLOASSO',
+      type: 'BANKING',
+      name: 'HelloAsso',
+      status: 'inactive',
+      credentials: { clientId: `helloasso-${prefix}`, clientSecret: HELLOASSO_SECRET },
+      credentialsEncrypted: false,
+    },
+  })
   const template = await prisma.balanceSheetConfigTemplate.create({ data: { companyId: company.id, name: 'Modèle maison', reportVariant: 'simplified', configData: {} } })
-  Object.assign(ids, { [`${prefix}BsLine`]: bsLine.id, [`${prefix}IsLine`]: isLine.id, [`${prefix}Connection`]: connection.id, [`${prefix}Template`]: template.id })
+  Object.assign(ids, { [`${prefix}BsLine`]: bsLine.id, [`${prefix}IsLine`]: isLine.id, [`${prefix}Connection`]: connection.id, [`${prefix}Template`]: template.id, [`${prefix}HelloAssoIntegration`]: helloAsso.id })
   const integration = await prisma.integration.create({
     data: {
       companyId: company.id,

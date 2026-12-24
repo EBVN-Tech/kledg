@@ -21,6 +21,7 @@ export function requireEncryptionKey(): string {
 export const SECRET_FIELDS: Record<string, readonly string[]> = {
   QONTO: ['secretKey'],
   PONTO: ['clientSecret'],
+  HELLOASSO: ['clientSecret'],
   REVOLUT: ['privateKey', 'refreshToken'],
   // Restricted key, or the tokens of the Stripe app (#188)
   STRIPE: ['secretKey', 'accessToken', 'refreshToken'],

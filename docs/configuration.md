@@ -32,6 +32,7 @@ Toutes les variables sont listées dans [`.env.example`](../.env.example).
 | `REVOLUT_ENVIRONMENT` | Non | `sandbox` pour utiliser le bac à sable Revolut Business (tests). Défaut : production. |
 | `REVOLUT_API_URL`, `REVOLUT_CONSENT_URL` | Non | Remplacent l'URL de l'API et de la page d'autorisation Revolut Business. |
 | `PONTO_API_URL` | Non | URL de base de l'API Ponto. Défaut : `https://api.myponto.com`. |
+| `HELLOASSO_API_URL` | Non | URL de base de l'API HelloAsso, pour utiliser le bac à sable HelloAsso. Défaut : `https://api.helloasso.com`. |
 | `KLEDG_OPENAI_FILE_HOSTS` | Non | Noms d'hôtes exacts (séparés par des virgules) d'où Kledg accepte de télécharger un fichier joint dans ChatGPT (`stage_receipt`), en plus de `*.oaiusercontent.com`. Toujours en https, vers une adresse publique, sans redirection. Voir [justificatifs-photo.md](justificatifs-photo.md#sécurité). |
 | `KLEDG_STORAGE_DRIVER` | Non | Où Kledg garde les fichiers des justificatifs : `blob` (Vercel Blob privé), `s3` (stockage compatible S3), `fs` (dossier du serveur) ou `postgres` (dans la base). Par défaut, le premier configuré parmi Vercel Blob, S3 puis dossier, sinon la base. Voir [Stockage des justificatifs](#stockage-des-justificatifs). |
 | `BLOB_READ_WRITE_TOKEN`, `BLOB_STORE_ID` | Non | Magasin Vercel Blob **privé** des justificatifs. Sur Vercel, relier le magasin au projet ajoute `BLOB_STORE_ID` (accès par le jeton OIDC du projet) ; ailleurs, `BLOB_READ_WRITE_TOKEN`. |

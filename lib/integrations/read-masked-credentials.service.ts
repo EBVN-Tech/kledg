@@ -48,11 +48,11 @@ export async function readMaskedCredentials(companyId: string, integrationId: st
     'Connexion bancaire introuvable',
   )
 
-  // Qonto: login + secretKey; Ponto: clientId + clientSecret
+  // Qonto: login + secretKey; Ponto and HelloAsso: clientId + clientSecret
   const stored = (integration.credentials ?? {}) as Record<string, unknown>
-  const ponto = integration.provider === 'PONTO'
-  const loginValue = ponto ? stored.clientId : stored.login
-  const secretField = ponto ? 'clientSecret' : 'secretKey'
+  const clientCredentials = integration.provider === 'PONTO' || integration.provider === 'HELLOASSO'
+  const loginValue = clientCredentials ? stored.clientId : stored.login
+  const secretField = clientCredentials ? 'clientSecret' : 'secretKey'
   const secret = readSecret(
     stored[secretField],
     integration.credentialsEncrypted,

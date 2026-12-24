@@ -8,6 +8,7 @@ import * as z from 'zod'
 import { addressSchema } from '@/lib/utils/address'
 import { LEGAL_TYPES } from '@/lib/companies/legal-forms'
 import { RNA_FORMAT_MESSAGE, RNA_PATTERN, normalizeRna } from '@/lib/companies/rna'
+import { WORSHIP_REGIMES } from '@/lib/companies/worship-regime'
 
 /**
  * Client-side copy of the slug rules of lib/companies/slug.ts (slugError),
@@ -68,6 +69,21 @@ export function rnaRequestValue(input: {
 }
 
 /**
+ * The `worshipRegime` to send with the company update, like rnaRequestValue:
+ * the chosen regime of an association (null for none); null for a company
+ * that was an association or had one; undefined, so the key is left out, for
+ * a company that never had one.
+ */
+export function worshipRegimeRequestValue(input: {
+  legalType: string | undefined
+  worshipRegime: string | undefined
+  saved: { legalType?: string | null; worshipRegime?: string | null }
+}): string | null | undefined {
+  if (input.legalType === 'ASSOCIATION') return input.worshipRegime || null
+  return input.saved.legalType === 'ASSOCIATION' || input.saved.worshipRegime ? null : undefined
+}
+
+/**
  * Company information schema
  */
 export const companySchema = z.object({
@@ -93,6 +109,8 @@ export const companySchema = z.object({
   legalType: z.enum(LEGAL_TYPES).optional(),
   // Only an association has one; checked for the Association form only, see rnaRequestValue for what is sent.
   rna: z.string().optional(),
+  // Only an association has one; '' is "Aucun", see worshipRegimeRequestValue for what is sent.
+  worshipRegime: z.enum(WORSHIP_REGIMES).or(z.literal('')).optional(),
   totalShares: z.number().int().positive().optional(),
   shareNominalValue: z.number().positive().optional(),
   sector: z.enum(['tech', 'retail', 'services', 'manufacturing', 'real-estate', 'finance', 'healthcare', 'consulting', 'construction', 'hospitality', 'transport', 'education', 'agriculture', 'energy', 'media', 'craft', 'wholesale', 'automotive', 'fashion', 'publishing', 'other']).optional(),

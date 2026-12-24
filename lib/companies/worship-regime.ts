@@ -12,6 +12,21 @@ export const WORSHIP_REGIMES = ['law-1905', 'law-1907'] as const
 
 export type WorshipRegime = (typeof WORSHIP_REGIMES)[number]
 
+export function isWorshipRegime(value: string): value is WorshipRegime {
+  return (WORSHIP_REGIMES as readonly string[]).includes(value)
+}
+
+export const WORSHIP_REGIME_NONE_LABEL = 'Aucun'
+
+export const WORSHIP_REGIME_LABELS: Record<WorshipRegime, string> = {
+  'law-1905': 'Association cultuelle (loi de 1905)',
+  'law-1907': 'Association loi 1901 qui exerce aussi un culte (loi de 1907)',
+}
+
+/** ANC 2018-06 art. 531-1 and 531-2: the separate presentation of the 1907 regime, not built yet. */
+export const WORSHIP_1907_LIMIT_MESSAGE =
+  'Kledg ne présente pas encore les activités cultuelles séparément dans les états (ANC 2018-06 art. 531-2).'
+
 export const WORSHIP_REGIME_INVALID_MESSAGE = "Régime d'exercice du culte inconnu."
 
 export const WORSHIP_REGIME_ONLY_ASSOCIATION_MESSAGE = "Le régime d'exercice du culte ne concerne que les associations."

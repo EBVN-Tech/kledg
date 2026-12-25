@@ -38,19 +38,25 @@ export function useResourceActions({ companyId, fiscalYear, entryLeftCents, relo
   const [removeError, setRemoveError] = React.useState<string | null>(null)
   /** What had opened the dialog or the confirmation, found again after a reload. */
   const opener = React.useRef<() => HTMLElement | null>(() => null)
-  const focusAfterReload = React.useRef(false)
+  const savedId = React.useRef<string | null>(null)
   const focusAfterRemoval = React.useRef<HTMLElement | null>(null)
 
   const returnFocus = React.useCallback(() => {
     ;(opener.current() ?? addButton.current)?.focus()
   }, [addButton])
 
-  // A saved record can move under another State, or replace the empty state: its button is then a new one
+  // Reloading after a save can take the focused button away (the row moved under another State, the empty
+  // state is gone) or disable it (nothing left on the entry): the saved row takes the focus then
   React.useEffect(() => {
-    if (!focusAfterReload.current) return
-    focusAfterReload.current = false
-    if (document.activeElement === document.body) returnFocus()
-  }, [loaded, returnFocus])
+    const id = savedId.current
+    if (id === null) return
+    savedId.current = null
+    const focused = document.activeElement
+    if (focused !== document.body && !focused?.matches(':disabled')) return
+    const row = document.querySelector<HTMLElement>(`[data-edit-resource="${id}"]`)
+    if (focused !== document.body || addButton.current?.disabled) row?.focus()
+    else returnFocus()
+  }, [loaded, returnFocus, addButton])
 
   const removalOpen = removal?.open ?? false
   React.useEffect(() => {
@@ -110,8 +116,8 @@ export function useResourceActions({ companyId, fiscalYear, entryLeftCents, relo
           request={dialog.request}
           open={dialog.open}
           onOpenChange={(open) => setDialog((current) => (current ? { ...current, open } : null))}
-          onSaved={() => {
-            focusAfterReload.current = true
+          onSaved={(id) => {
+            savedId.current = id
             reload()
           }}
           returnFocus={returnFocus}

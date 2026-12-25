@@ -77,8 +77,8 @@ interface ResourceDialogProps {
   request: DialogRequest
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Called once the record is written, to reload the list. */
-  onSaved: () => void
+  /** Called once the record is written, with its id, to reload the list. */
+  onSaved: (id: string) => void
   /** Gives the focus back to what opened the dialog. */
   returnFocus: () => void
 }
@@ -149,15 +149,17 @@ export function ResourceDialog({ companyId, fiscalYear, request, open, onOpenCha
     sending.current = true
     setSaving(true)
     try {
-      if (record) {
-        await sendJson(`/api/foreign-resources/${record.id}`, 'PATCH', mentionsOf(values), SAVE_FALLBACK)
-      } else {
-        const body = { companyId, fiscalYearId: fiscalYear.id, entryId: entry?.id ?? null, ...mentionsOf(values) }
-        await sendJson('/api/foreign-resources', 'POST', body, SAVE_FALLBACK)
-      }
+      const saved = record
+        ? await sendJson<{ id: string }>(`/api/foreign-resources/${record.id}`, 'PATCH', mentionsOf(values), SAVE_FALLBACK)
+        : await sendJson<{ id: string }>(
+            '/api/foreign-resources',
+            'POST',
+            { companyId, fiscalYearId: fiscalYear.id, entryId: entry?.id ?? null, ...mentionsOf(values) },
+            SAVE_FALLBACK,
+          )
       toast.success(record ? "Ressource de l'étranger modifiée" : "Ressource de l'étranger enregistrée")
       onOpenChange(false)
-      onSaved()
+      onSaved(saved?.id ?? '')
     } catch (e) {
       setServerError(failureMessage(e, SAVE_FALLBACK))
     } finally {

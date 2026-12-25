@@ -32,7 +32,11 @@ export function helloAssoPayment(id: number, date: string, items: HelloAssoItem[
   }
 }
 
-/** Token and payments of HelloAsso: one page holding `payments`, then an empty one. Returns the URLs read. */
+/**
+ * Token and payments of HelloAsso: one page holding the `payments` dated from
+ * `from` on, as HelloAsso filters on the payment date, then an empty one.
+ * Returns the URLs read.
+ */
 export function stubHelloAsso(payments: () => unknown[]) {
   const reads: URL[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
@@ -40,7 +44,9 @@ export function stubHelloAsso(payments: () => unknown[]) {
     if (url.pathname === '/oauth2/token') return Response.json({ access_token: 'token', expires_in: 1800 })
     reads.push(url)
     const first = !url.searchParams.has('continuationToken')
-    return Response.json({ data: first ? payments() : [], pagination: { continuationToken: 'next' } })
+    const from = Date.parse(url.searchParams.get('from') ?? '')
+    const data = first ? payments().filter((payment) => !(Date.parse((payment as { date: string }).date) < from)) : []
+    return Response.json({ data, pagination: { continuationToken: 'next' } })
   })
   return reads
 }

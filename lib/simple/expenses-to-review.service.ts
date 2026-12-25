@@ -23,6 +23,7 @@
 
 import { POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
 import { isHelloAssoPayout, PAYOUT_SIMPLE_MODE_MESSAGE } from '@/lib/banking/helloasso-payouts.service'
+import { isHelloAssoRefund, REFUND_REFUSAL_MESSAGE } from '@/lib/banking/helloasso-refunds.service'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { transactionOfCompany } from '@/lib/api/resources'
@@ -75,7 +76,7 @@ export interface ExpenseToReview {
   hasReceipt: boolean
   /** A receipt can be sent from Kledg (Qonto transactions). */
   canUploadReceipt: boolean
-  /** Why it cannot be confirmed here (no open fiscal year covers its date, or a HelloAsso payout), null otherwise. */
+  /** Why it cannot be confirmed here (no open fiscal year covers its date, a HelloAsso refund or payout), null otherwise. */
   blockedReason: string | null
   /**
    * Meals alone on this day (lib/expense-reports/exploitant-meals.ts): split
@@ -315,7 +316,10 @@ export async function listExpensesToReview(companyId: string, query: z.output<ty
   const items = await Promise.all(rows.map(async (row): Promise<ExpenseToReview> => {
     const date = toIsoDateUtc(row.date)
     const mealRule = mealRules.get(date)!
-    const blocked = blockedReason(fiscalYears, date) ?? ((await isHelloAssoPayout(companyId, row)) ? PAYOUT_SIMPLE_MODE_MESSAGE : null)
+    const blocked =
+      blockedReason(fiscalYears, date) ??
+      (isHelloAssoRefund(row) ? REFUND_REFUSAL_MESSAGE : null) ??
+      ((await isHelloAssoPayout(companyId, row)) ? PAYOUT_SIMPLE_MODE_MESSAGE : null)
     const suggestion = suggestionFor(row, signals)
     return {
       id: row.id,

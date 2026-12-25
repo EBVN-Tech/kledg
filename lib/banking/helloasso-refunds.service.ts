@@ -40,7 +40,7 @@ const REFUND_FAILED = 'Impossible de comptabiliser ce remboursement HelloAsso\u0
 
 /** Why no rule and no simple mode choice books a refund line. */
 export const REFUND_REFUSAL_MESSAGE =
-  "Ce remboursement HelloAsso annule l'écriture du paiement\u00a0: «\u00a0Actualiser\u00a0» le comptabilise une fois cette écriture validée. S'il est partiel ou si le paiement n'est pas dans Kledg, saisissez ses lignes dans le rapprochement."
+  "Ce remboursement HelloAsso annule l'écriture du paiement\u00a0: «\u00a0Synchroniser la banque\u00a0» le comptabilise une fois cette écriture validée. S'il est partiel ou si le paiement n'est pas dans Kledg, saisissez ses lignes dans le rapprochement."
 
 export function isHelloAssoRefund({ operationType }: { operationType: string | null }): boolean {
   return operationType === REFUND_OPERATION_TYPE || operationType === PARTIAL_REFUND_OPERATION_TYPE

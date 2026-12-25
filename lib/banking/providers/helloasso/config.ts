@@ -29,11 +29,15 @@ export function cutoverDateIn(value: unknown): string | null {
   return parsed.success ? parsed.data.cutoverDate : null
 }
 
+/** A page of an association: https://www.helloasso.com/associations/<slug>/... */
+const ASSOCIATION_PAGE = /^(?:https?:\/\/)?(?:www\.)?helloasso\.com\/associations\/([^/?#]+)/i
+
 /**
  * The organisation slug in what the user typed: the slug itself, or the address
  * of a page of the association. Anything else is left as typed, for the schema
  * to refuse.
  */
 export function organizationSlugFrom(typed: string): string {
-  return typed.trim()
+  const trimmed = typed.trim()
+  return ASSOCIATION_PAGE.exec(trimmed)?.[1] ?? trimmed
 }

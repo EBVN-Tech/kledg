@@ -3,7 +3,8 @@
  * bank transactions not yet reconciled, each with the category Kledg
  * proposes (suggest.ts). This service gathers the signals of the engine
  * from the database, in a fixed number of queries whatever the number of
- * lines:
+ * lines (only a credit naming HelloAsso costs its own, to know whether it is
+ * a payout):
  * - the enabled transaction rules of the company, matched in memory
  *   (loadRuleMatcher, rule-matcher.ts) and mapped to the category of their
  *   main account;
@@ -21,6 +22,7 @@
  */
 
 import { POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
+import { isHelloAssoPayout, PAYOUT_SIMPLE_MODE_MESSAGE } from '@/lib/banking/helloasso-payouts.service'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { transactionOfCompany } from '@/lib/api/resources'
@@ -73,7 +75,7 @@ export interface ExpenseToReview {
   hasReceipt: boolean
   /** A receipt can be sent from Kledg (Qonto transactions). */
   canUploadReceipt: boolean
-  /** Why it cannot be confirmed yet (no open fiscal year covers its date), null otherwise. */
+  /** Why it cannot be confirmed here (no open fiscal year covers its date, or a HelloAsso payout), null otherwise. */
   blockedReason: string | null
   /**
    * Meals alone on this day (lib/expense-reports/exploitant-meals.ts): split
@@ -310,10 +312,10 @@ export async function listExpensesToReview(companyId: string, query: z.output<ty
   ])
   const today = toIsoDateUtc(todayUtc())
   const mealRules = await mealRulesOn(companyId, [today, ...rows.map((row) => toIsoDateUtc(row.date))])
-  const items = rows.map((row): ExpenseToReview => {
+  const items = await Promise.all(rows.map(async (row): Promise<ExpenseToReview> => {
     const date = toIsoDateUtc(row.date)
     const mealRule = mealRules.get(date)!
-    const blocked = blockedReason(fiscalYears, date)
+    const blocked = blockedReason(fiscalYears, date) ?? ((await isHelloAssoPayout(companyId, row)) ? PAYOUT_SIMPLE_MODE_MESSAGE : null)
     const suggestion = suggestionFor(row, signals)
     return {
       id: row.id,
@@ -329,7 +331,7 @@ export async function listExpensesToReview(companyId: string, query: z.output<ty
       mealRule: mealRule.applies ? 'split' : mealRule.unknown ? 'unknown' : 'none',
       mealRuleExplanation: mealRule.applies || mealRule.unknown ? mealRule.explanation : null,
     }
-  })
+  }))
   const todayRule = mealRules.get(today)!
   return {
     items,

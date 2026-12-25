@@ -62,6 +62,7 @@ import {
   type GeneratedLine,
 } from '@/lib/reconciliation/service'
 import { resolveBankAccountLedger } from '@/lib/banking/ledger-account'
+import { isHelloAssoPayout, PAYOUT_SIMPLE_MODE_MESSAGE } from '@/lib/banking/helloasso-payouts.service'
 import { bankLineOf, checkEntryDate } from '@/lib/reconciliation/validation'
 import { prepareRuleEntry } from '@/lib/transactions/rule-executor'
 import { applyRuleAnalyticsInTx } from '@/lib/analytics/rule-analytics'
@@ -512,6 +513,8 @@ async function recordPaymentAfterCommit(companyId: string, entryId: string, tran
 export async function confirmExpense(companyId: string, transactionId: string, input: ConfirmExpenseInput, actor: ConfirmActor): Promise<ConfirmResult> {
   const transaction = await loadTransaction(companyId, transactionId)
   if (transaction.reconciled) throw new ConflictError(RECONCILIATION_MESSAGES.alreadyReconciled)
+  // Its payments are already booked one by one: anything chosen here would count them twice
+  if (await isHelloAssoPayout(companyId, transaction)) throw new ConflictError(PAYOUT_SIMPLE_MODE_MESSAGE)
 
   let suggestion: Suggestion | null = null
   if (!input.categoryId && !input.ruleId && !input.invoiceId) {

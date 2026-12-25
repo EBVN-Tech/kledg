@@ -55,9 +55,6 @@ export function initialValues(record: StatementResource | null, prefill?: { date
   return { contributorKind, country, nature, channel, paymentMethod, date, periodEnd: periodEnd ?? '', amountCents }
 }
 
-/** What to say of a failed write: the message of the API, and `fallback` when the server could not be reached (fetch throws a TypeError, in English). */
-export const failureMessage = (error: unknown, fallback: string): string => (error instanceof Error && !(error instanceof TypeError) ? error.message : fallback)
-
 export const asksPaymentMethod = (nature: Nature | null): boolean => nature !== null && !isKindNature(nature)
 export const asksPeriodEnd = (nature: Nature | null): boolean => nature !== null && isKindNature(nature)
 

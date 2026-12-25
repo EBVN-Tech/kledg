@@ -21,6 +21,13 @@ export function AdjustmentBadge({ status }: { status: AdjustmentStatus }) {
 }
 
 /**
+ * The message of a failed call: the API's own French message, else the
+ * fallback (fetch throws a TypeError, in the words of the browser, when the
+ * server cannot be reached).
+ */
+export const failureMessage = (error: unknown, fallback: string): string => (error instanceof Error && !(error instanceof TypeError) ? error.message : fallback)
+
+/**
  * Loads JSON from `url` (nothing while it is null), with the three states of
  * a client fetch: loading, error (French message from the API) and data.
  * `reload` fetches again; the previous data stays shown meanwhile.
@@ -45,7 +52,7 @@ export function useJson<T>(url: string | null, fallback: string) {
         setData(value)
         setError(null)
       })
-      .catch((e: Error) => !cancelled && setError(e.message))
+      .catch((e: unknown) => !cancelled && setError(failureMessage(e, fallback)))
       .finally(() => !cancelled && setAnswered(key))
     return () => {
       cancelled = true
@@ -55,11 +62,17 @@ export function useJson<T>(url: string | null, fallback: string) {
   return { data, error, loading: key !== null && answered !== key, reload: () => setVersion((v) => v + 1) }
 }
 
-/** Sends JSON and returns the parsed answer (null for 204), or throws the French message of the API. */
+/**
+ * Sends JSON and returns the parsed answer (null for 204). Throws the French
+ * message of the API on a refusal, `fallback` when the server cannot be reached.
+ */
 export async function sendJson<T>(url: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body: unknown, fallback: string): Promise<T | null> {
   const response = await fetch(url, {
     method,
     ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+  }).catch((error: unknown) => {
+    // The call only: an unreadable answer to a successful write must not read as a failed one
+    throw new Error(failureMessage(error, fallback), { cause: error })
   })
   if (!response.ok) throw new Error(await responseError(response, fallback))
   return response.status === 204 ? null : ((await response.json()) as T)

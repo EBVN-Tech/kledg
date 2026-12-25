@@ -17,6 +17,11 @@
  *   code pairing its payments with their reversals leaves the transfer open),
  *   or, once Kledg lettered it, while that transfer still shares its code with
  *   a line of the group, whatever was booked since (keptTransfer);
+ * - a payout over two fiscal years is lettered by hand: it is `lettered` when
+ *   one code holds a single transfer and the group lines of its year, the
+ *   opening entry carrying the others (handLettered). Kledg writes nothing. A
+ *   payout that may own such a transfer, lettered or not this way, keeps every
+ *   other one in doubt;
  * - letteredAt is written with the code, in one transaction: Kledg letters a
  *   payout once, whatever is unlettered afterwards;
  * - statuses are computed when read, and reading writes nothing.
@@ -27,6 +32,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
 import { ConflictError } from '@/lib/accounting/errors'
+import { isDayWithin } from '@/lib/accounting/entry-date'
 import { GUARDED_FISCAL_YEAR_SELECT, isFiscalYearClosed } from '@/lib/accounting/entry-guards'
 import { ApprovedStateChangedError } from '@/lib/approved-state/guard'
 import { openCredentials } from '@/lib/banking/credentials'
@@ -77,6 +83,8 @@ interface ClaimLine {
   id: string
   accountId: string
   fiscalYearId: string
+  /** First and last day (yyyy-mm-dd) of that fiscal year, null without one. */
+  fiscalYear: { start: string; end: string } | null
   closedYear: boolean
   validated: boolean
   /** Lettering code with its account, null when not lettered. */
@@ -110,11 +118,13 @@ async function claimLinesByEntry(companyId: string, entryIds: Array<string | nul
   })
   const byEntry = new Map<string, ClaimLine[]>()
   for (const row of rows) {
+    const { fiscalYear } = row.account
     const line: ClaimLine = {
       id: row.id,
       accountId: row.accountId,
       fiscalYearId: row.accountFiscalYearId,
-      closedYear: !!row.account.fiscalYear && isFiscalYearClosed(row.account.fiscalYear),
+      fiscalYear: fiscalYear && { start: toIsoDateUtc(fiscalYear.startDate), end: toIsoDateUtc(fiscalYear.endDate) },
+      closedYear: !!fiscalYear && isFiscalYearClosed(fiscalYear),
       validated: row.accountingEntry.status === 'validated',
       lettering: row.letteringCode ? `${row.accountId}:${row.letteringCode}` : null,
       cents: cents(row.debit) - cents(row.credit),
@@ -241,6 +251,10 @@ interface Payout {
   inWindow: Credit[]
   /** Those of the amount of the payout. */
   candidates: Credit[]
+  /** The credits lettered by hand over two fiscal years that may be its transfer (handLettered). */
+  claimed: Credit[]
+  /** Those that carry it: what Kledg holds of it is enough to read it as lettered. */
+  carried: Credit[]
 }
 
 /** Every payout of the company with what may settle it, newest first. */
@@ -256,18 +270,18 @@ async function loadPayouts(companyId: string): Promise<Payout[]> {
   const credits = await helloAssoCredits(companyId, stored[stored.length - 1].paidOn, code)
   const taken = new Set(stored.map((payout) => payout.bankTransactionId))
 
-  return stored.map((payout): Payout => {
+  const payouts = stored.map((payout) => {
     const paidOn = toIsoDateUtc(payout.paidOn)
     const latest = toIsoDateUtc(addUtcDays(payout.paidOn, TRANSFER_DELAY_DAYS))
     const group = groupOf(totalsOf(RowsSchema.parse(payout.lines)), (id) => books.get(paymentKey(payout.bankAccountId, id)))
     const own = commonLettering(group.lines)
-    const inWindow = credits.filter(
+    const arrived = credits.filter(
       (credit) =>
         credit.day >= paidOn &&
         credit.day <= latest &&
-        (payout.bankTransactionId ? credit.id === payout.bankTransactionId : !taken.has(credit.id)) &&
-        credit.lines.every((line) => line.lettering === null || line.lettering === own),
+        (payout.bankTransactionId ? credit.id === payout.bankTransactionId : !taken.has(credit.id)),
     )
+    const inWindow = arrived.filter((credit) => credit.lines.every((line) => line.lettering === null || line.lettering === own))
     const amount = cents(payout.amount)
     const carriers = own ? credits.filter((credit) => credit.lines.some((line) => line.lettering === own)) : []
     return {
@@ -279,10 +293,62 @@ async function loadPayouts(companyId: string): Promise<Payout[]> {
       letteredAt: payout.letteredAt,
       group,
       carrier: carriers.find((credit) => credit.cents === amount) ?? carriers[0] ?? null,
+      arrived,
       inWindow,
       candidates: inWindow.filter((credit) => credit.cents === amount),
     }
   })
+  return payouts.map(({ arrived, ...payout }) => ({ ...payout, ...handLettered(payout, arrived, payouts) }))
+}
+
+/** Lettered already: by Kledg, or one code holds its whole group and a transfer. */
+const isLettered = (payout: Pick<Payout, 'letteredAt' | 'carrier'>) => payout.letteredAt !== null || payout.carrier !== null
+
+/**
+ * The credits lettered by hand over two fiscal years, for one payout. No group
+ * spans two years: the opening entry of the new one carries the lines of the
+ * earlier one, which stay unlettered (docs/lettrage-et-tiers.md). So the code of
+ * the transfer carries the payout once it holds every group line of its own
+ * year, whichever entry carries the others. It stays a possible owner while some
+ * of those lines are still open, and an incomplete group cannot be ruled out: any
+ * such credit of its amount may be its transfer.
+ */
+function handLettered(
+  payout: Pick<Payout, 'group' | 'cents' | 'candidates' | 'letteredAt' | 'carrier'>,
+  arrived: Credit[],
+  payouts: Array<Pick<Payout, 'group'>>,
+): Pick<Payout, 'claimed' | 'carried'> {
+  const { group, candidates } = payout
+  if (isLettered(payout)) return { claimed: [], carried: [] }
+  const otherCodes = new Set(
+    payouts.filter((other) => other.group !== group).flatMap((other) => other.group.lines.map((line) => line.lettering)),
+  )
+  const claimed = arrived.filter((credit) => {
+    const code = commonLettering(credit.lines)
+    if (credit.cents !== payout.cents || !code || otherCodes.has(code)) return false
+    if (!group.complete) return true
+    // A code means a line, and the lines of one entry are of one fiscal year
+    const [{ fiscalYear, fiscalYearId }] = credit.lines
+    if (!fiscalYear) return false
+    return (
+      group.lines.some((line) => line.fiscalYear && line.fiscalYear.end < fiscalYear.start) &&
+      // A line of its year still open may join the code later; one under another code belongs to another transfer
+      group.lines.every((line) => line.fiscalYearId !== fiscalYearId || line.lettering === null || line.lettering === code)
+    )
+  })
+  // A credit still open in the one year of the group can be lettered with it as usual
+  const fitsOneYear = (credit: Credit) =>
+    group.lines.every((line) => line.fiscalYear && isDayWithin(credit.day, line.fiscalYear.start, line.fiscalYear.end))
+  const holdsItsYear = (credit: Credit) =>
+    group.lines.every((line) => line.fiscalYearId !== credit.lines[0].fiscalYearId || line.lettering === commonLettering(credit.lines))
+  return { claimed, carried: group.complete && !candidates.some(fitsOneYear) ? claimed.filter(holdsItsYear) : [] }
+}
+
+/** The transfer that carries a payout: never chosen between two credits, nor between two payouts that may own it. */
+function carriedBy(payout: Payout, payouts: Payout[]): Credit | null {
+  const [credit, second] = payout.carried
+  if (!credit || second || payouts.some((other) => other !== payout && other.claimed.includes(credit))) return null
+  return credit
 }
 
 interface Assessment {
@@ -291,7 +357,8 @@ interface Assessment {
   transfer: Credit | null
 }
 
-const isSettled = (payout: Payout) => payout.letteredAt !== null || payout.carrier !== null
+/** Has its transfer: it no longer competes for another credit. */
+const isSettled = (payout: Payout, payouts: Payout[]) => isLettered(payout) || carriedBy(payout, payouts) !== null
 
 /** The credits in the window of a payout that have the amount of no payout: HelloAsso may have sent another amount. */
 const unexplainedCredits = (payout: Payout, payouts: Payout[]) =>
@@ -311,9 +378,13 @@ function assess(payout: Payout, payouts: Payout[]): Assessment {
   const { group, candidates, carrier } = payout
   const settledBy = carrier ?? keptTransfer(payout)
   if (settledBy) return { status: 'lettered', transfer: settledBy }
+  if (payout.carried.length > 0) {
+    const byHand = carriedBy(payout, payouts)
+    return { status: byHand ? 'lettered' : 'to_check', transfer: byHand }
+  }
   // Never chosen between two credits, nor between two payouts that could only take the same one
   const contested = payouts.some(
-    (other) => other !== payout && !isSettled(other) && other.candidates.length === 1 && other.candidates[0] === candidates[0],
+    (other) => other !== payout && !isSettled(other, payouts) && other.candidates.length === 1 && other.candidates[0] === candidates[0],
   )
   const transfer = candidates.length === 1 && !contested ? candidates[0] : null
   const found = (status: Assessment['status']): Assessment => ({ status, transfer })
@@ -332,7 +403,7 @@ function assess(payout: Payout, payouts: Payout[]): Assessment {
 /** What reached the bank: the transfer, else the only credit of another amount, null when in doubt. */
 function receivedCents(payout: Payout, transfer: Credit | null, payouts: Payout[]): number | null {
   if (transfer) return transfer.cents
-  const unexplained = payout.candidates.length === 0 ? unexplainedCredits(payout, payouts) : []
+  const unexplained = payout.candidates.length === 0 && payout.carried.length === 0 ? unexplainedCredits(payout, payouts) : []
   return unexplained.length === 1 ? unexplained[0].cents : null
 }
 

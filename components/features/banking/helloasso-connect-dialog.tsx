@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Controller, useForm, type Control } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { ExternalLink } from 'lucide-react'
@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button'
 import { DateInput } from '@/components/ui/date-input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
+import { AccountCombobox } from '@/components/features/accounting/account-combobox'
 import { Field } from '@/components/shared'
 import { BANK_TRADEMARKS_NOTICE, HELLOASSO_API_KEY_HELP_URL } from '@/lib/banking/links'
 import { CUTOVER_AFTER_TODAY_MESSAGE, HelloAssoConfigSchema, organizationSlugFrom } from '@/lib/banking/providers/helloasso/config'
@@ -25,8 +27,129 @@ const formSchema = z.object({
   clientSecret: z.string().trim().min(1, "Collez le secret de l'API (clientSecret)."),
   organizationSlug: z.string().transform(organizationSlugFrom).pipe(HelloAssoConfigSchema.shape.organizationSlug),
   cutoverDate: HelloAssoConfigSchema.shape.cutoverDate.refine((day) => day <= parisIsoDay(new Date()), CUTOVER_AFTER_TODAY_MESSAGE),
+  /** Account code per type of payment; '' not chosen, 'none' « Aucun compte ». */
+  accounts: z.object({ membership: z.string(), event: z.string(), shop: z.string(), other: z.string() }),
 })
 type FormValues = z.infer<typeof formSchema>
+
+/** The types of payment whose account the treasurer chooses (donations are on 75411). */
+const PAYMENT_TYPES = [
+  { key: 'membership', label: 'Adhésions' },
+  { key: 'event', label: 'Billetterie' },
+  { key: 'shop', label: 'Boutique' },
+  { key: 'other', label: 'Autres paiements' },
+] as const
+
+const NO_ACCOUNTS: FormValues['accounts'] = { membership: '', event: '', shop: '', other: '' }
+
+const chosenAccounts = (accounts: FormValues['accounts']) =>
+  Object.fromEntries(Object.entries(accounts).filter(([, code]) => code !== '' && code !== 'none'))
+
+const accountsSchema = z.array(z.object({ id: z.string(), code: z.string(), label: z.string(), parentId: z.string().nullish() }))
+type Account = z.infer<typeof accountsSchema>[number]
+
+/** The chart of the active fiscal year, read when the dialog opens: null while loading or when it failed. */
+function useChartAccounts(companyId: string, open: boolean) {
+  const [attempt, setAttempt] = useState(0)
+  const [outcome, setOutcome] = useState<{ attempt: number; accounts: Account[] | null } | null>(null)
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    void (async () => {
+      const accounts = await fetch(`/api/accounts?companyId=${encodeURIComponent(companyId)}`)
+        .then(async (response) => (response.ok ? accountsSchema.parse(await response.json()) : null))
+        // Shown in place of the pickers, with a retry
+        .catch(() => null)
+      if (!cancelled) setOutcome({ attempt, accounts })
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [companyId, open, attempt])
+
+  const current = outcome?.attempt === attempt ? outcome : null
+  return { accounts: current?.accounts ?? null, failed: current !== null && current.accounts === null, retry }
+}
+
+/** One account per type of payment, donations on 75411 (ANC 2018-06, art. 320-2). */
+function PaymentAccounts({
+  control,
+  chart,
+  connectedBefore,
+}: {
+  control: Control<FormValues>
+  chart: ReturnType<typeof useChartAccounts>
+  connectedBefore: boolean
+}) {
+  const id = useId()
+  const introId = `${id}-intro`
+  const membershipHelpId = `${id}-membership`
+  const { accounts, failed, retry } = chart
+
+  return (
+    <fieldset className="space-y-3" aria-describedby={`${introId} ${membershipHelpId}`}>
+      <legend className="text-sm font-medium">Comptes des paiements</legend>
+      <p id={introId} className="text-muted-foreground text-xs">
+        Choisissez le compte de produits de chaque type de paiement. Sans compte, les paiements de ce type attendent dans
+        Rapprochement, où vous les traitez un par un. Pour changer un compte plus tard, modifiez sa règle dans Règles
+        d&apos;affectation.
+        {connectedBefore ? " HelloAsso a déjà été connecté\u00a0: un type laissé sans compte garde la règle qu'il a déjà." : null}
+      </p>
+      <div className="space-y-1">
+        <p className="text-sm font-medium">Dons</p>
+        <p className="text-sm">75411 Dons manuels</p>
+        <p className="text-muted-foreground text-xs">
+          Compte fixé par le règlement comptable des associations (ANC 2018-06, art. 320-2).
+        </p>
+      </div>
+      {failed ? (
+        <div className="space-y-2">
+          <p role="alert" className="text-destructive text-sm">
+            Les comptes n&apos;ont pas pu être chargés. Réessayez, ou connectez HelloAsso sans compte.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={retry}>
+            Réessayer
+          </Button>
+        </div>
+      ) : (
+        PAYMENT_TYPES.map(({ key, label }) => (
+          <div key={key} className="space-y-1">
+            <Controller
+              control={control}
+              name={`accounts.${key}`}
+              render={({ field }) => (
+                <Field label={label} optional>
+                  {accounts ? (
+                    <AccountCombobox
+                      accounts={accounts}
+                      accountClass={7}
+                      label={`${label} (facultatif)`}
+                      placeholder="Choisir un compte"
+                      showNoneOption
+                      // The picker works with ids, the connection with codes
+                      value={field.value === 'none' ? 'none' : (accounts.find((account) => account.code === field.value)?.id ?? '')}
+                      onValueChange={(value) => field.onChange(accounts.find((account) => account.id === value)?.code ?? value)}
+                    />
+                  ) : (
+                    <Skeleton className="h-9 w-full pointer-coarse:h-11" />
+                  )}
+                </Field>
+              )}
+            />
+            {key === 'membership' ? (
+              <p id={membershipHelpId} className="text-muted-foreground text-xs">
+                7561 « Cotisations sans contrepartie » : l&apos;adhérent ne reçoit rien en échange. 7562 « Cotisations avec
+                contrepartie » : la cotisation donne droit à un bien ou à un service.
+              </p>
+            ) : null}
+          </div>
+        ))
+      )}
+    </fieldset>
+  )
+}
 
 const NOT_CHECKED = "La vérification n'a pas abouti. Réessayez."
 
@@ -58,10 +181,11 @@ export interface HelloAssoConnectDialogProps {
  * the cutover date, checked, stored encrypted, then a first read of the
  * payments. It only connects.
  */
-export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnected }: HelloAssoConnectDialogProps) {
+export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnected, connectedBefore = false }: HelloAssoConnectDialogProps) {
+  const chart = useChartAccounts(companyId, open)
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { clientId: '', clientSecret: '', organizationSlug: '', cutoverDate: '' },
+    defaultValues: { clientId: '', clientSecret: '', organizationSlug: '', cutoverDate: '', accounts: NO_ACCOUNTS },
   })
   const { errors, isSubmitting } = form.formState
   const [dateInputError, setDateInputError] = useState<string | null>(null)
@@ -90,7 +214,7 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
       name: 'HelloAsso',
       credentials,
       features: ['BANKING_ACCOUNTS', 'BANKING_TRANSACTIONS'],
-      config: { ...config, accounts: {} },
+      config: { ...config, accounts: chosenAccounts(values.accounts) },
     })
     if (!created.ok) return refuse(refusalOf(created.body))
     const { integration } = createdSchema.parse(created.body)
@@ -170,14 +294,7 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
               </Field>
             )}
           />
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Comptes des paiements</legend>
-            <p className="text-muted-foreground text-xs">
-              Choisissez le compte de produits de chaque type de paiement. Sans compte, les paiements de ce type attendent dans
-              Rapprochement, où vous les traitez un par un. Pour changer un compte plus tard, modifiez sa règle dans Règles
-              d&apos;affectation.
-            </p>
-          </fieldset>
+          <PaymentAccounts control={form.control} chart={chart} connectedBefore={connectedBefore} />
           {failure ? (
             <Alert ref={failureRef} tabIndex={-1} variant="destructive">
               <AlertTitle>HelloAsso n&apos;est pas connecté</AlertTitle>

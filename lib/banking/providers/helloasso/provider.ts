@@ -7,6 +7,7 @@
 import { z } from 'zod'
 import { ValidationError } from '@/lib/accounting/errors'
 import { errorReason } from '@/lib/banking/errors'
+import { signedBankCents } from '@/lib/banking/side'
 import { addUtcDays, isIsoDate, isoDateToUtc, parisIsoDay, todayUtc, toIsoDateUtc, utcDate } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 import type { BankProvider, ConnectionHealth, ProviderAccount, ProviderBalance, ProviderTransaction } from '../types'
@@ -78,7 +79,7 @@ export class HelloAssoProvider implements BankProvider {
         iban: null,
         name: 'HelloAsso',
         currency: 'EUR',
-        balance: fromCents(waiting.reduce((cents, line) => cents + (toCents(line.amount) ?? 0), 0)),
+        balance: fromCents(waiting.reduce((cents, line) => cents + signedBankCents(toCents(line.amount) ?? 0, line.side), 0)),
         providerData: { cutoverDate },
       },
     ]

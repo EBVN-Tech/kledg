@@ -38,6 +38,22 @@ const TokenSchema = z.looseObject({ access_token: z.string().min(1), expires_in:
 
 const DateSchema = z.string().refine((value) => calendarDayOf(value) !== null, 'not a date')
 
+/** OperationState of a refund that gave the money back. */
+export const REFUND_SUCCEEDED = 'Processed'
+
+/** `amount` excludes the tip and the insurance (RefundOperationLightModel). */
+const RefundOperationSchema = z
+  .looseObject({
+    id: z.number().int(),
+    status: z.string(),
+    amount: z.number().int().min(0).nullish(),
+    meta: z.looseObject({ createdAt: DateSchema.nullish() }).nullish(),
+  })
+  // Without its amount or date, a refund that happened would silently give no line
+  .refine((operation) => operation.status !== REFUND_SUCCEEDED || (operation.amount != null && !!operation.meta?.createdAt), {
+    message: 'succeeded refund without its amount or date',
+  })
+
 const PaymentSchema = z
   .looseObject({
     id: z.number().int(),
@@ -49,6 +65,7 @@ const PaymentSchema = z
     items: z.array(z.looseObject({ id: z.number().int(), type: z.string(), shareAmount: z.number().int().min(0) })).nullish(),
     payer: z.looseObject({ firstName: z.string().nullish(), lastName: z.string().nullish() }).nullish(),
     order: z.looseObject({ id: z.number().int() }).nullish(),
+    refundOperations: z.array(RefundOperationSchema).nullish(),
   })
   // Without its items, a paid payment would silently give no line
   .refine((payment) => !isPaidPayment(payment) || (payment.items?.length ?? 0) > 0, { message: 'paid payment without items', path: ['items'] })

@@ -120,6 +120,26 @@ describe('foreign resources page', () => {
     expect(attempts).toBe(2)
   })
 
+  it('shows its French message when the server cannot be reached, and Réessayer loads again from the keyboard', async () => {
+    let attempts = 0
+    serve((url) => {
+      if (!url.startsWith('/api/foreign-resources?')) return undefined
+      attempts += 1
+      return attempts === 1 ? Promise.reject(new TypeError('Failed to fetch')) : json(overview())
+    })
+    const user = userEvent.setup()
+    renderWithAccess(<ForeignResourcesPage companyId="co1" />)
+    expect(await screen.findByText(named("Les ressources de l'étranger ne se sont pas chargées"))).toBeInTheDocument()
+    expect(screen.getByText('Réessayez dans un instant.')).toBeInTheDocument()
+    expect(screen.queryByText('Failed to fetch')).toBeNull()
+
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Réessayer' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+
+    expect(await table()).toBeInTheDocument()
+  })
+
   it('shows an empty year with the action to add one and a link to the entries', async () => {
     renderPage(overview([]))
     expect(await screen.findByText(named("Aucune ressource de l'étranger pour l'exercice 2026"))).toBeInTheDocument()

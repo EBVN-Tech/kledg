@@ -247,6 +247,89 @@ describe('helloasso payments as account lines', () => {
   })
 })
 
+/** A refund operation of a payment; `amount` excludes the tip and the insurance. */
+const refund = (id: number, amount: number, overrides: Record<string, unknown> = {}) => ({
+  id,
+  amount,
+  amountTip: 0,
+  status: 'Processed',
+  meta: { createdAt: '2026-04-02T23:30:00Z' },
+  ...overrides,
+})
+
+const DONATION_AND_MEMBERSHIP = [
+  { id: 11, type: 'Donation', shareAmount: 3000 },
+  { id: 12, type: 'Membership', shareAmount: 2000 },
+]
+
+const refundLinesOf = async (payments: unknown[]) => (await linesOf(payments)).filter((line) => line.side === 'debit')
+
+describe('helloasso refunds as account lines', () => {
+  it('gives one debit line per item of a payment refunded in full, on the day of the refund in Paris', async () => {
+    const lines = await refundLinesOf([payment({ state: 'Refunded', refundOperations: [refund(501, 5000)] }, DONATION_AND_MEMBERSHIP)])
+
+    const line = (itemId: number, amount: number) => ({
+      externalId: `refund:501:${itemId}`,
+      accountExternalId: SLUG,
+      amount,
+      side: 'debit',
+      date: new Date('2026-04-03T00:00:00Z'),
+      state: 'booked',
+      status: null,
+      label: 'Remboursement\u00a0: Léa Martin',
+      counterpartyName: 'Léa Martin',
+      operationType: 'helloasso.refund',
+      providerData: { paymentId: 901, itemId, orderId: 77, refundOperationId: 501 },
+    })
+    expect(lines).toEqual([line(11, 30), line(12, 20)])
+  })
+
+  it('gives one line of the refunded amount for a partial refund, without the tip', async () => {
+    const lines = await refundLinesOf([payment({ amountTip: 450, refundOperations: [refund(501, 1000, { amountTip: 450 })] }, DONATION_AND_MEMBERSHIP)])
+
+    expect(lines.map((l) => [l.externalId, l.amount, l.side, l.operationType, l.label])).toEqual([
+      ['refund:501', 10, 'debit', 'helloasso.partial_refund', 'Remboursement partiel\u00a0: Léa Martin'],
+    ])
+  })
+
+  // A line is never removed by a later sync: each operation keeps the lines it gave before the next one
+  it('keeps each of several refunds of one payment as its own partial line', async () => {
+    const lines = await refundLinesOf([payment({ state: 'Refunded', refundOperations: [refund(501, 1000), refund(502, 2000)] })])
+
+    expect(lines.map((l) => [l.externalId, l.amount, l.operationType])).toEqual([
+      ['refund:501', 10, 'helloasso.partial_refund'],
+      ['refund:502', 20, 'helloasso.partial_refund'],
+    ])
+  })
+
+  it.each(['Unknown', 'Init', 'Processing', 'Error', 'InternalError', 'Refused', 'Aborted', 'Canceled'])(
+    'gives no line for a %s refund operation',
+    async (status) => {
+      const lines = await linesOf([payment({ state: 'Refunding', refundOperations: [refund(501, 3000, { status })] })])
+
+      expect(lines.map((l) => l.externalId)).toEqual(['901:11'])
+    },
+  )
+
+  it.each([
+    ['without its amount', refund(501, 3000, { amount: undefined })],
+    ['without its date', refund(501, 3000, { meta: {} })],
+  ])('refuses a succeeded refund %s in French', async (_case, broken) => {
+    await expect(linesOf([payment({ refundOperations: [broken] })])).rejects.toThrow('Réponse inattendue de HelloAsso')
+  })
+
+  it.each([
+    [3000, 0],
+    [1000, 20],
+  ])('leaves a refund of %i cents out of the balance of a payment never paid out', async (refunded, balance) => {
+    const api = fakeHelloAsso([{ data: [payment({ state: 'Refunded', refundOperations: [refund(501, refunded)] })] }])
+
+    const [account] = await providerOf(api).listAccounts()
+
+    expect(account.balance).toBe(balance)
+  })
+})
+
 describe('helloasso payments read', () => {
   const readFrom = async (since?: Date) => {
     const api = fakeHelloAsso([{ data: [] }])

@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TransactionsDataTable } from '../transactions-data-table'
@@ -38,6 +39,7 @@ function cell(rowName: string, column: string) {
 
 describe('TransactionsDataTable', () => {
   afterEach(() => {
+    vi.clearAllMocks()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -119,6 +121,109 @@ describe('TransactionsDataTable', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('/api/transactions/bulk-reconcile')
     expect(JSON.parse(init.body as string)).toEqual({ transactionIds: ['t1'] })
+  })
+
+  describe('when a bulk action leaves lines out', () => {
+    const HELLOASSO = 'Ligne HelloAsso : supprimée, elle reviendrait à la prochaine synchronisation.'
+    const RECONCILED = 'Transaction rapprochée : annulez d’abord le rapprochement.'
+    const lines = [
+      tx('h1', '2026-03-01', 10, 'credit'),
+      tx('h2', '2026-03-02', 20, 'credit'),
+      tx('r1', '2026-03-03', 30, 'credit', { reconciled: true }),
+      tx('ok', '2026-03-04', 40, 'credit'),
+    ]
+    const refused = (ids: string[], error: string) => ids.map((transactionId) => ({ transactionId, error }))
+
+    /** Answers every bulk request with `body`. */
+    function answer(body: unknown, init?: ResponseInit) {
+      const fetchMock = vi.fn(async () => Response.json(body, init))
+      vi.stubGlobal('fetch', fetchMock)
+      return fetchMock
+    }
+
+    async function tick(user: ReturnType<typeof userEvent.setup>, ...ids: string[]) {
+      for (const id of ids) await user.click(screen.getByRole('checkbox', { name: `Sélectionner la transaction Contrepartie ${id}` }))
+    }
+
+    async function remove(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('button', { name: /^Supprimer \(/ }))
+      await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Supprimer' }))
+    }
+
+    it('says why one line was not deleted, in the words of the server, without any toast', async () => {
+      answer({ deleted: 0, failed: 1, errors: refused(['h1'], HELLOASSO) })
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+
+      await tick(user, 'h1')
+      await remove(user)
+
+      const alert = await screen.findByRole('alert')
+      expect(within(alert).getByText("1 transaction n'a pas été supprimée")).toBeInTheDocument()
+      expect(within(alert).getByText(HELLOASSO)).toBeInTheDocument()
+      expect(alert.textContent).toBe(`1 transaction n'a pas été supprimée${HELLOASSO}`)
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(toast.warning).not.toHaveBeenCalled()
+    })
+
+    it('shows each distinct reason once with its number of lines, and how many lines were deleted', async () => {
+      answer({ deleted: 1, failed: 3, errors: [...refused(['h1', 'h2'], HELLOASSO), ...refused(['r1'], RECONCILED)] })
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+
+      await tick(user, 'h1', 'h2', 'r1', 'ok')
+      await remove(user)
+
+      const alert = await screen.findByRole('alert')
+      expect(within(alert).getByText("3 transactions n'ont pas été supprimées")).toBeInTheDocument()
+      const reasons = within(within(alert).getByRole('region', { name: 'Raisons' })).getAllByRole('listitem')
+      expect(reasons.map((reason) => reason.textContent)).toEqual([`2 transactions${HELLOASSO}`, `1 transaction${RECONCILED}`])
+      expect(within(alert).getByText('1 transaction a été supprimée.')).toBeInTheDocument()
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(toast.warning).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    })
+
+    it.each([
+      {
+        action: /^Rapprocher \(/,
+        body: { reconciled: 2, failed: 1, errors: refused(['h1'], HELLOASSO) },
+        title: "1 transaction n'a pas été rapprochée",
+        processed: '2 transactions ont été rapprochées.',
+      },
+      {
+        action: /^Annuler le rapprochement \(/,
+        body: { unreconciled: 1, failed: 2, errors: refused(['r1', 'h1'], HELLOASSO) },
+        title: "Le rapprochement de 2 transactions n'a pas été annulé",
+        processed: 'Le rapprochement de 1 transaction a été annulé.',
+      },
+    ])('says "$title" with its own last line', async ({ action, body, title, processed }) => {
+      answer(body)
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+
+      await tick(user, 'h1', 'h2', 'r1', 'ok')
+      await user.click(screen.getByRole('button', { name: action }))
+
+      const alert = await screen.findByRole('alert')
+      expect(within(alert).getByText(title)).toBeInTheDocument()
+      expect(within(alert).getByText(processed)).toBeInTheDocument()
+      expect(within(alert).getByText(HELLOASSO)).toBeInTheDocument()
+      expect(toast.success).not.toHaveBeenCalled()
+    })
+
+    it('behaves as a full success when the answer carries no error', async () => {
+      answer({ deleted: 2, failed: 0 })
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+
+      await tick(user, 'h1', 'ok')
+      await remove(user)
+
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('2 transactions supprimées'))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByText(/Cochez des transactions/)).toBeInTheDocument()
+    })
   })
 
   describe('on phones and small tablets', () => {

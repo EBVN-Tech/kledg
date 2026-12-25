@@ -88,6 +88,10 @@ export async function refreshConnection(input: {
   })
   if (!connection) throw new NotFoundError('Connexion bancaire introuvable')
   const integration = connection.integration
+  // HelloAsso has no statement to import: only a new connection brings its payments back
+  if (!integration && connection.provider === 'HELLOASSO') {
+    throw new ValidationError('HelloAsso est déconnecté\u00a0: reconnectez-le depuis la page Banque pour recevoir ses paiements.')
+  }
   if (!integration || connection.provider === 'MANUAL' || !isBankProvider(integration.provider)) {
     throw new ValidationError("Ce compte n'est relié à aucune banque : importez un relevé pour le mettre à jour.")
   }

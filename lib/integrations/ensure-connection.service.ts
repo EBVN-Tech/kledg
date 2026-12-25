@@ -3,6 +3,8 @@
  * per company and provider, linked to the integration holding the
  * credentials. The first sync creates it, or the connection itself when it
  * must show before any read (create-integration.service.ts, HelloAsso).
+ * Ensuring it reactivates a disconnected one: every caller holds an active
+ * integration, which disconnecting deletes.
  */
 
 import type { Prisma } from '@prisma/client'
@@ -17,7 +19,7 @@ export async function ensureConnection(
   const login = (integration.credentials as Record<string, unknown> | null | undefined)?.login
   return db.bankConnection.upsert({
     where: { companyId_provider: { companyId: integration.companyId, provider } },
-    update: { integrationId: integration.id },
+    update: { integrationId: integration.id, status: 'active' },
     create: {
       companyId: integration.companyId,
       provider,

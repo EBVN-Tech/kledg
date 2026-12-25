@@ -158,7 +158,7 @@ describe.skipIf(!available)('HelloAsso sync', () => {
   })
 
   describe('period read', () => {
-    // 100 days before NOW, paid out after the cutover: older than the 90 days a sync usually reads
+    // 100 days before NOW, paid out after the cutover
     const oldPayment = {
       ...donationAndMembership,
       id: 905,
@@ -211,17 +211,18 @@ describe.skipIf(!available)('HelloAsso sync', () => {
       api.down = false
 
       expect(await operationsReadFrom(api)).toBe(TWELVE_MONTHS_BEFORE_CUTOVER)
-      expect(await operationsReadFrom(api)).toBe('2026-04-01')
+      // The usual read: 12 months before NOW
+      expect(await operationsReadFrom(api)).toBe('2025-06-30')
     })
 
     it('never starts later than the last successful sync of the account', async () => {
       const api = stubPeriod()
       await sync()
-      await prisma.bankAccount.update({ where: { id: (await account()).id }, data: { lastSyncedAt: new Date('2025-12-12T09:00:00Z') } })
+      await prisma.bankAccount.update({ where: { id: (await account()).id }, data: { lastSyncedAt: new Date('2025-03-12T09:00:00Z') } })
       // The attempts since failed: the integration was synced yesterday, the account was not
       await prisma.integration.update({ where: { id: ids.integration }, data: { lastSyncAt: new Date('2026-06-29T08:00:00Z') } })
 
-      expect(await operationsReadFrom(api)).toBe('2025-12-12')
+      expect(await operationsReadFrom(api)).toBe('2025-03-12')
     })
   })
 })

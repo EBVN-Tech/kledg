@@ -1,4 +1,5 @@
 import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
+import { PARTIAL_REFUND_OPERATION_TYPE, REFUND_OPERATION_TYPE } from '@/lib/banking/providers/helloasso/map'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
@@ -9,6 +10,7 @@ import { plural } from '@/lib/utils/plural'
 import { pickRule } from '@/lib/transactions/rule-matcher'
 import { ApprovedStateChangedError } from '@/lib/approved-state/guard'
 import type { HelloAssoPayoutsOutcome } from '@/lib/banking/helloasso-payouts.service'
+import type { HelloAssoRefundsOutcome } from '@/lib/banking/helloasso-refunds.service'
 
 export interface RefreshCompanyResult {
   bankSync: { success: boolean; message: string; accountsSynced: number }
@@ -27,6 +29,11 @@ export interface RefreshCompanyResult {
 }
 
 const MAX_REPORTED_FAILURES = 10
+
+/** A HelloAsso refund reverses the entry of its payment or waits for the treasurer: no rule books it. */
+const NOT_A_HELLOASSO_REFUND_WHERE = {
+  OR: [{ operationType: null }, { operationType: { notIn: [REFUND_OPERATION_TYPE, PARTIAL_REFUND_OPERATION_TYPE] } }],
+}
 
 const RULE_FAILED = "Impossible d'appliquer la règle : une erreur inattendue est survenue."
 const RULES_FAILED = 'une erreur inattendue a interrompu les règles. Réessayez dans quelques minutes.'
@@ -178,6 +185,16 @@ export async function refreshCompany(
     logger.error(`HelloAsso payouts failed for company ${companyId}:`, error)
   }
 
+  // Then the payments refunded on HelloAsso, each cancelling its validated entry.
+  let helloAssoRefunds: HelloAssoRefundsOutcome = { booked: 0, failures: [] }
+  try {
+    const { bookHelloAssoRefunds } = await import('@/lib/banking/helloasso-refunds.service')
+    helloAssoRefunds = await bookHelloAssoRefunds(companyId)
+  } catch (error) {
+    if (error instanceof ApprovedStateChangedError) throw error
+    logger.error(`HelloAsso refunds failed for company ${companyId}:`, error)
+  }
+
   // Step 2: apply the rules marked "Créer automatiquement l'écriture" to the
   // unreconciled transactions of the active fiscal year, and of every open year
   // for the HelloAsso account. The other rules stay suggestions in the
@@ -215,7 +232,7 @@ export async function refreshCompany(
         // A payout that waits or could not be booked is left in the queue, not to another rule
         id: { notIn: [...helloAssoPayouts.waiting, ...helloAssoPayouts.failures.map((failure) => failure.transactionId)] },
         // Pending, declined or reversed operations are never posted (#118)
-        AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE],
+        AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE, NOT_A_HELLOASSO_REFUND_WHERE],
         OR: periodFilter,
       },
       include: {
@@ -225,7 +242,7 @@ export async function refreshCompany(
 
     // Rules are read once for the run, not once per transaction
     const matchRules = transactions.length > 0 ? await loadRuleMatcher(companyId) : () => []
-    let processed = helloAssoPayouts.booked
+    let processed = helloAssoPayouts.booked + helloAssoRefunds.booked
     let failed = 0
     let skipped = 0
     const failures: Array<{ transactionId: string; error: string }> = []
@@ -233,7 +250,7 @@ export async function refreshCompany(
       failed++
       if (failures.length < MAX_REPORTED_FAILURES) failures.push({ transactionId, error })
     }
-    for (const failure of helloAssoPayouts.failures) recordFailure(failure.transactionId, failure.error)
+    for (const failure of [...helloAssoPayouts.failures, ...helloAssoRefunds.failures]) recordFailure(failure.transactionId, failure.error)
     for (const transaction of transactions) {
       try {
         const rule = pickRule(matchRules(transaction).filter((match) => match.autoCreate))

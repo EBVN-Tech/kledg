@@ -755,6 +755,110 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
     expect(await letteredGroups()).toEqual([[-320, 120, 200]])
   })
 
+  it('keeps cross_year a transfer lettered by hand without the payment of its own year', async () => {
+    await paidOutOfBothYears()
+
+    await letterWithOpening(320, transferId('2027-01-07'))
+
+    expect(await listed()).toEqual([payout('cross_year', 320, 320, null, '9001', '2027-01-05')])
+  })
+
+  it('returns a payout lettered by hand over two years to cross_year once the code is removed', async () => {
+    await paidIn2026ReceivedIn2027('2027-01-05')
+    await letterWithOpening(320, transferId('2027-01-05'))
+    const line = await prisma.entryLine.findFirstOrThrow({ where: { letteringCode: 'AA', accountingEntry: { companyId: association.company } } })
+    await unletterCode(association.company, { accountId: line.accountId, code: 'AA' })
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('cross_year', 320, 320, 320, '9001', '2026-12-30')])
+  })
+
+  it('never takes the transfer lettered with another payout for one carried over two years', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 320)] }
+    await transfer(320, '2027-01-07')
+    await booked([donationOf2026(801, 320, 9001), donationOf2027(802, 320, 9002)])
+    await letterLines(association.company, await claimLinesOf('802:8020', transferId('2027-01-07')))
+
+    await refresh()
+
+    expect(await listed()).toEqual([
+      payout('lettered', 320, 320, 320, '9002', '2027-01-05'),
+      payout('waiting_transfer', 320, 320, null, '9001', '2026-12-30'),
+    ])
+  })
+
+  it('returns to_check when two transfers lettered by hand could both be the one of the payout', async () => {
+    await paidIn2026ReceivedIn2027('2027-01-05', '2027-01-06')
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    await letterWithOpening(320, transferId('2027-01-06'))
+
+    expect(await listed()).toEqual([payout('to_check', 320, 320, null, '9001', '2026-12-30')])
+  })
+
+  it('never gives one transfer lettered by hand to two payouts of 2026', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 320)] }
+    await transfer(320, '2027-01-05')
+    await booked([donationOf2026(801, 320, 9001), donationOf2026(802, 320, 9002)])
+
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    expect((await listed()).map(({ status, received }) => [status, received])).toEqual([
+      ['to_check', null],
+      ['to_check', null],
+    ])
+  })
+
+  it('still letters a payout within one year when a credit of the next year is lettered by hand', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 320)] }
+    await transfer(320, '2026-12-30')
+    await transfer(320, '2027-01-05')
+    await booked([donation(801, 320, 9001, '2026-12-28', { date: '2026-12-20T12:00:00+01:00' })])
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320, '9001', '2026-12-28')])
+    // One group in each year, each with the first code of its own account
+    expect(await claimLines()).toEqual([
+      [0, 320, 'AA'],
+      [0, 320, 'AA'],
+      [320, 0, 'AA'],
+      [320, 0, 'AA'],
+    ])
+  })
+
+  it('counts a payout lettered by hand over two years as settled: the next one takes its own transfer', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 320)] }
+    await transfer(320, '2027-01-05')
+    await transfer(320, '2027-01-08')
+    await booked([donationOf2026(801, 320, 9001), donationOf2027(802, 320, 9002)])
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    await refresh()
+
+    expect(await listed()).toEqual([
+      payout('lettered', 320, 320, 320, '9002', '2027-01-05'),
+      payout('lettered', 320, 320, 320, '9001', '2026-12-30'),
+    ])
+  })
+
+  it('returns to_check a payout of two years with a payment missing, whatever is lettered by hand', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 200), exportRow(999, 120)] }
+    await transfer(320, '2027-01-05')
+    await booked([donationOf2026(801, 200, 9001)])
+
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    expect(await listed()).toEqual([payout('to_check', 320, 200, null, '9001', '2026-12-30')])
+  })
+
   it('lists the 100 most recent payouts at most', async () => {
     await connect()
     await refresh()

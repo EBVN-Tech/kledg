@@ -30,6 +30,8 @@ const ENTRY_LIST_INCLUDE = {
   journal: true,
   reversalOf: { select: { id: true, entryNumber: true } },
   reversedBy: { select: { id: true, entryNumber: true } },
+  // The delete confirmation says how many go with the draft (ADR 0007)
+  _count: { select: { foreignResources: true } },
 } satisfies Prisma.AccountingEntryInclude
 
 /** Above this many entries, lines are selected through the entry filter instead of an id list. */

@@ -96,6 +96,8 @@ export interface EntryListItem {
     label: string
   }
   lines: EntryLine[]
+  /** Records deleted with the entry when it is a draft. */
+  _count?: { foreignResources: number }
 }
 
 interface EntriesListProps {
@@ -118,6 +120,16 @@ interface EntriesListProps {
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
+
+/** Sentence a delete confirmation adds when the drafts carry foreign resources. */
+function foreignResourcesSentence(drafts: EntryListItem[]): string {
+  const count = drafts.reduce((sum, draft) => sum + (draft._count?.foreignResources ?? 0), 0)
+  if (count === 0) return ''
+  const on = drafts.length > 1 ? 'ces brouillons' : 'ce brouillon'
+  return count === 1
+    ? ` La ressource de l'étranger enregistrée sur ${on} est supprimée aussi.`
+    : ` Les ${count} ressources de l'étranger enregistrées sur ${on} sont supprimées aussi.`
+}
 
 export function EntriesList({
   entries,
@@ -596,7 +608,7 @@ export function EntriesList({
         open={deletingEntry !== null}
         onOpenChange={(open) => !open && setDeletingEntry(null)}
         title={deletingEntry ? `Supprimer le brouillon ${deletingEntry.journal.code} du ${formatDisplayDate(deletingEntry.date)}\u00a0?` : 'Supprimer le brouillon\u00a0?'}
-        description="Le brouillon et ses lignes sont supprimés, sans retour en arrière."
+        description={`Le brouillon et ses lignes sont supprimés, sans retour en arrière.${foreignResourcesSentence(deletingEntry ? [deletingEntry] : [])}`}
         loading={isDeleting}
         onConfirm={() => deletingEntry && handleDelete(deletingEntry)}
       />
@@ -605,7 +617,7 @@ export function EntriesList({
         open={showBulkDeleteDialog}
         onOpenChange={setShowBulkDeleteDialog}
         title={`Supprimer ${plural(selectedDrafts.length, 'brouillon')}\u00a0?`}
-        description={`Les brouillons et leurs lignes sont supprimés, sans retour en arrière.${
+        description={`Les brouillons et leurs lignes sont supprimés, sans retour en arrière.${foreignResourcesSentence(selectedDrafts)}${
           selectedValidated.length > 0 ? ' Les écritures validées sélectionnées restent\u00a0: elles se corrigent par contre-passation.' : ''
         }`}
         loading={bulkAction === 'delete'}

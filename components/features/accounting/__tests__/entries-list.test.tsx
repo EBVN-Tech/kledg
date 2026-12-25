@@ -150,3 +150,105 @@ describe('EntriesList stacked rows', () => {
     expect(screen.queryByRole('menuitem', { name: 'Modifier' })).not.toBeInTheDocument()
   })
 })
+
+// Deleting a draft deletes the foreign resources recorded on it (ADR 0007):
+// the confirmation says how many, in its accessible description.
+const [validatedEntry, draftEntry] = entries
+
+const draft = (day: number, foreignResources?: number): EntryListItem => ({
+  ...draftEntry,
+  id: `d${day}`,
+  date: `2026-03-${String(day).padStart(2, '0')}T00:00:00.000Z`,
+  ...(foreignResources !== undefined && { _count: { foreignResources } }),
+})
+
+const CURRENT_ONE = 'Le brouillon et ses lignes sont supprimés, sans retour en arrière.'
+
+async function confirmDeletionOf(entry: EntryListItem) {
+  const user = userEvent.setup()
+  render(<EntriesList entries={[entry]} companyId="c1" />)
+  await user.click(screen.getByRole('button', { name: /^Autres actions sur le brouillon/ }))
+  await user.click(screen.getByRole('menuitem', { name: 'Supprimer' }))
+  return screen.getByRole('alertdialog')
+}
+
+describe('EntriesList deletion of one draft with foreign resources', () => {
+  it('says that its resource is deleted too', async () => {
+    expect(await confirmDeletionOf(draft(1, 1))).toHaveAccessibleDescription(
+      `${CURRENT_ONE} La ressource de l'étranger enregistrée sur ce brouillon est supprimée aussi.`,
+    )
+  })
+
+  it('gives their number when there are several', async () => {
+    expect(await confirmDeletionOf(draft(1, 2))).toHaveAccessibleDescription(
+      `${CURRENT_ONE} Les 2 ressources de l'étranger enregistrées sur ce brouillon sont supprimées aussi.`,
+    )
+  })
+
+  it('keeps the current text without any resource', async () => {
+    expect(await confirmDeletionOf(draft(1, 0))).toHaveAccessibleDescription(CURRENT_ONE)
+  })
+
+  it('counts a missing count as no resource', async () => {
+    expect(await confirmDeletionOf(draft(1))).toHaveAccessibleDescription(CURRENT_ONE)
+  })
+
+  it('keeps the focus on Annuler when the sentence is shown', async () => {
+    const dialog = await confirmDeletionOf(draft(1, 1))
+    expect(within(dialog).getByRole('button', { name: 'Annuler' })).toHaveFocus()
+  })
+})
+
+const CURRENT_MANY = 'Les brouillons et leurs lignes sont supprimés, sans retour en arrière.'
+const VALIDATED_STAY = 'Les écritures validées sélectionnées restent\u00a0: elles se corrigent par contre-passation.'
+
+async function confirmBulkDeletionOf(selection: EntryListItem[]) {
+  const user = userEvent.setup()
+  render(<EntriesList entries={selection} companyId="c1" />)
+  await user.click(screen.getByRole('checkbox', { name: 'Sélectionner toutes les écritures affichées' }))
+  await user.click(screen.getByRole('button', { name: /^Supprimer \(\d+\)$/ }))
+  return screen.getByRole('alertdialog')
+}
+
+describe('EntriesList deletion of several drafts with foreign resources', () => {
+  it('gives the total over the selected drafts', async () => {
+    expect(await confirmBulkDeletionOf([draft(1, 1), draft(2, 2)])).toHaveAccessibleDescription(
+      `${CURRENT_MANY} Les 3 ressources de l'étranger enregistrées sur ces brouillons sont supprimées aussi.`,
+    )
+  })
+
+  it('says there is one resource among the drafts', async () => {
+    expect(await confirmBulkDeletionOf([draft(1, 1), draft(2, 0)])).toHaveAccessibleDescription(
+      `${CURRENT_MANY} La ressource de l'étranger enregistrée sur ces brouillons est supprimée aussi.`,
+    )
+  })
+
+  it('says "ce brouillon" when one draft is selected', async () => {
+    expect(await confirmBulkDeletionOf([draft(1, 1)])).toHaveAccessibleDescription(
+      `${CURRENT_MANY} La ressource de l'étranger enregistrée sur ce brouillon est supprimée aussi.`,
+    )
+  })
+
+  it('leaves the selected validated entry out of the total, and says it stays after the resources', async () => {
+    const validated = { ...validatedEntry, _count: { foreignResources: 5 } }
+    expect(await confirmBulkDeletionOf([validated, draft(1, 1), draft(2, 1)])).toHaveAccessibleDescription(
+      `${CURRENT_MANY} Les 2 ressources de l'étranger enregistrées sur ces brouillons sont supprimées aussi. ${VALIDATED_STAY}`,
+    )
+  })
+
+  it('counts the drafts the list does not name', async () => {
+    const eleven = Array.from({ length: 11 }, (_, i) => draft(i + 1, i === 10 ? 2 : 0))
+    const dialog = await confirmBulkDeletionOf(eleven)
+    expect(within(dialog).getByText('et 1 autre')).toBeInTheDocument()
+    expect(dialog).toHaveAccessibleDescription(
+      `${CURRENT_MANY} Les 2 ressources de l'étranger enregistrées sur ces brouillons sont supprimées aussi.`,
+    )
+  })
+
+  it.each([
+    ['drafts only', [draft(1, 0), draft(2)], CURRENT_MANY],
+    ['with a validated entry', [validatedEntry, draft(1, 0), draft(2)], `${CURRENT_MANY} ${VALIDATED_STAY}`],
+  ])('keeps the current text without any resource, %s', async (_, selection, description) => {
+    expect(await confirmBulkDeletionOf(selection)).toHaveAccessibleDescription(description)
+  })
+})

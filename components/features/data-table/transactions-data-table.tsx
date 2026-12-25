@@ -150,7 +150,7 @@ function BulkRefusalAlert({ action, refused, processed, reasons, onDismiss }: Bu
             </ul>
           </div>
         )}
-        {processed > 0 ? <p>{wording.processedLine(processed)}</p> : null}
+        {processed > 0 ? <p className="mt-1">{wording.processedLine(processed)}</p> : null}
       </AlertDescription>
       <Button
         variant="ghost"

@@ -2,7 +2,7 @@
 
 Le guide d'utilisation (exporter depuis sa banque, étapes de l'import, doublons expliqués, erreurs fréquentes) est sur le site : [Importer un relevé bancaire](https://www.kledg.com/fr/docs/banque/importer-un-releve-bancaire). Cette page décrit le fonctionnement technique : formats et règles de lecture, modèles de banques, détection des doublons et limites.
 
-L'import sert aux banques sans synchronisation et de secours quand une synchronisation est interrompue. Fenêtre **Importer un relevé** des pages **Banque** et **Relevés bancaires** (un fichier déposé sur ces pages ouvre la fenêtre avec le fichier déjà analysé).
+L'import sert aux banques sans synchronisation et de secours quand une synchronisation est interrompue. Tout compte bancaire de la société accepte un relevé, manuel ou connecté, sauf le compte HelloAsso : seule sa synchronisation l'alimente, avec une ligne par paiement (PCG art. 1031-2), et un fichier y compterait les paiements deux fois. La fenêtre ne le propose pas, et l'API comme l'outil MCP le refusent, y compris après une déconnexion de HelloAsso. Fenêtre **Importer un relevé** des pages **Banque** et **Relevés bancaires** (un fichier déposé sur ces pages ouvre la fenêtre avec le fichier déjà analysé).
 
 Code : `lib/banking/import` (`parse.ts` détection et lecture, `tabular.ts` CSV et Excel, `encoding.ts`, `date.ts`, `amount.ts`, `ofx.ts`, `camt053.ts`, `presets.ts` modèles de banques, `dedupe.ts` doublons, `import-statement.service.ts`, `importer.ts`). API : `POST /api/banking/import-statement` (multipart), droit `banking:reconcile` (Comptable ou Administrateur ; la lecture seule ne peut pas importer). Outil MCP `import_statement` (contrôle total). Fichiers d'exemple : `public/examples/`.
 

@@ -364,3 +364,118 @@ describe('HelloAssoConnectDialog: the accounts of the payments', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('HelloAssoConnectDialog: after the connection', () => {
+  const syncFailed = 'HelloAsso connecté. La première synchronisation a échoué : relancez-la depuis la page des comptes.'
+
+  it.each([
+    ['answers 200 with success: false', () => json(200, { success: false, itemsSynced: 0, errors: ['Compte HelloAsso : indisponible'] })],
+    ['fails', () => json(500, { error: 'Erreur interne' })],
+  ])('warns, without announcing a success, when the first synchronisation %s', async (_case, sync) => {
+    server.sync = sync
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+
+    await fill(user)
+    await submit(user)
+
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+    expect(norm(vi.mocked(toast.warning).mock.calls[0]?.[0] as string)).toBe(syncFailed)
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('names the rules the chosen account was not applied to, in a warning that stays', async () => {
+    server.create = () =>
+      json(200, { integration: { id: 'int-1' }, helloasso: { rules: { added: [], kept: ['Adhésions HelloAsso', 'Boutique HelloAsso'] } } })
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+
+    await fill(user)
+    await submit(user)
+
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+    const [message, options] = vi.mocked(toast.warning).mock.calls[0] ?? []
+    expect(norm(message as string)).toBe(
+      "Le compte choisi n'a pas été appliqué à ces règles : Adhésions HelloAsso, Boutique HelloAsso. Modifiez-les dans Règles d'affectation.",
+    )
+    expect(options).toEqual({ duration: Infinity })
+  })
+})
+
+describe('HelloAssoConnectDialog: closing and keyboard', () => {
+  it('keeps what was typed when closed and reopened', async () => {
+    const user = userEvent.setup()
+    const { onOpenChange, setOpen } = renderDialog()
+    await fill(user)
+
+    await user.click(screen.getByRole('button', { name: 'Annuler' }))
+    await user.keyboard('{Escape}')
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    setOpen(false)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    setOpen(true)
+
+    expect(field.clientId()).toHaveValue(' the-client-id ')
+    expect(field.clientSecret()).toHaveValue('the-client-secret')
+    expect(field.slug()).toHaveValue('les-amis-du-parc')
+    expect(field.date()).toHaveValue('01/03/2026')
+  })
+
+  it('does not close while submitting', async () => {
+    let answer: (response: Response) => void = () => {}
+    server.verify = () => new Promise<Response>((resolve) => (answer = resolve)) as unknown as Response
+    const user = userEvent.setup()
+    const { onOpenChange, onConnected } = renderDialog()
+    expect(screen.getByRole('status')).toHaveTextContent('')
+    await fill(user)
+    await submit(user)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toBeDisabled())
+    expect(screen.getByRole('status')).toHaveTextContent('Kledg lit vos paiements HelloAsso. Gardez cette fenêtre ouverte.')
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Fermer' }))
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    answer(json(200, { valid: true }))
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+  })
+
+  it('closes only the open list on Escape in a picker', async () => {
+    const user = userEvent.setup()
+    const { onOpenChange } = renderDialog()
+    await user.click(await screen.findByRole('combobox', { name: 'Adhésions (facultatif)' }))
+    expect(await screen.findByRole('listbox')).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('reaches every control by Tab, in reading order', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+    await screen.findByRole('combobox', { name: 'Adhésions (facultatif)' })
+    const order = [
+      screen.getByRole('link', { name: 'Où trouver la clé API' }),
+      field.clientId(),
+      field.clientSecret(),
+      field.slug(),
+      field.date(),
+      screen.getByRole('button', { name: 'Choisir dans le calendrier' }),
+      screen.getByRole('combobox', { name: 'Adhésions (facultatif)' }),
+      screen.getByRole('combobox', { name: 'Billetterie (facultatif)' }),
+      screen.getByRole('combobox', { name: 'Boutique (facultatif)' }),
+      screen.getByRole('combobox', { name: 'Autres paiements (facultatif)' }),
+      screen.getByRole('button', { name: 'Annuler' }),
+      screen.getByRole('button', { name: 'Connecter HelloAsso' }),
+    ]
+    order[0].focus()
+
+    for (const [index, control] of order.entries()) {
+      expect(control, `step ${index}`).toHaveFocus()
+      // Leaving a picker closes its list, which opens on focus
+      await user.tab()
+    }
+  })
+})

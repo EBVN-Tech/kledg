@@ -16,19 +16,24 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { EmptyState, Field, PageHeader, StatusBadge } from '@/components/shared'
+import { EmptyState, Field, HelpTip, PageHeader, StatusBadge } from '@/components/shared'
 import { FiscalYearSelector } from '@/components/features/accounting/fiscal-year-selector'
 import { downloadFile } from '@/components/features/reports/download-file'
 import { sendJson, useJson } from '@/components/features/year-end/shared'
 import { COMMITMENT_KINDS, COMMITMENT_LABELS, type AnnexeDetails, type CommitmentKind } from '@/lib/annexe/schemas'
-import { VOLUNTEER_METHODS_ITEM } from '@/lib/annexe/association-notes'
+import { asksForeignResourcesNone, FOREIGN_RESOURCES_NOTE_ID, FOREIGN_RESOURCES_QUESTION, VOLUNTEER_METHODS_ITEM } from '@/lib/annexe/association-notes'
 import type { AnnexeView } from '@/lib/annexe/get-annexe.service'
 import type { Block } from '@/lib/approval/documents/model'
 
 type Answer = { none: boolean; text: string | null } | null
 
-/** A note block on screen: the same content as the PDF and the Markdown. */
-function NoteBlock({ block }: { block: Block }) {
+/**
+ * A note block on screen: the same content as the PDF and the Markdown.
+ * `statement`: the table of foreign resources, whose long labels wrap (never
+ * its dates, second column, nor its amounts) and whose "Total <State>" rows
+ * are totals too.
+ */
+function NoteBlock({ block, statement = false }: { block: Block; statement?: boolean }) {
   switch (block.kind) {
     case 'heading':
       return <h3 className="pt-2 text-sm font-semibold">{block.text}</h3>
@@ -52,7 +57,7 @@ function NoteBlock({ block }: { block: Block }) {
             <TableHeader>
               <TableRow>
                 {block.columns.map((c, i) => (
-                  <TableHead key={c} numeric={block.numeric?.includes(i)}>
+                  <TableHead key={c} numeric={block.numeric?.includes(i)} className={statement ? 'py-2 whitespace-normal' : undefined}>
                     {c}
                   </TableHead>
                 ))}
@@ -60,9 +65,9 @@ function NoteBlock({ block }: { block: Block }) {
             </TableHeader>
             <TableBody>
               {block.rows.map((row, r) => (
-                <TableRow key={r} className={row[0] === 'Total' ? 'font-medium' : undefined}>
+                <TableRow key={r} className={row[0] === 'Total' || (statement && row[0].startsWith('Total ')) ? 'font-medium' : undefined}>
                   {row.map((cell, i) => (
-                    <TableCell key={i} numeric={block.numeric?.includes(i)} className="whitespace-nowrap">
+                    <TableCell key={i} numeric={block.numeric?.includes(i)} className={statement && i !== 1 && !block.numeric?.includes(i) ? 'whitespace-normal' : 'whitespace-nowrap'}>
                       {cell}
                     </TableCell>
                   ))}
@@ -105,6 +110,7 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
   const [askMethods] = React.useState(() => asked.has(VOLUNTEER_METHODS_ITEM.id) || Boolean(view.details.volunteerContributionMethods))
   const micro = view.annexe.list === 'micro'
   const full = view.annexe.list === 'full'
+  const askForeignNone = asksForeignResourcesNone(view.annexe.notes)
   const commitments = details.commitments
   const credits = details.taxCredits
 
@@ -328,6 +334,26 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
             </Field>
           ) : null}
 
+          {askForeignNone ? (
+            <div role="group" aria-labelledby="annexe-foreign-title" className="space-y-2">
+              <div className="flex items-center gap-1.5">
+                <p id="annexe-foreign-title" className="text-sm font-medium">
+                  {FOREIGN_RESOURCES_QUESTION.title}
+                </p>
+                <HelpTip term={FOREIGN_RESOURCES_QUESTION.term}>{FOREIGN_RESOURCES_QUESTION.help}</HelpTip>
+              </div>
+              <div className="flex items-start gap-2">
+                <Checkbox id="annexe-foreign-none" aria-describedby="annexe-foreign-hint" checked={details.foreignResourcesNone} onCheckedChange={(c) => set('foreignResourcesNone', c === true)} />
+                <Label htmlFor="annexe-foreign-none" className="text-sm leading-snug font-normal">
+                  {FOREIGN_RESOURCES_QUESTION.label}
+                </Label>
+              </div>
+              <p id="annexe-foreign-hint" className="text-muted-foreground text-xs">
+                {FOREIGN_RESOURCES_QUESTION.hint}
+              </p>
+            </div>
+          ) : null}
+
           {error ? <p className="text-destructive text-sm" role="alert">{error}</p> : null}
           <div className="flex justify-end">
             <Button type="submit" loading={saving}>
@@ -448,7 +474,7 @@ export function AnnexePage({ companyId }: { companyId: string }) {
               </CardHeader>
               <CardContent className="space-y-3">
                 {note.blocks.map((block, j) => (
-                  <NoteBlock key={j} block={block} />
+                  <NoteBlock key={j} block={block} statement={note.id === FOREIGN_RESOURCES_NOTE_ID} />
                 ))}
               </CardContent>
             </Card>

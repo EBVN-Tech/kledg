@@ -59,12 +59,12 @@ const STATUSES: Record<HelloAssoPayoutStatus, { tone: StatusTone; label: string;
       'Validez ses écritures encore en brouillon, puis lancez «\u00a0Synchroniser la banque\u00a0». Si tout est déjà validé, lancez-la seulement.',
     links: [DRAFTS],
   },
-  // Stays once lettered by hand: the payments remain open in the older year
+  // A lettering group cannot span two fiscal years: the treasurer letters it by hand
   cross_year: {
     tone: 'info',
     label: 'Sur deux exercices',
     advice: (code) =>
-      `Ses écritures sont sur deux exercices, Kledg ne peut pas les lettrer ensemble. Une fois l'écriture d'ouverture (à-nouveaux) passée, lettrez à la main ce qui reste sur le compte ${code}. Ce statut reste affiché ensuite.`,
+      `Ses écritures sont sur deux exercices, Kledg ne peut pas les lettrer ensemble. Une fois l'écriture d'ouverture (à-nouveaux) passée, lettrez à la main ce qui reste sur le compte ${code}.`,
     links: [LETTERING],
   },
   // The API gives no cause: none is guessed

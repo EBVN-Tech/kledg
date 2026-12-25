@@ -12,6 +12,7 @@
  * - one entry is reversed once (AccountingEntry.reversalOfId is unique).
  */
 
+import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { logger } from '@/lib/logger'
@@ -37,13 +38,8 @@ const REFUND_FAILED = 'Impossible de comptabiliser ce remboursement HelloAsso\u0
 /** What the mapper stored on a refund line (helloasso/map.ts). */
 const RefundDataSchema = z.object({ paymentId: z.number().int(), itemId: z.number().int() })
 
-interface Refund {
-  id: string
-  date: Date
-  amount: { toString(): string }
-  bankAccountId: string
-  providerData: unknown
-}
+const REFUND_SELECT = { id: true, date: true, amount: true, bankAccountId: true, providerData: true } satisfies Prisma.BankTransactionSelect
+type Refund = Prisma.BankTransactionGetPayload<{ select: typeof REFUND_SELECT }>
 
 /** The entry a refund cancels, null while there is none to reverse. */
 async function entryToReverse(companyId: string, refund: Refund) {
@@ -66,7 +62,7 @@ async function entryToReverse(companyId: string, refund: Refund) {
   if (!entry) return null
   // An entry linked by hand can gather more than this line: reversing it would cancel more than was refunded
   const total = entry.lines.reduce((cents, line) => cents + (toCents(line.debit) ?? 0), 0)
-  return total === Math.abs(toCents(refund.amount.toString()) ?? 0) ? entry : null
+  return total === Math.abs(toCents(refund.amount) ?? 0) ? entry : null
 }
 
 /** Creates the reversing draft of a refund; false when there is nothing to reverse. */
@@ -124,7 +120,7 @@ export async function bookHelloAssoRefunds(companyId: string): Promise<HelloAsso
       reconciled: false,
       AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE],
     },
-    select: { id: true, date: true, amount: true, bankAccountId: true, providerData: true },
+    select: REFUND_SELECT,
     orderBy: { date: 'asc' },
   })
   if (refunds.length === 0) return outcome

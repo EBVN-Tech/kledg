@@ -2,7 +2,8 @@
  * Creates a bank integration from credentials typed by the user (Qonto API
  * key, Ponto client, Stripe key, HelloAsso API client). Invariant: one integration per company and provider,
  * checked under an advisory lock so two submissions cannot both create one;
- * secrets are always stored encrypted with the instance key.
+ * secrets are always stored encrypted with the instance key. A HelloAsso
+ * connection is created with its books or not at all (connectHelloAsso).
  */
 
 import { z } from 'zod'
@@ -12,8 +13,9 @@ import { ConflictError } from '@/lib/accounting/errors'
 import { optionalText } from '@/lib/api/zod-fields'
 import { requireEncryptionKey, sealCredentials, SECRET_FIELDS } from '@/lib/banking/credentials'
 import { BANK_PROVIDER_LABELS } from '@/lib/banking/links'
-import { assertHelloAssoConnectable } from '@/lib/banking/helloasso-setup.service'
+import { assertHelloAssoConnectable, setUpHelloAssoBooks } from '@/lib/banking/helloasso-setup.service'
 import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/config'
+import { ensureConnection } from '@/lib/integrations/ensure-connection.service'
 import { IntegrationFeature } from '@/lib/integrations/types'
 import { INTEGRATION_SELECT, type IntegrationView } from '@/lib/integrations/list-integrations.service'
 
@@ -81,10 +83,36 @@ export const CreateIntegrationSchema = z
   })
 export type CreateIntegrationInput = z.infer<typeof CreateIntegrationSchema>
 
+/** Rules, accounts and years take more round trips than the default 5 s of a transaction allow on a distant database. */
+const HELLOASSO_TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const
+
 export async function createIntegration(
   companyId: string,
   input: CreateIntegrationInput,
   encryptionKey: string = requireEncryptionKey(),
+): Promise<IntegrationView> {
+  return prisma.$transaction((tx) => createIntegrationInTx(tx, companyId, input, encryptionKey))
+}
+
+/**
+ * Creates a HelloAsso connection with everything it books with: the
+ * integration, the connection the Banque page lists (before any sync), the
+ * HelloAsso account and the rules, in one transaction. A failure leaves none.
+ */
+export async function connectHelloAsso(companyId: string, input: CreateIntegrationInput, encryptionKey: string = requireEncryptionKey()) {
+  const { accounts } = HelloAssoConnectionConfig.parse(input.config ?? {})
+  return prisma.$transaction(async (tx) => {
+    const integration = await createIntegrationInTx(tx, companyId, input, encryptionKey)
+    await ensureConnection(integration, tx)
+    return { integration, helloasso: await setUpHelloAssoBooks(tx, companyId, accounts) }
+  }, HELLOASSO_TX_OPTIONS)
+}
+
+async function createIntegrationInTx(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  input: CreateIntegrationInput,
+  encryptionKey: string,
 ): Promise<IntegrationView> {
   const { provider } = input
   const storedCredentials = sealCredentials(provider, input.credentials, encryptionKey, companyId)
@@ -93,33 +121,31 @@ export async function createIntegration(
   const helloAsso = provider === 'HELLOASSO' ? HelloAssoConnectionConfig.parse(input.config ?? {}) : null
   const config = provider === 'STRIPE' ? StripeConnectionConfig.parse(input.config ?? {}) : helloAsso
 
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:integration:${companyId}:${provider}`}))`
-    // One connection per provider and company: edit the existing one instead
-    const existing = await tx.integration.count({ where: { companyId, provider, type: 'BANKING' } })
-    if (existing > 0) {
-      throw new ConflictError(
-        `${BANK_PROVIDER_LABELS[provider] ?? provider} est déjà connecté pour cette société : modifiez la connexion existante.`,
-      )
-    }
-    if (helloAsso) {
-      await assertHelloAssoConnectable(tx, companyId, helloAsso)
-      // A renewed connection has read nothing yet: its first read goes back before the cutover again (sync.ts)
-      await tx.bankAccount.updateMany({ where: { bankConnection: { companyId, provider } }, data: { lastSyncedAt: null } })
-    }
-    return tx.integration.create({
-      data: {
-        companyId,
-        provider,
-        type: 'BANKING',
-        name: input.name ?? BANK_PROVIDER_LABELS[provider] ?? provider,
-        credentials: storedCredentials as Prisma.InputJsonValue,
-        credentialsEncrypted: hasSecret,
-        status: 'active',
-        ...(config ? { config } : {}),
-        featureConfigs: { create: features.map((feature) => ({ feature, enabled: true })) },
-      },
-      select: INTEGRATION_SELECT,
-    })
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:integration:${companyId}:${provider}`}))`
+  // One connection per provider and company: edit the existing one instead
+  const existing = await tx.integration.count({ where: { companyId, provider, type: 'BANKING' } })
+  if (existing > 0) {
+    throw new ConflictError(
+      `${BANK_PROVIDER_LABELS[provider] ?? provider} est déjà connecté pour cette société : modifiez la connexion existante.`,
+    )
+  }
+  if (helloAsso) {
+    await assertHelloAssoConnectable(tx, companyId, helloAsso)
+    // A renewed connection has read nothing yet: its first read goes back before the cutover again (sync.ts)
+    await tx.bankAccount.updateMany({ where: { bankConnection: { companyId, provider } }, data: { lastSyncedAt: null } })
+  }
+  return tx.integration.create({
+    data: {
+      companyId,
+      provider,
+      type: 'BANKING',
+      name: input.name ?? BANK_PROVIDER_LABELS[provider] ?? provider,
+      credentials: storedCredentials as Prisma.InputJsonValue,
+      credentialsEncrypted: hasSecret,
+      status: 'active',
+      ...(config ? { config } : {}),
+      featureConfigs: { create: features.map((feature) => ({ feature, enabled: true })) },
+    },
+    select: INTEGRATION_SELECT,
   })
 }

@@ -139,7 +139,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
     await prisma.account.create({ data: { companyId: association.company, fiscalYearId: association.years[2027], code: '467100', label: 'Débiteurs divers' } })
 
     await connect({ membership: '756' })
-    const again = await setUpHelloAssoBooks(association.company, { membership: '756' })
+    const again = await prisma.$transaction((tx) => setUpHelloAssoBooks(tx, association.company, { membership: '756' }))
 
     expect(again).toEqual({ ledgerAccountCode: '467101', rules: { added: [], kept: [] } })
     expect((await accounts467(2026)).map((a) => a.code)).toEqual(['467', '467101'])
@@ -440,7 +440,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
       })
     })
 
-    it.each([
+    it.each<['QONTO' | 'PONTO' | 'STRIPE', Record<string, string>]>([
       ['QONTO', { login: 'acme-1234', secretKey: 'secret-key-0001' }],
       ['PONTO', { clientId: 'the-client-id', clientSecret: 'the-client-secret' }],
       ['STRIPE', { secretKey: 'rk_test_0000000000000000' }],

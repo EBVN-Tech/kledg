@@ -100,6 +100,8 @@ export interface GeneratedEntry {
    * (validateEntryInTx: definitive number, PCG art. 1031-3). Draft by default.
    */
   status?: 'draft' | 'validated'
+  /** For a reversing entry: the validated entry it cancels. */
+  reversalOfId?: string
   /** Runs inside the transaction once the entry exists and is linked (records that belong with it). */
   afterCreate?: (db: Prisma.TransactionClient, entryId: string) => Promise<void>
 }
@@ -159,6 +161,7 @@ export async function createEntryAndReconcile(input: GeneratedEntry): Promise<{ 
         description: input.description,
         reference: input.reference || null,
         status: 'draft',
+        reversalOfId: input.reversalOfId,
         lines: input.lines.map((line) => ({
           accountId: line.accountId,
           debit: centsToDecimal(line.debitCents),

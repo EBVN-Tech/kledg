@@ -216,6 +216,13 @@ describe.skipIf(!available)('Banque page settings', () => {
       expect(await stored()).toMatchObject({ ledgerAccountCode: '467100', displayName: null })
     })
 
+    it('accepts the ledger account it already has and renames the account', async () => {
+      const response = await put({ displayName: 'Dons en ligne', ledgerAccountCode: '467100' })
+      expect(response.status).toBe(200)
+      expect((await response.json()).account).toMatchObject({ displayName: 'Dons en ligne', ledgerAccountCode: '467100' })
+      expect(await stored()).toMatchObject({ displayName: 'Dons en ligne', ledgerAccountCode: '467100' })
+    })
+
     it('refuses before switching the synchronization sent with another ledger account', async () => {
       const response = await put({ shouldSync: false, ledgerAccountCode: '512000' })
       expect(response.status).toBe(409)

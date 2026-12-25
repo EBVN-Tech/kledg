@@ -112,7 +112,8 @@ export function renderPage(read: ForeignResourcesOverview = overview(), permissi
   return renderWithAccess(<ForeignResourcesPage companyId="co1" />, permissions)
 }
 
-export const dialog = () => screen.getByRole('dialog')
+/** The dialog itself: the list of the autocomplete is a dialog too. */
+export const dialog = () => document.querySelector('[data-slot="dialog-content"]') as HTMLElement
 export const radio = (name: string) => within(dialog()).getByRole('radio', { name: named(name) })
 
 /** Picks an option of a Select of the dialog. */

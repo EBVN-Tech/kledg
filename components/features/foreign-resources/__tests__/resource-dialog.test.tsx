@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event'
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 
 import { toast } from 'sonner'
+import { amountTooLargeMessage } from '@/lib/utils/money'
 import { FY26, GIFT, LENDING, choose, chooseState, dialog, installFetch, json, named, plain, radio, renderWithAccess, serve, writes } from './test-support'
 import { ResourceDialog, type DialogRequest } from '../resource-dialog'
 
@@ -34,6 +35,7 @@ function open(request: DialogRequest) {
 
 const save = () => userEvent.click(within(dialog()).getByRole('button', { name: 'Enregistrer' }))
 const field = (label: string) => within(dialog()).getByRole('textbox', { name: named(label) })
+const periodEnd = () => within(dialog()).getByRole('textbox', { name: /^Fin de la période/ })
 const combobox = (label: string) => within(dialog()).getByRole('combobox', { name: named(label) })
 const optionNames = () => screen.getAllByRole('option').map((o) => plain(o.textContent))
 
@@ -64,7 +66,7 @@ describe('natures offered', () => {
 
   it('offers the fourteen natures in three groups from an entry', async () => {
     const { user } = open(FROM_ENTRY)
-    expect(dialog()).toHaveAccessibleName(named("Ajouter une ressource de l'étranger"))
+    expect(dialog()).toHaveAccessibleName("Ajouter une ressource de l'étranger")
     expect(within(dialog()).getByText('Écriture n° 2026-00042.')).toBeInTheDocument()
     expect(within(dialog()).queryByRole('link', { name: 'Voir les écritures' })).toBeNull()
     await user.click(combobox('Nature'))
@@ -99,21 +101,21 @@ describe('what the dialog starts with', () => {
     expect(within(dialog()).getByRole('radiogroup', { name: 'Personnalité juridique' })).toBeInTheDocument()
     expect(within(dialog()).getByRole('radiogroup', { name: 'Direct ou indirect' })).toBeInTheDocument()
     expect(radio('Direct')).toHaveAccessibleDescription("Le contributeur étranger l'a versée ou fournie lui-même à l'association.")
-    expect(radio('Indirect')).toHaveAccessibleDescription(named("Elle est passée par un intermédiaire, et l'association ne pouvait pas ignorer sa véritable origine."))
+    expect(radio('Indirect')).toHaveAccessibleDescription("Elle est passée par un intermédiaire, et l'association ne pouvait pas ignorer sa véritable origine.")
   })
 
   it('shows the payment method for money and own funds only, the end of the period for a resource in kind only', async () => {
     open(FROM_ENTRY)
     const paymentMethod = () => within(dialog()).queryByRole('combobox', { name: /Mode de paiement/ })
-    const periodEnd = () => within(dialog()).queryByRole('textbox', { name: /Fin de la période/ })
+    const endField = () => within(dialog()).queryByRole('textbox', { name: /Fin de la période/ })
     expect(paymentMethod()).toBeNull()
-    expect(periodEnd()).toBeNull()
+    expect(endField()).toBeNull()
     await choose('Nature', 'Don')
     expect(paymentMethod()).not.toBeNull()
-    expect(periodEnd()).toBeNull()
+    expect(endField()).toBeNull()
     await choose('Nature', 'Autre avantage en nature')
     expect(paymentMethod()).toBeNull()
-    expect(periodEnd()).not.toBeNull()
+    expect(endField()).not.toBeNull()
     expect(field('Valeur')).toBeInTheDocument()
     await choose('Nature', 'Apport en fonds propres avec ou sans droit de reprise')
     expect(within(dialog()).getByRole('combobox', { name: /Mode de paiement/ })).toBeInTheDocument()
@@ -218,9 +220,9 @@ describe('field errors', () => {
     await userEvent.click(radio('Autre personne morale'))
     await chooseState('Suisse')
     await userEvent.click(radio('Direct'))
-    await userEvent.type(field('Fin de la période (facultatif)'), '09/03/2026')
+    await userEvent.type(periodEnd(), '09/03/2026')
     await save()
-    described(field('Fin de la période (facultatif)'), 'La fin de la période ne peut pas précéder la date de la ressource.')
+    described(periodEnd(), 'La fin de la période ne peut pas précéder la date de la ressource.')
     expect(writes()).toEqual([])
   })
 
@@ -230,15 +232,15 @@ describe('field errors', () => {
     await userEvent.click(radio('Autre personne morale'))
     await chooseState('Suisse')
     await userEvent.click(radio('Direct'))
-    await userEvent.type(field('Fin de la période (facultatif)'), '31/02')
+    await userEvent.type(periodEnd(), '31/02')
     await save()
-    described(field('Fin de la période (facultatif)'), 'Date invalide')
+    described(periodEnd(), 'Date invalide')
     expect(writes()).toEqual([])
   })
 
   it.each([
     ['0', 'Saisissez un montant supérieur à zéro, avec deux décimales au maximum.'],
-    ['99999999999999', 'Montant trop élevé'],
+    ['99999999999999', amountTooLargeMessage()],
     ['500,01', "Le montant dépasse ce qu'il reste à enregistrer sur cette écriture : 500,00 € au maximum."],
   ])('refuses the amount %s', async (typed, message) => {
     open(FROM_ENTRY)
@@ -246,7 +248,7 @@ describe('field errors', () => {
     await userEvent.clear(field('Montant'))
     await userEvent.type(field('Montant'), typed)
     await save()
-    expect(plain(within(dialog()).getByText((text) => plain(text).startsWith(message)).textContent)).toContain(message)
+    expect(plain(within(dialog()).getByText((text) => plain(text).startsWith(plain(message))).textContent)).toContain(plain(message))
     expect(field('Montant')).toHaveFocus()
     expect(writes()).toEqual([])
   })
@@ -276,7 +278,7 @@ describe('saving', () => {
   it('sends no payment method when a money record becomes a resource in kind', async () => {
     serve((url, method) => (method === 'PATCH' ? json({ id: 'r1' }) : undefined))
     const { onSaved } = open({ record: GIFT, entry: ENTRY, maxCents: null })
-    expect(dialog()).toHaveAccessibleName(named("Modifier la ressource de l'étranger"))
+    expect(dialog()).toHaveAccessibleName("Modifier la ressource de l'étranger")
     await choose('Nature', 'Autre avantage en nature')
     await save()
     await waitFor(() => expect(onSaved).toHaveBeenCalled())

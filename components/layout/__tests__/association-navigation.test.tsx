@@ -81,6 +81,33 @@ describe('Contributions en nature entry', () => {
   })
 })
 
+describe('Ressources étrangères entry', () => {
+  const worshipping: NavFeatureRefs = { ...associationExemptFromVat, foreignResources: ['alpha'] }
+
+  it('is listed for an association with a worship regime in the group États, right after Contributions en nature', () => {
+    const groups = companyNavGroups(navGroups, 'alpha', [], worshipping)
+    const etats = groups.find((g) => g.id === 'etats')!.items.map((i) => i.title)
+    expect(etats[etats.indexOf('Contributions en nature') + 1]).toBe('Ressources étrangères')
+    expect(findNavEntry('/ressources-etrangeres')?.title).toBe('Ressources étrangères')
+  })
+
+  it('is not listed for a company nor an association without a regime, and the standard and simple menus never list it', () => {
+    expect(menu(navGroups, sas)).not.toContain('Ressources étrangères')
+    expect(menu(navGroups, associationExemptFromVat)).not.toContain('Ressources étrangères')
+    expect(titles(standardNavGroups)).not.toContain('Ressources étrangères')
+    expect(titles(simpleNavGroups)).not.toContain('Ressources étrangères')
+  })
+
+  it('opens the page with aria-current and its own icon', () => {
+    nav.pathname = '/alpha/ressources-etrangeres'
+    inSidebar(<NavMain groups={navGroups} featureRefs={worshipping} />)
+    const link = screen.getByRole('link', { name: 'Ressources étrangères' })
+    expect(link).toHaveAttribute('aria-current', 'page')
+    expect(link).toHaveAttribute('href', '/alpha/ressources-etrangeres')
+    expect(link.querySelector('svg.lucide-globe')).not.toBeNull()
+  })
+})
+
 describe('expert menu of an association', () => {
   it('lists none of the company-only and VAT entries when exempt from VAT, and keeps Taxe sur les salaires and Approbation des comptes', () => {
     const listed = menu(navGroups, associationExemptFromVat)

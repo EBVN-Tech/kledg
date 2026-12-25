@@ -92,7 +92,7 @@ describe('HelloAsso payouts', () => {
       badge: 'Sur deux exercices',
       tone: 'info',
       advice:
-        "Ses écritures sont sur deux exercices, Kledg ne peut pas les lettrer ensemble. Une fois l'écriture d'ouverture (à-nouveaux) passée, lettrez à la main ce qui reste sur le compte 467150. Ce statut reste affiché ensuite.",
+        "Ses écritures sont sur deux exercices, Kledg ne peut pas les lettrer ensemble. Une fois l'écriture d'ouverture (à-nouveaux) passée, lettrez à la main ce qui reste sur le compte 467150.",
       links: [['Ouvrir Lettrage', '/c1/lettering']],
     },
     {

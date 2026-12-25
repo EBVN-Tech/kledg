@@ -201,6 +201,29 @@ describe('ConnectionsPanel', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('replaces the HelloAsso credentials on the connection integration, then reloads', async () => {
+    const user = userEvent.setup()
+    fetchMock
+      .mockResolvedValueOnce(json(200, { credentials: { login: 'asso-client' }, helloasso: { organizationSlug: 'les-amis', cutoverDate: '2026-03-01' } }))
+      .mockResolvedValueOnce(json(200, { integration: { id: 'int-h' } }))
+      .mockResolvedValueOnce(json(200, { success: true }))
+    const { onChanged } = renderPanel({
+      connections: [connection({ id: 'conn-h', provider: 'HELLOASSO', integration: { id: 'int-h', provider: 'HELLOASSO', status: 'active', name: 'HelloAsso' } })],
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Mettre à jour les identifiants' }))
+    expect(await screen.findByRole('textbox', { name: "Identifiant de l'API (clientId)" })).toHaveValue('asso-client')
+    await user.click(screen.getByRole('button', { name: 'Enregistrer les identifiants' }))
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/integrations/int-h/credentials',
+      '/api/integrations/int-h',
+      '/api/integrations/int-h/sync',
+    ])
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
   it('links a pending Revolut authorization to its end, and offers no refresh before', () => {
     renderPanel({
       connections: [connection({ id: 'conn-r', provider: 'REVOLUT', integration: { id: 'int-r', provider: 'REVOLUT', status: 'pending', name: 'Revolut' } })],

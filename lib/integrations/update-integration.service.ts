@@ -1,8 +1,9 @@
 /**
- * Updates a Qonto or Ponto integration: new credentials (checked with the
- * bank first, lib/banking/connections.service.ts updateIntegrationCredentials)
- * and optionally the features it syncs. Credentials are write-only: the
- * result never contains them.
+ * Updates a Qonto, Ponto, Stripe or HelloAsso integration: new credentials
+ * (checked with the provider first, lib/banking/connections.service.ts
+ * updateIntegrationCredentials) and optionally the features it syncs. The
+ * settings of the connection never change here. Credentials are write-only:
+ * the result never contains them.
  */
 
 import { z } from 'zod'
@@ -24,7 +25,10 @@ export async function updateIntegration(
   companyId: string,
   integrationId: string,
   input: UpdateIntegrationInput,
-  options: { encryptionKey?: string; verify?: (provider: string, credentials: Record<string, unknown>) => Promise<unknown> } = {},
+  options: {
+    encryptionKey?: string
+    verify?: (provider: string, credentials: Record<string, unknown>, config: unknown) => Promise<unknown>
+  } = {},
 ): Promise<IntegrationView> {
   // Scoped by company inside: a 404 for an integration of another company
   const updated = await updateIntegrationCredentials({

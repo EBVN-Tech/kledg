@@ -5,11 +5,14 @@
  * - a reconnection shows the account as synced again;
  * - the Qonto API key update checks the new key first, keeps the stored
  *   secret when none is typed, never returns it and reactivates the
- *   connection.
+ *   connection;
+ * - the HelloAsso key update checks the new pair with HelloAsso for the
+ *   association of the connection, and never changes that association nor
+ *   the cutover date.
  * Skipped when the test database server is unreachable.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const state = await vi.hoisted(async () => {
@@ -38,6 +41,7 @@ let prisma: Prisma
 let service: typeof import('@/lib/banking/connections.service')
 let syncIntegration: typeof import('@/lib/integrations/sync').syncIntegration
 let accountRoute: Record<'PUT', Handler>
+let integrationRoute: Record<'PUT', Handler>
 let key: string
 
 const ids = {} as Record<string, string>
@@ -97,6 +101,7 @@ describe.skipIf(!available)('Banque page settings', () => {
     service = await import('@/lib/banking/connections.service')
     ;({ syncIntegration } = await import('@/lib/integrations/sync'))
     accountRoute = (await import('@/app/api/banking/accounts/[id]/route')) as unknown as typeof accountRoute
+    integrationRoute = (await import('@/app/api/integrations/[id]/route')) as unknown as typeof integrationRoute
     key = (await import('@/lib/crypto/encryption-key')).getEncryptionKey()!
   }, 60_000)
 
@@ -227,6 +232,120 @@ describe.skipIf(!available)('Banque page settings', () => {
       const response = await put({ shouldSync: false, ledgerAccountCode: '512000' })
       expect(response.status).toBe(409)
       expect(await stored()).toMatchObject({ ledgerAccountCode: '467100', shouldSync: true })
+    })
+  })
+
+  describe('HelloAsso API key update', () => {
+    const CONFIG = { organizationSlug: 'les-amis', cutoverDate: '2026-01-01', accounts: { event: '706000' } }
+    const REFUSAL = "HelloAsso refuse ces identifiants\u00a0: vérifiez l'identifiant et le secret de l'API."
+    let integrationId: string
+    /** What HelloAsso answers to the token request; the payments are always empty. */
+    let token: () => Response
+
+    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+    const helloAsso = vi.fn(async (url: string, init?: RequestInit) => {
+      void init
+      return url.endsWith('/oauth2/token') ? token() : json(200, { data: [], pagination: {} })
+    })
+
+    beforeEach(async () => {
+      const { sealCredentials } = await import('@/lib/banking/credentials')
+      const integration = await prisma.integration.create({
+        data: {
+          companyId: ids.company,
+          provider: 'HELLOASSO',
+          type: 'BANKING',
+          name: 'HelloAsso',
+          status: 'error',
+          config: CONFIG,
+          credentials: sealCredentials('HELLOASSO', { clientId: 'old-client', clientSecret: 'old-secret-1111' }, key, ids.company) as object,
+          credentialsEncrypted: true,
+        },
+      })
+      integrationId = integration.id
+      await prisma.bankConnection.create({
+        data: { companyId: ids.company, provider: 'HELLOASSO', integrationId, lastSyncError: "HelloAsso refuse l'accès" },
+      })
+      token = () => json(200, { access_token: 'token', expires_in: 1800 })
+      helloAsso.mockClear()
+      vi.stubGlobal('fetch', helloAsso)
+      state.user = { ...ADMIN }
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    const put = (body: Record<string, unknown>) =>
+      integrationRoute.PUT(
+        new NextRequest(`http://localhost/api/integrations/${integrationId}`, {
+          method: 'PUT',
+          body: JSON.stringify(body),
+          headers: { 'content-type': 'application/json' },
+        }),
+        { params: Promise.resolve({ id: integrationId }) },
+      )
+    const stored = () => prisma.integration.findUniqueOrThrow({ where: { id: integrationId } })
+    const storedCredentials = async () => {
+      const { openCredentials } = await import('@/lib/banking/credentials')
+      return openCredentials('HELLOASSO', (await stored()).credentials, true, key, ids.company)
+    }
+    /** The pair sent to HelloAsso and the address of the payments it was checked on. */
+    const checked = () => {
+      const [tokenCall, paymentsCall] = helloAsso.mock.calls
+      const form = new URLSearchParams(String(tokenCall?.[1]?.body))
+      return { clientId: form.get('client_id'), clientSecret: form.get('client_secret'), path: new URL(paymentsCall[0]).pathname }
+    }
+
+    it('checks the new pair with HelloAsso for the association of the connection, then stores it sealed', async () => {
+      const response = await put({ credentials: { clientId: 'new-client', clientSecret: ' new-secret-9999 ' } })
+
+      expect(response.status).toBe(200)
+      expect(checked()).toEqual({ clientId: 'new-client', clientSecret: 'new-secret-9999', path: '/v5/organizations/les-amis/payments' })
+      expect(await storedCredentials()).toEqual({ clientId: 'new-client', clientSecret: 'new-secret-9999' })
+      expect(JSON.stringify((await stored()).credentials)).not.toContain('new-secret-9999')
+      expect((await stored()).status).toBe('active')
+      expect(await prisma.bankConnection.findFirstOrThrow({ where: { integrationId } })).toMatchObject({ lastSyncError: null, status: 'active' })
+    })
+
+    it('keeps the stored HelloAsso secret when none is typed', async () => {
+      const response = await put({ credentials: { clientId: 'new-client', clientSecret: '' } })
+
+      expect(response.status).toBe(200)
+      expect(checked()).toMatchObject({ clientId: 'new-client', clientSecret: 'old-secret-1111' })
+      expect(await storedCredentials()).toEqual({ clientId: 'new-client', clientSecret: 'old-secret-1111' })
+    })
+
+    it('refuses credentials HelloAsso rejects with a message about HelloAsso, and changes nothing', async () => {
+      token = () => json(400, { error: 'invalid_client' })
+      const before = await stored()
+
+      const response = await put({ credentials: { clientId: 'new-client', clientSecret: 'wrong' } })
+
+      expect(response.status).toBe(400)
+      expect((await response.json()).error).toBe(REFUSAL)
+      expect(await stored()).toEqual(before)
+    })
+
+    it('keeps the message of an unavailable HelloAsso, and changes nothing', async () => {
+      token = () => json(503, {})
+      const before = await stored()
+
+      const response = await put({ credentials: { clientId: 'new-client', clientSecret: 'new-secret' } })
+
+      expect(response.status).toBe(502)
+      expect((await response.json()).error).toBe('HelloAsso est indisponible pour le moment. Réessayez dans quelques minutes.')
+      expect(await stored()).toEqual(before)
+    })
+
+    it('changes neither the association nor the cutover date sent with the credentials', async () => {
+      const other = { organizationSlug: 'another', cutoverDate: '2020-01-01' }
+
+      const response = await put({ ...other, config: other, credentials: { clientId: 'new-client', clientSecret: 'new-secret', ...other } })
+
+      expect(response.status).toBe(200)
+      expect(checked().path).toBe('/v5/organizations/les-amis/payments')
+      expect((await stored()).config).toEqual(CONFIG)
     })
   })
 

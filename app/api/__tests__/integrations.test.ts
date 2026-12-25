@@ -278,7 +278,7 @@ describe('PUT /api/integrations/[id]', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ integration: { id: 'int-1', provider: 'QONTO', status: 'active' } })
     expect(vi.mocked(guardBankConnect)).toHaveBeenCalledTimes(1)
-    expect(createProvider).toHaveBeenCalledWith('QONTO', { login: 'new-login', secretKey: 'new-secret' })
+    expect(createProvider).toHaveBeenCalledWith('QONTO', { login: 'new-login', secretKey: 'new-secret' }, { config: undefined })
     expect(db.integrationFeatureConfig.deleteMany).toHaveBeenCalledWith({ where: { integrationId: 'int-1' } })
     expect(db.integrationFeatureConfig.createMany).toHaveBeenCalledWith({
       data: [{ integrationId: 'int-1', feature: 'BANKING_ACCOUNTS', enabled: true }],
@@ -321,6 +321,7 @@ describe('GET /api/integrations/[id]/credentials', () => {
       type: 'BANKING',
       credentials: { login: 'org-login', secretKeyMasked: '••••1234', hasSecretKey: true },
       stripeApp: false,
+      helloasso: null,
     })
   })
 

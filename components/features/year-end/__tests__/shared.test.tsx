@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 
-import { useJson } from '../shared'
+import { sendJson, useJson } from '../shared'
 
 const URL = '/api/things'
 const FALLBACK = 'Réessayez dans un instant.'
@@ -55,5 +55,28 @@ describe('useJson', () => {
     const { result } = renderHook(() => useJson(URL, FALLBACK))
 
     await waitFor(() => expect(result.current.error).toBe(REFUSAL))
+  })
+})
+
+describe('sendJson', () => {
+  const send = () => sendJson(URL, 'POST', { total: 3 }, FALLBACK)
+
+  it.each(['Failed to fetch', 'Load failed'])('rejects with the fallback of the screen when fetch rejects with "%s"', async (wording) => {
+    stubFetch(() => unreachable(wording))
+
+    await expect(send()).rejects.toMatchObject({ message: FALLBACK })
+  })
+
+  it('keeps the French message of a refusal of the API', async () => {
+    stubFetch(async () => json({ error: REFUSAL }, 409))
+
+    await expect(send()).rejects.toMatchObject({ message: REFUSAL })
+  })
+
+  // The write succeeded: « not saved » would be wrong
+  it('does not report an unreadable answer to a successful write as an unreachable server', async () => {
+    stubFetch(async () => new Response('<html></html>', { status: 200 }))
+
+    await expect(send()).rejects.toMatchObject({ name: 'SyntaxError' })
   })
 })

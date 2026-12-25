@@ -150,11 +150,11 @@ Chaque versement est rapproché des paiements qu'il contient et lettré avec eux
 - **Une seule fois** : `letteredAt` et le virement sont enregistrés dans la transaction du lettrage. Un lettrage retiré à la main n'est pas refait. Un versement déjà lettré à la main est laissé tel quel.
 - **Paiement remboursé avant tout versement** : un remboursement total d'un paiement sans `cashOutDate`, absent de tout versement enregistré, est lettré avec sa contrepassation une fois les deux écritures validées. Rien n'est mémorisé : un code retiré à la main est remis au rafraîchissement suivant.
 
-`GET /api/banking/helloasso/payouts?companyId=` (droit `banking:read`, outil MCP `list_helloasso_payouts`) renvoie les 100 versements les plus récents avec `expected` (montant versé par HelloAsso), `booked` (montant des écritures de ses paiements), `received` (montant reçu en banque, nul s'il est inconnu) et `status`, calculé à la lecture :
+`GET /api/banking/helloasso/payouts?companyId=` (droit `banking:read`, outil MCP `list_helloasso_payouts`) renvoie les 100 versements les plus récents avec `expected` (montant versé par HelloAsso), `booked` (montant des écritures de ses paiements), `received` (montant reçu en banque, nul s'il est inconnu) et `status`, calculé à la lecture. La lecture n'écrit rien : tant que le compte HelloAsso n'est associé à aucun compte comptable, rien n'est rapproché et les versements sont `to_check`.
 
 | `status` | Sens |
 | --- | --- |
-| `lettered` | Les paiements et le virement portent le même code, posé par Kledg ou à la main, quelle que soit la date du virement |
+| `lettered` | Les paiements et le virement portent le même code, posé par Kledg ou à la main, quelle que soit la date du virement. Un versement lettré par Kledg le reste tant que son virement et l'un de ses paiements partagent le code, même si un second remboursement partiel est comptabilisé ensuite |
 | `waiting_transfer` | Aucun crédit en banque à rapprocher dans les 10 jours |
 | `waiting_validation` | Écriture à valider, virement à comptabiliser, ou groupe prêt que le prochain rafraîchissement lettre |
 | `cross_year` | Le groupe chevauche deux exercices : l'à-nouveau porte le solde, le trésorier lettre à la main |

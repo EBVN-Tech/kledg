@@ -219,12 +219,33 @@ describe('banking page', () => {
     }
   })
 
+  const accountsCard = () => screen.getByText('Comptes', { selector: '[data-slot="card-title"]' }).closest('[data-slot="card-header"]') as HTMLElement
+
+  it('describes each ledger account without saying that all of them are 512 accounts', async () => {
+    render(<BankingPage />)
+    await screen.findByRole('list', { name: 'Comptes bancaires' })
+    expect(screen.getByText('Vos comptes bancaires, leur connexion à la banque et le compte comptable de chacun.')).toBeInTheDocument()
+    expect(accountsCard().textContent?.replace(/\u00a0/g, ' ')).toBe(
+      "ComptesAssociez chaque compte à son compte comptable (512 pour une banque) : ses opérations y seront enregistrées. Suspendez la synchronisation d'un compte dont vous ne voulez pas recevoir les opérations.",
+    )
+  })
+
+  it('says that Kledg chooses the account of HelloAsso, when one is listed', async () => {
+    accounts = [account('a1', 'Compte courant', {}), helloAsso('h1', 'Les Amis du quartier', '467100')]
+    render(<BankingPage />)
+    await screen.findByRole('list', { name: 'Comptes bancaires' })
+    expect(accountsCard().textContent?.replace(/\u00a0/g, ' ')).toBe(
+      "ComptesAssociez chaque compte à son compte comptable (512 pour une banque) : ses opérations y seront enregistrées. Celui de HelloAsso est choisi par Kledg et ne se change pas. Suspendez la synchronisation d'un compte dont vous ne voulez pas recevoir les opérations.",
+    )
+  })
+
   it('lets a role that may not manage the bank consult and sync, not rename', async () => {
     access.manage = false
     render(<BankingPage />)
     const list = await screen.findByRole('list', { name: 'Comptes bancaires' })
     expect(within(list).getByRole('button', { name: 'Renommer Compte courant' })).toBeDisabled()
     expect(screen.getByRole('note')).toHaveTextContent("Votre rôle (Comptable) permet de consulter les comptes, d'importer des relevés et de synchroniser les banques connectées.")
+    expect(screen.getByRole('note')).toHaveTextContent("(nom, compte comptable, synchronisation, clé d'accès)")
     expect(screen.getByRole('button', { name: /Synchroniser/ })).toBeEnabled()
   })
 })

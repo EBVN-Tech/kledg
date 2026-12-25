@@ -344,6 +344,42 @@ describe.skipIf(!available)('transaction and rule routes', () => {
       expect(text).not.toContain('encrypted-secret')
       expect(text).not.toContain('login-a')
     })
+
+    type Suggested = {
+      transaction: { counterpartyName: string | null; operationType: string | null; logoUrl: string | null }
+      matchingRules: Array<{ ruleId: string }>
+    }
+    const ruleOn = (conditionType: string, value: string) =>
+      prisma.transactionRule.create({
+        data: { companyId: ids.aCompany, name: value, conditions: { create: [{ conditionType, operator: 'equals', value }] } },
+      })
+    const suggestionsOf = async (transactionId: string) => {
+      const response = await call('viewer', 'suggest', 'GET', '/x', { params: { id: transactionId } })
+      expect(response.status).toBe(200)
+      return (await response.json()) as Suggested
+    }
+
+    it('suggests the rule on the HelloAsso type of a donation, from the stored column', async () => {
+      const rule = await ruleOn('operationType', 'helloasso.donation')
+      await prisma.bankTransaction.update({ where: { id: ids.aT1 }, data: { operationType: 'helloasso.donation' } })
+      const { transaction, matchingRules } = await suggestionsOf(ids.aT1)
+      expect(matchingRules.map((r) => r.ruleId)).toContain(rule.id)
+      expect(transaction.operationType).toBe('helloasso.donation')
+    })
+
+    it('reads a Qonto line known only by its provider data', async () => {
+      const rule = await ruleOn('operationType', 'card')
+      await prisma.bankTransaction.update({
+        where: { id: ids.aT1 },
+        data: {
+          counterpartyName: null,
+          providerData: { clean_counterparty_name: 'Imprimerie Durand', operation_type: 'card', logo: { small: 'https://logo.test/d.png' } },
+        },
+      })
+      const { transaction, matchingRules } = await suggestionsOf(ids.aT1)
+      expect(matchingRules.map((r) => r.ruleId)).toContain(rule.id)
+      expect(transaction).toMatchObject({ counterpartyName: 'Imprimerie Durand', operationType: 'card', logoUrl: 'https://logo.test/d.png' })
+    })
   })
 
   describe('transaction rules', () => {

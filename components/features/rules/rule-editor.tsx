@@ -307,7 +307,7 @@ export function RuleEditor({
               </Collapsible>
             </RuleSection>
 
-            <RuleConditions conditions={state.conditions} onChange={(conditions) => set('conditions', conditions)} patternIssue={patternIssue} />
+            <RuleConditions companyId={companyId} conditions={state.conditions} onChange={(conditions) => set('conditions', conditions)} patternIssue={patternIssue} />
 
             <RuleEntryLines
               lines={state.entryLines}

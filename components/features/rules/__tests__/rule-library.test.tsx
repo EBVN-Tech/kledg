@@ -192,6 +192,21 @@ describe('rules library wording', () => {
     ])
   })
 
+  it.each([
+    ['helloasso.donation', 'Don HelloAsso'],
+    ['helloasso.membership', 'Adhésion HelloAsso'],
+    ['helloasso.event', 'Billetterie HelloAsso'],
+    ['helloasso.shop', 'Boutique HelloAsso'],
+    ['helloasso.other', 'Autre paiement HelloAsso'],
+    ['helloasso.refund', 'Remboursement HelloAsso'],
+    ['helloasso.partial_refund', 'Remboursement partiel HelloAsso'],
+    ['qonto_fee', 'Frais bancaires'],
+    ['card', 'Carte'],
+    ['mystery_code', 'mystery_code'],
+  ])('names the operation type %s', (value, label) => {
+    expect(conditionSentence({ conditionType: 'operationType', operator: 'equals', value })).toBe(`Type d'opération égal à «\u00a0${label}\u00a0»`)
+  })
+
   it('writes conditions as sentences', () => {
     expect(conditionSentence({ conditionType: 'side', operator: 'equals', value: 'credit' })).toBe('Entrée d’argent (crédit)')
     expect(conditionSentence({ conditionType: 'label', operator: 'contains', value: 'figma' })).toBe('Libellé contient «\u00a0figma\u00a0»')

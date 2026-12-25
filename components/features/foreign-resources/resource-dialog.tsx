@@ -6,18 +6,12 @@ import { Info } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { AmountInput } from '@/components/ui/amount-input'
-import { Autocomplete, AutocompleteItem } from '@/components/ui/autocomplete'
 import { Button } from '@/components/ui/button'
-import { CommandEmpty } from '@/components/ui/command'
 import { DateInput } from '@/components/ui/date-input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ConfirmDialog, Field, HelpTip } from '@/components/shared'
 import { sendJson } from '@/components/features/year-end/shared'
-import { countryName } from '@/lib/foreign-resources/countries'
 import {
   CHANNELS,
   CHANNEL_LABELS,
@@ -37,9 +31,9 @@ import { AMOUNT_ERRORS, amountTooLargeMessage, formatCentsFr } from '@/lib/utils
 import {
   asksPaymentMethod,
   asksPeriodEnd,
+  failureMessage,
   initialValues,
   mentionsOf,
-  offeredCountries,
   offeredNatures,
   validateResource,
   type ResourceField,
@@ -47,6 +41,7 @@ import {
   type TypedErrors,
   type YearBounds,
 } from './resource-form'
+import { Choices, EuroInput, StateField } from './resource-fields'
 
 const SAVE_FALLBACK = "La ressource n'a pas été enregistrée. Réessayez dans un instant."
 const NOTE =
@@ -88,114 +83,6 @@ interface ResourceDialogProps {
   returnFocus: () => void
 }
 
-/** AmountInput followed by the euro sign. Field wires its id and aria attributes on this component, which hands them to the input. */
-const EuroInput = React.forwardRef<HTMLInputElement, React.ComponentProps<typeof AmountInput>>(function EuroInput(props, ref) {
-  return (
-    <div className="flex items-center gap-2">
-      <AmountInput ref={ref} {...props} />
-      <span aria-hidden>€</span>
-    </div>
-  )
-})
-
-function Choices<T extends string>({
-  field,
-  label,
-  help,
-  options,
-  value,
-  onChange,
-  error,
-}: {
-  field: ResourceField
-  label: string
-  help?: React.ReactNode
-  options: ReadonlyArray<{ value: T; label: string; help?: string }>
-  value: T | null
-  onChange: (value: T) => void
-  error?: string
-}) {
-  const id = `foreign-resource-${field}`
-  return (
-    <div data-field={field} className="space-y-2">
-      <div className="flex items-center gap-1.5">
-        <Label id={`${id}-label`}>{label}</Label>
-        {help}
-      </div>
-      <RadioGroup
-        aria-labelledby={`${id}-label`}
-        aria-describedby={error ? `${id}-error` : undefined}
-        aria-invalid={error ? true : undefined}
-        value={value ?? ''}
-        onValueChange={(picked) => options.filter((o) => o.value === picked).forEach((o) => onChange(o.value))}
-        className="gap-2"
-      >
-        {options.map((option) => (
-          <div key={option.value} className="flex items-start gap-2">
-            <RadioGroupItem value={option.value} id={`${id}-${option.value}`} aria-describedby={option.help ? `${id}-${option.value}-help` : undefined} className="mt-0.5" />
-            <div className="space-y-0.5">
-              <Label htmlFor={`${id}-${option.value}`}>{option.label}</Label>
-              {option.help ? (
-                <p id={`${id}-${option.value}-help`} className="text-muted-foreground text-xs">
-                  {option.help}
-                </p>
-              ) : null}
-            </div>
-          </div>
-        ))}
-      </RadioGroup>
-      {error ? (
-        <p id={`${id}-error`} role="alert" className="text-destructive text-sm">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
-/** The State of the contributor. Autocomplete takes no description: a group around it carries the hint and the error. */
-function StateField({
-  value,
-  contributorKind,
-  onChange,
-  disabled,
-  error,
-}: {
-  value: string
-  contributorKind: ResourceValues['contributorKind']
-  onChange: (code: string) => void
-  disabled: boolean
-  error?: string
-}) {
-  const countries = React.useMemo(() => offeredCountries(contributorKind), [contributorKind])
-  const id = 'foreign-resource-country'
-  return (
-    <div data-field="country" className="space-y-2">
-      <Label id={`${id}-label`} htmlFor={id}>
-        État du contributeur
-      </Label>
-      <div role="group" aria-labelledby={`${id}-label`} aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}>
-        <Autocomplete id={id} label="État du contributeur" placeholder="ex. Suisse" selectedLabel={value ? countryName(value) : undefined} disabled={disabled}>
-          <CommandEmpty>Aucun État trouvé.</CommandEmpty>
-          {countries.map((country) => (
-            <AutocompleteItem key={country.code} value={country.code} keywords={[country.name, country.search]} onSelect={() => onChange(country.code)}>
-              {country.name}
-            </AutocompleteItem>
-          ))}
-        </Autocomplete>
-      </div>
-      <p id={`${id}-hint`} className="text-muted-foreground text-xs">
-        L&apos;État étranger lui-même, celui du siège de la personne morale, ou celui de la résidence fiscale de la personne physique.
-      </p>
-      {error ? (
-        <p id={`${id}-error`} role="alert" className="text-destructive text-sm">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
 /**
  * Adds or changes a resource received from abroad (UX spec of KL-245). Mount
  * it anew for each opening (a `key`): it starts from its request. Nothing typed
@@ -226,6 +113,12 @@ export function ResourceDialog({ companyId, fiscalYear, request, open, onOpenCha
   const set = (patch: Partial<ResourceValues>) => setValues((current) => ({ ...current, ...patch }))
   const setTypedError = (field: keyof TypedErrors) => (message: string | null) =>
     setTyped((current) => ({ ...current, [field]: (message === AMOUNT_ERRORS.tooLarge ? amountTooLargeMessage() : message) ?? undefined }))
+
+  /** A field the new nature hides forgets its unreadable text: its input comes back empty. */
+  function chooseNature(picked: Nature | null) {
+    set({ nature: picked })
+    if (!asksPeriodEnd(picked)) setTyped((current) => ({ ...current, periodEnd: undefined }))
+  }
 
   const nature = values.nature
   const kind = asksPeriodEnd(nature)
@@ -266,7 +159,7 @@ export function ResourceDialog({ companyId, fiscalYear, request, open, onOpenCha
       onOpenChange(false)
       onSaved()
     } catch (e) {
-      setServerError(e instanceof Error ? e.message : SAVE_FALLBACK)
+      setServerError(failureMessage(e, SAVE_FALLBACK))
     } finally {
       sending.current = false
       setSaving(false)
@@ -335,7 +228,7 @@ export function ResourceDialog({ companyId, fiscalYear, request, open, onOpenCha
                 <StateField value={values.country} contributorKind={values.contributorKind} onChange={(country) => set({ country })} disabled={saving} error={errors.country} />
                 <div data-field="nature">
                   <Field label="Nature" htmlFor="foreign-resource-nature" error={errors.nature}>
-                    <Select value={nature ?? ''} onValueChange={(picked) => set({ nature: natures.find((n) => n === picked) ?? null })} disabled={saving}>
+                    <Select value={nature ?? ''} onValueChange={(picked) => chooseNature(natures.find((n) => n === picked) ?? null)} disabled={saving}>
                       <SelectTrigger
                         id="foreign-resource-nature"
                         aria-describedby={errors.nature ? 'foreign-resource-nature-error' : undefined}

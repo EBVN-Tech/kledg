@@ -62,7 +62,10 @@ export function ForeignResourcesPage({ companyId }: { companyId: string }) {
   if (fiscalYearId) query.set('fiscalYearId', fiscalYearId)
   const { data, error, loading, reload } = useJson<ForeignResourcesOverview>(canRead ? `/api/foreign-resources?${query}` : null, LOAD_FALLBACK)
 
-  const report = data?.report ?? null
+  const loadedReport = data?.report ?? null
+  // While another year loads, the one on screen is not the one chosen: nothing may be added to it
+  const changingYear = fiscalYearId !== null && fiscalYearId !== loadedReport?.fiscalYear.id
+  const report = changingYear ? null : loadedReport
   const addButton = React.useRef<HTMLButtonElement>(null)
   const actions = useResourceActions({ companyId, fiscalYear: report?.fiscalYear ?? null, entryLeftCents: null, reload, loaded: data, addButton })
   /** From the page, without an entry: an advantage in kind. */
@@ -72,7 +75,6 @@ export function ForeignResourcesPage({ companyId }: { companyId: string }) {
   function body() {
     if (!canRead) return null
     // The table stays while the same year reloads after a change: the focus is not lost
-    const changingYear = fiscalYearId !== null && fiscalYearId !== report?.fiscalYear.id
     if ((!data && !error) || (loading && (changingYear || !data))) return <ResourcesSkeleton />
     if (error || !data) {
       return (

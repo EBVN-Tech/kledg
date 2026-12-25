@@ -9,7 +9,7 @@ import { sendJson } from '@/components/features/year-end/shared'
 import type { CountedResource } from '@/lib/foreign-resources/statement'
 import { resourceName } from './resource-labels'
 import { ResourceDialog, type DialogRequest } from './resource-dialog'
-import type { YearBounds } from './resource-form'
+import { failureMessage, type YearBounds } from './resource-form'
 import type { ResourceRowActions } from './resources-table'
 
 const REMOVE_FALLBACK = "La ressource n'a pas été supprimée. Réessayez dans un instant."
@@ -94,7 +94,7 @@ export function useResourceActions({ companyId, fiscalYear, entryLeftCents, relo
       closeRemoval(addButton.current)
       reload()
     } catch (e) {
-      setRemoveError(e instanceof Error ? e.message : REMOVE_FALLBACK)
+      setRemoveError(failureMessage(e, REMOVE_FALLBACK))
     } finally {
       setRemoving(false)
     }

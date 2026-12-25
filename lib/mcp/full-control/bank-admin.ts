@@ -17,7 +17,7 @@ import { NotFoundError, ValidationError } from '@/lib/accounting/errors'
 import { writeAuditLog } from '@/lib/audit'
 import { forAssistant, routeBody } from '@/lib/mcp/euros'
 import { limitBankCalls } from '@/lib/banking/guard'
-import { disconnectConnection, setBankAccountSync, setConnectionSyncedAccounts, updateBankAccount } from '@/lib/banking/connections.service'
+import { checkBankAccountUpdate, disconnectConnection, setBankAccountSync, setConnectionSyncedAccounts, updateBankAccount } from '@/lib/banking/connections.service'
 import { selectBankAccount } from '@/lib/banking/select-bank-account.service'
 import { AutoReconcileBodySchema, autoReconcile, previewAutoReconcile } from '@/lib/services/banking/reconciliation-service'
 import { BulkTransactionsSchema, deleteTransactions, reconcileTransactions, unreconcileTransactions } from '@/lib/transactions/bulk-transactions.service'
@@ -125,6 +125,7 @@ const manageBankAccountsTool = fullControlTool({
     if (action === 'update') {
       if (!bankAccountId) throw new ValidationError('bankAccountId est requis pour cette action.')
       if (shouldSync !== undefined) {
+        await checkBankAccountUpdate(bankAccountId, companyId, ledgerAccountCode)
         await setBankAccountSync(companyId, bankAccountId, shouldSync)
         await writeAuditLog('info', shouldSync ? 'Bank account sync enabled' : 'Bank account sync disabled', {
           action: shouldSync ? 'BANK_ACCOUNT_SYNC_ON' : 'BANK_ACCOUNT_SYNC_OFF',

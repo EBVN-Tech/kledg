@@ -188,6 +188,7 @@ describe.skipIf(!available)('POST /api/banking/import-statement', () => {
     })
   })
 
+  // Fed by its sync only, one line per payment (PCG art. 1031-2): a file would count payments twice
   describe('HelloAsso account', () => {
     const REFUSAL = "Compte HelloAsso\u00a0: seule sa synchronisation l'alimente. Importez ce relevé dans le compte de votre banque."
 

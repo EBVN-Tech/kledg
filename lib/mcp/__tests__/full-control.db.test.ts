@@ -599,6 +599,7 @@ describe.skipIf(!available)('full control MCP tools', () => {
     })
   })
 
+  // Fed by its sync only, one line per payment (PCG art. 1031-2): a file would count payments twice
   describe('statement import into the HelloAsso account', () => {
     it('is refused in both execution modes, and stores no line', async () => {
       const connection = await prisma.bankConnection.create({

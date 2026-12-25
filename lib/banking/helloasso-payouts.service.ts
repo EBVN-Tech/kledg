@@ -115,14 +115,19 @@ async function isAwaitingFirstRead(companyId: string): Promise<boolean> {
   return read === 0
 }
 
-/** The code of the HelloAsso account: the one its bank account is mapped to, else 467100. */
-export async function helloAssoLedgerCode(companyId: string): Promise<string | null> {
+/** The code the HelloAsso bank account is mapped to, null without one. Reads only. */
+export async function mappedHelloAssoLedgerCode(companyId: string): Promise<string | null> {
   const account = await prisma.bankAccount.findFirst({
     where: { bankConnection: { companyId, provider: 'HELLOASSO' }, ledgerAccountCode: { not: null } },
     orderBy: { createdAt: 'desc' },
     select: { ledgerAccountCode: true },
   })
-  return account?.ledgerAccountCode ?? (await ensureHelloAssoLedgerAccount(companyId))
+  return account?.ledgerAccountCode ?? null
+}
+
+/** The code of the HelloAsso account to book on: the mapped one, else 467100, created if needed. */
+async function helloAssoLedgerCode(companyId: string): Promise<string | null> {
+  return (await mappedHelloAssoLedgerCode(companyId)) ?? (await ensureHelloAssoLedgerAccount(companyId))
 }
 
 interface Payout {

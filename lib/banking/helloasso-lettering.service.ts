@@ -17,7 +17,7 @@
  *   a code pairing its payments with their reversals leaves the transfer open;
  * - letteredAt is written with the code, in one transaction: Kledg letters a
  *   payout once, whatever is unlettered afterwards;
- * - statuses are computed when read.
+ * - statuses are computed when read, and reading writes nothing.
  */
 
 import type { Prisma } from '@prisma/client'
@@ -28,7 +28,7 @@ import { ConflictError } from '@/lib/accounting/errors'
 import { GUARDED_FISCAL_YEAR_SELECT, isFiscalYearClosed } from '@/lib/accounting/entry-guards'
 import { ApprovedStateChangedError } from '@/lib/approved-state/guard'
 import { openCredentials } from '@/lib/banking/credentials'
-import { helloAssoCreditWhere, helloAssoLedgerCode } from '@/lib/banking/helloasso-payouts.service'
+import { helloAssoCreditWhere, mappedHelloAssoLedgerCode } from '@/lib/banking/helloasso-payouts.service'
 import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
 import { createBankProvider } from '@/lib/banking/providers'
 import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/config'
@@ -229,7 +229,8 @@ interface Payout {
   externalId: string
   paidOn: string
   cents: number
-  bankTransactionId: string | null
+  /** The credit Kledg lettered it with (bankTransactionId), null before. */
+  storedTransfer: Credit | null
   letteredAt: Date | null
   group: Group
   /** The transfer lettered with the group, whatever its date: null while the payout is not lettered. */
@@ -247,7 +248,8 @@ async function loadPayouts(companyId: string): Promise<Payout[]> {
     orderBy: [{ paidOn: 'desc' }, { externalId: 'desc' }],
   })
   if (stored.length === 0) return []
-  const code = (await helloAssoLedgerCode(companyId)) ?? ''
+  // Without a mapped account no line is found: nothing can be lettered
+  const code = (await mappedHelloAssoLedgerCode(companyId)) ?? ''
   const books = await paymentBooks(companyId, [...new Set(stored.map((payout) => payout.bankAccountId))], code)
   const credits = await helloAssoCredits(companyId, stored[stored.length - 1].paidOn, code)
   const taken = new Set(stored.map((payout) => payout.bankTransactionId))
@@ -271,7 +273,7 @@ async function loadPayouts(companyId: string): Promise<Payout[]> {
       externalId: payout.externalId,
       paidOn,
       cents: amount,
-      bankTransactionId: payout.bankTransactionId,
+      storedTransfer: credits.find((credit) => credit.id === payout.bankTransactionId) ?? null,
       letteredAt: payout.letteredAt,
       group,
       carrier: carriers.find((credit) => credit.cents === amount) ?? carriers[0] ?? null,
@@ -293,9 +295,20 @@ const isSettled = (payout: Payout) => payout.letteredAt !== null || payout.carri
 const unexplainedCredits = (payout: Payout, payouts: Payout[]) =>
   payout.inWindow.filter((credit) => !payouts.some((other) => other.candidates.includes(credit)))
 
+/**
+ * The transfer Kledg lettered the payout with, while a line of the group still
+ * shares its code. The whole group was lettered and a code is removed as a
+ * whole, so a line booked since (a second partial refund) changes nothing.
+ */
+function keptTransfer({ storedTransfer, group }: Payout): Credit | null {
+  const codes = new Set(group.lines.map((line) => line.lettering))
+  return storedTransfer?.lines.some((line) => line.lettering && codes.has(line.lettering)) ? storedTransfer : null
+}
+
 function assess(payout: Payout, payouts: Payout[]): Assessment {
   const { group, candidates, carrier } = payout
-  if (carrier) return { status: 'lettered', transfer: carrier }
+  const settledBy = carrier ?? keptTransfer(payout)
+  if (settledBy) return { status: 'lettered', transfer: settledBy }
   // Never chosen between two credits, nor between two payouts that could only take the same one
   const contested = payouts.some(
     (other) => other !== payout && !isSettled(other) && other.candidates.length === 1 && other.candidates[0] === candidates[0],
@@ -411,7 +424,7 @@ async function letterPayouts(companyId: string) {
 /** Letters each payment refunded in full before any payout with its reversal alone. */
 async function letterRefundedUnpaid(companyId: string, bankAccountId: string, paymentIds: number[]) {
   if (paymentIds.length === 0) return
-  const code = await helloAssoLedgerCode(companyId)
+  const code = await mappedHelloAssoLedgerCode(companyId)
   if (!code) return
   const books = await paymentBooks(companyId, [bankAccountId], code)
   const stored = await prisma.helloAssoPayout.findMany({ where: { bankAccountId }, select: { lines: true } })

@@ -13,6 +13,8 @@
  *   from the payout day to 10 days later. Two credits for a payout, or two
  *   payouts whose only credit is the same, are never chosen between;
  * - a payment refunded before any payout is lettered with its reversal alone;
+ * - a payout is lettered only when one code holds its group and a transfer:
+ *   a code pairing its payments with their reversals leaves the transfer open;
  * - letteredAt is written with the code, in one transaction: Kledg letters a
  *   payout once, whatever is unlettered afterwards;
  * - statuses are computed when read.
@@ -230,6 +232,8 @@ interface Payout {
   bankTransactionId: string | null
   letteredAt: Date | null
   group: Group
+  /** The transfer lettered with the group, whatever its date: null while the payout is not lettered. */
+  carrier: Credit | null
   /** Credits dated in the transfer window, not taken by another payout nor lettered apart from this one. */
   inWindow: Credit[]
   /** Those of the amount of the payout. */
@@ -261,6 +265,7 @@ async function loadPayouts(companyId: string): Promise<Payout[]> {
         credit.lines.every((line) => line.lettering === null || line.lettering === own),
     )
     const amount = cents(payout.amount)
+    const carriers = own ? credits.filter((credit) => credit.lines.some((line) => line.lettering === own)) : []
     return {
       id: payout.id,
       externalId: payout.externalId,
@@ -269,6 +274,7 @@ async function loadPayouts(companyId: string): Promise<Payout[]> {
       bankTransactionId: payout.bankTransactionId,
       letteredAt: payout.letteredAt,
       group,
+      carrier: carriers.find((credit) => credit.cents === amount) ?? carriers[0] ?? null,
       inWindow,
       candidates: inWindow.filter((credit) => credit.cents === amount),
     }
@@ -281,19 +287,15 @@ interface Assessment {
   transfer: Credit | null
 }
 
-const isSettled = (payout: Payout) => payout.letteredAt !== null || commonLettering(payout.group.lines) !== null
+const isSettled = (payout: Payout) => payout.letteredAt !== null || payout.carrier !== null
 
 /** The credits in the window of a payout that have the amount of no payout: HelloAsso may have sent another amount. */
 const unexplainedCredits = (payout: Payout, payouts: Payout[]) =>
   payout.inWindow.filter((credit) => !payouts.some((other) => other.candidates.includes(credit)))
 
 function assess(payout: Payout, payouts: Payout[]): Assessment {
-  const { group, candidates } = payout
-  const lettering = commonLettering(group.lines)
-  if (lettering) {
-    const carrier = candidates.find((credit) => credit.lines.some((line) => line.lettering === lettering)) ?? null
-    if (group.complete || carrier) return { status: 'lettered', transfer: carrier }
-  }
+  const { group, candidates, carrier } = payout
+  if (carrier) return { status: 'lettered', transfer: carrier }
   // Never chosen between two credits, nor between two payouts that could only take the same one
   const contested = payouts.some(
     (other) => other !== payout && !isSettled(other) && other.candidates.length === 1 && other.candidates[0] === candidates[0],

@@ -154,11 +154,11 @@ Chaque versement est rapproché des paiements qu'il contient et lettré avec eux
 
 | `status` | Sens |
 | --- | --- |
-| `lettered` | Lettré, par Kledg ou à la main |
+| `lettered` | Les paiements et le virement portent le même code, posé par Kledg ou à la main, quelle que soit la date du virement |
 | `waiting_transfer` | Aucun crédit en banque à rapprocher dans les 10 jours |
 | `waiting_validation` | Écriture à valider, virement à comptabiliser, ou groupe prêt que le prochain rafraîchissement lettre |
 | `cross_year` | Le groupe chevauche deux exercices : l'à-nouveau porte le solde, le trésorier lettre à la main |
-| `to_check` | Paiement ou remboursement non comptabilisé, autre montant, deux virements possibles, lettrage retiré ou exercice clôturé |
+| `to_check` | Paiement ou remboursement non comptabilisé, autre montant, deux virements possibles, paiement lettré sans le virement (avec sa seule contrepassation), lettrage retiré ou exercice clôturé |
 
 ## Autre banque : Ponto
 

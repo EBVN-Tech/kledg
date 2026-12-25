@@ -86,7 +86,7 @@ async function validateDrafts(except: string[] = []) {
   expect(result.errors).toEqual([])
 }
 
-/** The lines of 467100 as [debit, credit, lettering code], smallest first. */
+/** The lines of 467100 as [debit, credit, lettering code], smallest first, then by code. */
 async function claimLines() {
   const lines = await prisma.entryLine.findMany({
     where: { account: { code: '467100' }, accountingEntry: { companyId: association.company } },
@@ -94,7 +94,7 @@ async function claimLines() {
   })
   return lines
     .map((line) => [Number(line.debit), Number(line.credit), line.letteringCode] as const)
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] ?? '').localeCompare(b[2] ?? ''))
 }
 
 /** What GET /api/banking/helloasso/payouts answers, without the ids. */

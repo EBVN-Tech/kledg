@@ -661,12 +661,6 @@ model BankTransaction {
   @@map("bank_transactions")
 }
 
-// A line read from a bank API that was not inserted because the account
-// already holds the same operation from another source: a statement file
-// imported before, or the aggregator (Ponto) account a direct connection
-// replaced for the same IBAN (lib/integrations/sync.ts). Recording it keeps
-// a retried sync from inserting the line again; one transaction stands for
-// at most one provider line, so identical operations stay distinct.
 /// A payout of HelloAsso and the rows of its export, kept to letter it with its
 /// payments (lib/banking/helloasso-lettering.service.ts). No personal data.
 model HelloAssoPayout {
@@ -695,6 +689,12 @@ model HelloAssoPayout {
   @@map("helloasso_payouts")
 }
 
+// A line read from a bank API that was not inserted because the account
+// already holds the same operation from another source: a statement file
+// imported before, or the aggregator (Ponto) account a direct connection
+// replaced for the same IBAN (lib/integrations/sync.ts). Recording it keeps
+// a retried sync from inserting the line again; one transaction stands for
+// at most one provider line, so identical operations stay distinct.
 model BankTransactionMatch {
   id                    String   @id @default(cuid())
   // Account being synced, and the provider id of the line not inserted

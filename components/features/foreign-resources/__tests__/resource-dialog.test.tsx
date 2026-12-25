@@ -315,6 +315,30 @@ describe('saving', () => {
     expect(onOpenChange).not.toHaveBeenCalled()
   })
 
+  it('says in French that the record was not saved when the server cannot be reached', async () => {
+    serve((url, method) => (method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : undefined))
+    open(FROM_ENTRY)
+    await fillMoneyGift()
+    await save()
+    expect(await within(dialog()).findByText("La ressource n'a pas été enregistrée. Réessayez dans un instant.")).toBeInTheDocument()
+    expect(within(dialog()).queryByText('Failed to fetch')).toBeNull()
+  })
+
+  it('forgets the unreadable end of a period once the nature has no period', async () => {
+    serve((url, method) => (method === 'POST' ? json({ id: 'r9' }, 201) : undefined))
+    const { onSaved } = open(FROM_ENTRY)
+    await choose('Nature', 'Autre avantage en nature')
+    await userEvent.type(periodEnd(), '31/02')
+    await choose('Nature', 'Don')
+    await choose('Nature', 'Autre avantage en nature')
+    await userEvent.click(radio('Autre personne morale'))
+    await chooseState('Suisse')
+    await userEvent.click(radio('Direct'))
+    await save()
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(writes()[0].body).toMatchObject({ periodEnd: null })
+  })
+
   it('sends one request on a double click', async () => {
     serve((url, method) => (method === 'POST' ? new Promise<Response>(() => {}) : undefined))
     const { user } = open(FROM_ENTRY)

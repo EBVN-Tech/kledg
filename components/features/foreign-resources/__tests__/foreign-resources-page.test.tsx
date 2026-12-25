@@ -163,4 +163,15 @@ describe('foreign resources page', () => {
     await userEvent.click(await screen.findByRole('option', { name: '2025' }))
     await waitFor(() => expect(state.calls.some((c) => c.url.includes('fiscalYearId=fy25'))).toBe(true))
   })
+
+  it('offers no add action while another year loads: the record would go to the year left behind', async () => {
+    serve((url) => (url.includes('fiscalYearId=fy25') ? new Promise<Response>(() => {}) : json(overview())))
+    renderWithAccess(<ForeignResourcesPage companyId="co1" />)
+    await table()
+    await userEvent.click(screen.getByRole('combobox', { name: 'Exercice' }))
+    await userEvent.click(await screen.findByRole('option', { name: '2025' }))
+    expect(await screen.findByTestId('resources-skeleton')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: ADD })).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Exercice' })).toHaveTextContent('2025')
+  })
 })

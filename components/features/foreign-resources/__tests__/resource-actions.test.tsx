@@ -153,4 +153,14 @@ describe('removing a resource', () => {
     expect(await within(confirmation()).findByText('Base indisponible')).toBeInTheDocument()
     expect(within(confirmation()).getByRole('button', { name: 'Supprimer' })).toBeEnabled()
   })
+
+  it('says in French that the resource was not removed when the server cannot be reached', async () => {
+    renderPage(overview([GIFT]))
+    serve((url, method) => (method === 'DELETE' ? Promise.reject(new TypeError('Failed to fetch')) : undefined))
+    await screen.findByRole('table')
+    const user = userEvent.setup()
+    await user.click(button(REMOVE_GIFT))
+    await user.click(within(confirmation()).getByRole('button', { name: 'Supprimer' }))
+    expect(await within(confirmation()).findByText("La ressource n'a pas été supprimée. Réessayez dans un instant.")).toBeInTheDocument()
+  })
 })

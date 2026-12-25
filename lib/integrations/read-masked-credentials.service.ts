@@ -1,13 +1,15 @@
 /**
  * Credentials of an integration for its edit form: the login and a masked
- * hint of the secret. Invariant: the secret itself is never returned
- * (editing means typing a new one).
+ * hint of the secret, and the settings of a HelloAsso connection, read only.
+ * Invariant: the secret itself is never returned (editing means typing a new
+ * one).
  */
 
 import { prisma } from '@/lib/prisma'
 import { findOwned } from '@/lib/api/resources'
 import { getEncryptionKey } from '@/lib/crypto/encryption-key'
 import { decrypt, integrationContext } from '@/lib/integrations/encryption'
+import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/config'
 import { logger } from '@/lib/logger'
 
 export interface MaskedCredentials {
@@ -16,6 +18,8 @@ export interface MaskedCredentials {
   credentials: { login: string | null; secretKeyMasked: string | null; hasSecretKey: boolean }
   /** Stripe connected through the instance's Stripe app (#188): no key to show, a reconnection instead. */
   stripeApp: boolean
+  /** HelloAsso: the association and the cutover date of the connection; null when they cannot be read. */
+  helloasso: { organizationSlug: string; cutoverDate: string } | null
 }
 
 /** "••••" followed by the last 4 characters of a long secret (nothing more). */
@@ -43,7 +47,7 @@ export async function readMaskedCredentials(companyId: string, integrationId: st
   const integration = await findOwned(
     prisma.integration.findFirst({
       where: { id: integrationId, companyId },
-      select: { provider: true, type: true, credentials: true, credentialsEncrypted: true },
+      select: { provider: true, type: true, credentials: true, credentialsEncrypted: true, config: true },
     }),
     'Connexion bancaire introuvable',
   )
@@ -69,5 +73,6 @@ export async function readMaskedCredentials(companyId: string, integrationId: st
       hasSecretKey: Boolean(secret),
     },
     stripeApp: integration.provider === 'STRIPE' && stored.auth === 'app',
+    helloasso: integration.provider === 'HELLOASSO' ? (HelloAssoConfigSchema.safeParse(integration.config).data ?? null) : null,
   }
 }

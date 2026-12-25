@@ -72,7 +72,12 @@ const field = {
   clientSecret: () => screen.getByLabelText(/^Secret de l'API \(clientSecret\)/),
 }
 const save = () => screen.getByRole('button', { name: 'Enregistrer les identifiants' })
-const loaded = () => screen.findByRole('textbox', { name: "Identifiant de l'API (clientId)" })
+/** The stored client id is written after the field appears: typing before that appends to it. */
+async function loaded() {
+  const input = await screen.findByRole('textbox', { name: "Identifiant de l'API (clientId)" })
+  await waitFor(() => expect(input).not.toHaveValue(''))
+  return input
+}
 
 /**
  * jsdom runs no animation, so a closed dialog leaves at once. Give the dialog a

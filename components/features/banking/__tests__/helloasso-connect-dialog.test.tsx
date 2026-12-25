@@ -195,3 +195,78 @@ describe('HelloAssoConnectDialog: connecting', () => {
     expect(field.clientSecret()).toHaveValue('')
   })
 })
+
+describe('HelloAssoConnectDialog: a refusal', () => {
+  const dateReason =
+    'Un virement HelloAsso du 10/04/2026 est déjà comptabilisé : choisissez une date de bascule après le 10/04/2026.'
+  const keyReason = "HelloAsso refuse l'accès : vérifiez l'identifiant et le secret de l'API de l'association."
+
+  /** Nothing is lost on a refusal, the secret included. */
+  function expectTypedValuesKept() {
+    expect(field.clientId()).toHaveValue(' the-client-id ')
+    expect(field.clientSecret()).toHaveValue('the-client-secret')
+    expect(field.slug()).toHaveValue('les-amis-du-parc')
+    expect(field.date()).toHaveValue('01/03/2026')
+  }
+
+  it.each([
+    ['the check', () => void (server.verify = () => json(400, { valid: false, error: dateReason, field: 'cutoverDate' })), ['/api/integrations/verify']],
+    [
+      'the creation',
+      () => void (server.create = () => json(409, { error: dateReason, field: 'cutoverDate' })),
+      ['/api/integrations/verify', '/api/integrations'],
+    ],
+  ])('shows a date refused by %s next to the date field, which gets the focus', async (_step, refuse, urls) => {
+    refuse()
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+
+    await fill(user)
+    await submit(user)
+
+    await waitFor(() => expect(field.date()).toHaveFocus())
+    expect(field.date()).toHaveAccessibleDescription(expect.stringContaining(dateReason))
+    expect(field.date()).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByText("HelloAsso n'est pas connecté")).not.toBeInTheDocument()
+    expectTypedValuesKept()
+    expect(posts().map((call) => call.url)).toEqual(urls)
+    expect(onConnected).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['refused credentials', () => void (server.verify = () => json(400, { valid: false, error: keyReason })), keyReason],
+    [
+      'a creation refused for another reason',
+      () => void (server.create = () => json(409, { error: 'HelloAsso est déjà connecté pour cette société : modifiez la connexion existante.' })),
+      'HelloAsso est déjà connecté pour cette société : modifiez la connexion existante.',
+    ],
+    [
+      'an answer without a reason',
+      () => void (server.verify = () => new Response('<html>502</html>', { status: 502 })),
+      "La vérification n'a pas abouti. Réessayez.",
+    ],
+    [
+      'an unreachable server',
+      () =>
+        void (server.verify = () => {
+          throw new TypeError('Failed to fetch')
+        }),
+      "La vérification n'a pas abouti. Réessayez.",
+    ],
+  ])('shows %s in an alert that gets the focus, and nothing under the date', async (_case, refuse, reason) => {
+    refuse()
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+
+    await fill(user)
+    await submit(user)
+
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveFocus())
+    expect(norm(alert.textContent)).toBe(`HelloAsso n'est pas connecté${norm(reason)}`)
+    expect(field.date()).not.toHaveAttribute('aria-invalid', 'true')
+    expectTypedValuesKept()
+    expect(posts().filter((call) => call.url.endsWith('/sync'))).toEqual([])
+    expect(onConnected).not.toHaveBeenCalled()
+  })
+})

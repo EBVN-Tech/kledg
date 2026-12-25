@@ -169,7 +169,7 @@ export async function refreshCompany(
 
   // And the HelloAsso payouts received at the bank from the cutover on, which
   // settle the HelloAsso account before a donation rule would see them.
-  let helloAssoPayouts: HelloAssoPayoutsOutcome = { booked: 0, failures: [] }
+  let helloAssoPayouts: HelloAssoPayoutsOutcome = { booked: 0, failures: [], waiting: [] }
   try {
     const { bookHelloAssoPayouts } = await import('@/lib/banking/helloasso-payouts.service')
     helloAssoPayouts = await bookHelloAssoPayouts(companyId)
@@ -212,8 +212,8 @@ export async function refreshCompany(
           },
         },
         reconciled: false,
-        // A payout that could not be booked is left to the treasurer, not to another rule
-        id: { notIn: helloAssoPayouts.failures.map((failure) => failure.transactionId) },
+        // A payout that waits or could not be booked is left in the queue, not to another rule
+        id: { notIn: [...helloAssoPayouts.waiting, ...helloAssoPayouts.failures.map((failure) => failure.transactionId)] },
         // Pending, declined or reversed operations are never posted (#118)
         AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE],
         OR: periodFilter,

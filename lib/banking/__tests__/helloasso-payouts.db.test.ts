@@ -41,7 +41,7 @@ let association: SeededAssociation
 const NOW = new Date('2026-06-30T08:00:00Z')
 const PAYOUT_LABEL = 'VIREMENT DE HELLOASSOPAY HELLOASSO'
 const REFUSAL =
-  'La règle « Versements HelloAsso » est une règle de don\u00a0: depuis la date de bascule, un versement HelloAsso solde le compte HelloAsso (467), ses dons sont déjà comptabilisés un par un.'
+  'La règle « Versements HelloAsso » est une règle de don\u00a0: depuis la date de bascule, un versement HelloAsso solde le compte HelloAsso (467), ses dons sont déjà comptabilisés un par un. «\u00a0Actualiser\u00a0» comptabilise ce versement, une fois les paiements HelloAsso lus.'
 
 async function post(handler: Handler, path: string, body: unknown, params: Record<string, string> = {}) {
   const request = new NextRequest(`https://kledg.example.com${path}`, {
@@ -197,19 +197,21 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
 
   it('books a payout once, however often it runs, and leaves a pending credit alone', async () => {
     await connect()
+    await refreshCompany(association.company)
     const payout = await credit('2026-06-15')
     const pending = await credit('2026-06-16', `${PAYOUT_LABEL} EN ATTENTE`)
     await prisma.bankTransaction.update({ where: { id: pending.id }, data: { status: 'pending' } })
 
-    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 1, failures: [] })
-    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 0, failures: [] })
+    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 1, failures: [], waiting: [] })
+    expect(await bookHelloAssoPayouts(association.company)).toEqual({ booked: 0, failures: [], waiting: [] })
 
     expect(await entryOf(prisma, payout.id)).toEqual(settled(320))
     expect(await entryOf(prisma, pending.id)).toBeNull()
   })
 
-  it('settles the payout on 467100 even when HelloAsso stops answering after the connection', async () => {
+  it('settles the payout on 467100 even when HelloAsso stops answering after a first read', async () => {
     await connect()
+    await refreshCompany(association.company)
     vi.stubGlobal('fetch', async () => new Response('down', { status: 503 }))
     const payout = await credit('2026-06-15')
 
@@ -229,6 +231,131 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
     expect(await entryOf(prisma, beforeCutover.id)).toEqual(bookedAsDonation)
     expect(await entryOf(prisma, alreadyBooked.id)).toEqual(bookedAsDonation)
     expect(await prisma.accountingEntry.count({ where: { companyId: association.company } })).toBe(2)
+  })
+
+  async function disconnectHelloAsso() {
+    const connection = await prisma.bankConnection.findFirstOrThrow({ where: { companyId: association.company, provider: 'HELLOASSO' } })
+    await disconnectConnection(connection.id, association.company)
+  }
+
+  const helloAssoDown = () => vi.stubGlobal('fetch', async () => new Response('down', { status: 503 }))
+
+  /** Lines and balance of the accounts, as [number of lines, debit minus credit]. */
+  async function ledger(code: string) {
+    const lines = await prisma.entryLine.findMany({ where: { account: { companyId: association.company, code } }, select: { debit: true, credit: true } })
+    return [lines.length, lines.reduce((sum, line) => sum + Number(line.debit) - Number(line.credit), 0)]
+  }
+
+  it('leaves a payout unreconciled while HelloAsso has never been read, on neither 467100 nor 75411, without a failure', async () => {
+    await connect()
+    helloAssoDown()
+    const payout = await credit('2026-06-15')
+
+    const result = await refreshCompany(association.company)
+
+    expect(await isReconciled(payout.id)).toBe(false)
+    expect(await entryOf(prisma, payout.id)).toBeNull()
+    expect(await ledger('467100')).toEqual([0, 0])
+    expect(await ledger('75411')).toEqual([0, 0])
+    expect(result.rulesExecution).toMatchObject({ success: true, transactionsProcessed: 0, transactionsFailed: 0, failures: [] })
+  })
+
+  it('books the payments and settles the waiting payout at the first refresh that reads HelloAsso', async () => {
+    await connect()
+    helloAssoDown()
+    const payout = await credit('2026-06-15', PAYOUT_LABEL, 30)
+    await refreshCompany(association.company)
+    expect(await isReconciled(payout.id)).toBe(false)
+
+    stubHelloAsso(() => [donationPayment(801, '2026-06-05', '2026-06-12')])
+    await refreshCompany(association.company)
+
+    expect(await entryOf(prisma, payout.id)).toEqual(settled(30))
+    expect(await donationEntry(801)).toEqual(donationBooked(2026))
+  })
+
+  it('keeps a waiting payout away from an automatic rule without donation source, and counts the donation once', async () => {
+    // The treasurer's own rule, for a company that has no default donation rule
+    await prisma.transactionRule.deleteMany({ where: { companyId: association.company } })
+    await prisma.transactionRule.create({
+      data: {
+        companyId: association.company,
+        name: 'Virements HelloAsso en dons',
+        autoCreate: true,
+        journalCode: 'BQ',
+        conditions: { create: [{ conditionType: 'label', operator: 'contains', value: 'helloasso' }] },
+        entryLines: { create: [{ accountCode: '75411', lineType: 'auto', amountType: 'full', order: 0 }] },
+      },
+    })
+    await connect()
+    helloAssoDown()
+    const payout = await credit('2026-06-15', PAYOUT_LABEL, 30)
+
+    const waiting = await refreshCompany(association.company)
+
+    expect(await isReconciled(payout.id)).toBe(false)
+    expect(await ledger('75411')).toEqual([0, 0])
+    expect(waiting.rulesExecution).toMatchObject({ success: true, transactionsProcessed: 0, transactionsFailed: 0, failures: [] })
+
+    stubHelloAsso(() => [donationPayment(801, '2026-06-05', '2026-06-12')])
+    await refreshCompany(association.company)
+
+    expect(await entryOf(prisma, payout.id)).toEqual(settled(30))
+    expect(await ledger('75411')).toEqual([1, -30])
+    expect(await ledger('467100')).toEqual([2, 0])
+  })
+
+  it('counts each donation once after a reconnection, when HelloAsso could not be read before the disconnection', async () => {
+    await connect()
+    helloAssoDown()
+    const payout = await credit('2026-06-15', PAYOUT_LABEL, 30)
+    await refreshCompany(association.company)
+    await disconnectHelloAsso()
+
+    stubHelloAsso(() => [donationPayment(801, '2026-06-05', '2026-06-12')])
+    expect((await connect()).status).toBe(200)
+    await refreshCompany(association.company)
+
+    expect(await entryOf(prisma, payout.id)).toEqual(settled(30))
+    expect(await ledger('75411')).toEqual([1, -30])
+    expect(await ledger('467100')).toEqual([2, 0])
+  })
+
+  it('still settles payouts on 467100 after a disconnection with stored HelloAsso lines, even when the last reconnection never read', async () => {
+    stubHelloAsso(() => [donationPayment(801, '2026-06-05')])
+    await connect()
+    await refreshCompany(association.company)
+    await disconnectHelloAsso()
+    expect((await connect()).status).toBe(200)
+    helloAssoDown()
+    await refreshCompany(association.company)
+    await disconnectHelloAsso()
+    const payout = await credit('2026-06-15')
+
+    await refreshCompany(association.company)
+
+    expect(await entryOf(prisma, payout.id)).toEqual(settled(320))
+  })
+
+  it.each([
+    ['HelloAsso was never reached', () => true],
+    // The account is discovered, the read of its payments (12 months before the cutover) fails
+    ['only the account was discovered', (url: URL) => url.searchParams.get('from')?.startsWith('2025-03-01')],
+  ])('books payouts as donations again after a disconnection without any successful read: %s', async (_case, fails) => {
+    await connect()
+    stubHelloAsso(() => [])
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      return url.pathname !== '/oauth2/token' && fails(url) ? new Response('down', { status: 503 }) : answer(input)
+    })
+    await refreshCompany(association.company)
+    await disconnectHelloAsso()
+    const payout = await credit('2026-06-15')
+
+    await refreshCompany(association.company)
+
+    expect(await entryOf(prisma, payout.id)).toEqual(bookedAsDonation)
   })
 
   it('refuses a donation rule applied by hand to a payout from the cutover, also after HelloAsso is disconnected', async () => {

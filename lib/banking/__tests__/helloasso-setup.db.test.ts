@@ -290,5 +290,17 @@ describe.skipIf(!available)('HelloAsso setup', () => {
       expect(body.helloasso.rules).toEqual({ added: [], kept: ['Adhésions HelloAsso'] })
       expect((await ruleAccounts())['Adhésions HelloAsso'].sort()).toEqual(['706', '756'])
     })
+
+    it('leaves a rule with its name but without its type condition unchanged, and returns it in rules.kept', async () => {
+      await connectThenDisconnect([], { membership: '756' })
+      const rule = await prisma.transactionRule.findFirstOrThrow({ where: { companyId: association.company, name: 'Adhésions HelloAsso' } })
+      await prisma.transactionRuleCondition.deleteMany({ where: { ruleId: rule.id, conditionType: 'operationType' } })
+
+      const { body } = await connect({ membership: '758' })
+
+      expect(body.helloasso.rules).toEqual({ added: [], kept: ['Adhésions HelloAsso'] })
+      expect((await ruleAccounts())['Adhésions HelloAsso']).toEqual(['756'])
+      expect((await rules()).filter((r) => r.name === 'Adhésions HelloAsso')).toHaveLength(1)
+    })
   })
 })

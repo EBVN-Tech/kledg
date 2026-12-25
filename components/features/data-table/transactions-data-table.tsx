@@ -7,7 +7,7 @@ import {
   type RowSelectionState,
   type ColumnVisibilityState,
 } from "@tanstack/react-table"
-import { AlertCircle, CheckCircle2, Trash2, TriangleAlert, XCircle } from "lucide-react"
+import { AlertCircle, CheckCircle2, Trash2, TriangleAlert, X, XCircle } from "lucide-react"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -120,12 +120,15 @@ interface BulkRefusal {
 }
 
 /** Why the last bulk action left lines out; stays on the page while the treasurer acts on them. */
-function BulkRefusalAlert({ action, refused, processed, reasons }: BulkRefusal) {
+function BulkRefusalAlert({ action, refused, processed, reasons, onDismiss }: BulkRefusal & { onDismiss: () => void }) {
   const wording = BULK_ACTIONS[action]
+  // Read to screen readers, and scrolled into view from the bar at the bottom of a phone.
+  const ref = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => ref.current?.focus(), [])
   return (
-    <Alert className="border-warning/50 [&>svg]:text-warning">
+    <Alert ref={ref} tabIndex={-1} className="border-warning/50 [&>svg]:text-warning scroll-mt-20">
       <TriangleAlert aria-hidden />
-      <AlertTitle className="line-clamp-none">{wording.refusedTitle(refused)}</AlertTitle>
+      <AlertTitle className="line-clamp-none pr-8">{wording.refusedTitle(refused)}</AlertTitle>
       <AlertDescription>
         {reasons.length === 1 ? (
           <p>{reasons[0][0]}</p>
@@ -149,6 +152,16 @@ function BulkRefusalAlert({ action, refused, processed, reasons }: BulkRefusal) 
         )}
         {processed > 0 ? <p>{wording.processedLine(processed)}</p> : null}
       </AlertDescription>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="absolute top-2 right-2"
+        aria-label="Masquer le message"
+        title="Masquer le message"
+        onClick={onDismiss}
+      >
+        <X aria-hidden />
+      </Button>
     </Alert>
   )
 }
@@ -174,6 +187,7 @@ export function TransactionsDataTable({
   const [busyId, setBusyId] = React.useState<string | null>(null)
   const [bulkAction, setBulkAction] = React.useState<BulkAction | null>(null)
   const [bulkRefusal, setBulkRefusal] = React.useState<BulkRefusal | null>(null)
+  const selectionRef = React.useRef<HTMLParagraphElement>(null)
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = React.useState(false)
   const [justificatifPreview, setJustificatifPreview] = React.useState<{
     attachmentId: string
@@ -370,7 +384,7 @@ export function TransactionsDataTable({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted-foreground text-sm" aria-live="polite">
+        <p ref={selectionRef} tabIndex={-1} className="text-muted-foreground text-sm" aria-live="polite">
           {selectionSummary}
         </p>
         {compact ? null : (
@@ -381,7 +395,15 @@ export function TransactionsDataTable({
         )}
       </div>
 
-      {bulkRefusal ? <BulkRefusalAlert {...bulkRefusal} /> : null}
+      {bulkRefusal ? (
+        <BulkRefusalAlert
+          {...bulkRefusal}
+          onDismiss={() => {
+            setBulkRefusal(null)
+            selectionRef.current?.focus()
+          }}
+        />
+      ) : null}
 
       {error ? (
         <EmptyState

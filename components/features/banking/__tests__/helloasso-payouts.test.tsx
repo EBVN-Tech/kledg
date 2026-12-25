@@ -39,6 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const card = (props: Partial<HelloAssoPayoutsProps> = {}) => (
@@ -268,4 +269,149 @@ describe('HelloAsso payouts', () => {
     expect(amounts.map((amount) => norm(amount.textContent))).toEqual(Array(4).fill('1 234 567,89 €'))
     for (const amount of amounts) expect(amount).toHaveClass('whitespace-nowrap')
   })
+
+  const ERROR = "Les versements HelloAsso n'ont pas pu être chargés. Réessayez avec «\u00a0Recharger la liste\u00a0»."
+  const UP_TO_DATE = 'Liste des versements à jour.'
+  const title = () => screen.queryByText('Versements HelloAsso')
+  const reload = () => screen.getByRole('button', { name: 'Recharger la liste' })
+  /** A request that stays pending until the test answers it. */
+  const pending = () => {
+    let answer: (response: Response) => void = () => {}
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)))
+    return (list: HelloAssoPayoutSummary[]) => answer(respond(200, { payouts: list }))
+  }
+
+  it('shows the title and three skeleton rows, busy, during the first load', async () => {
+    const answer = pending()
+    const { container } = render(card())
+
+    expect(title()).toBeInTheDocument()
+    expect(container.querySelector('[aria-busy="true"]')?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: 'Recharger la liste' })).not.toBeInTheDocument()
+
+    answer([payout('2026-12-15', 'waiting_transfer')])
+
+    await table()
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it.each([
+    { name: 'the server answers an error', fail: () => fetchMock.mockImplementationOnce(async () => respond(500, { error: 'boom' })) },
+    { name: 'the server cannot be reached', fail: () => fetchMock.mockImplementationOnce(async () => Promise.reject(new TypeError('offline'))) },
+    { name: 'the answer is not a list of payouts', fail: () => fetchMock.mockImplementationOnce(async () => respond(200, { payouts: [{ id: 'p' }] })) },
+  ])('says so when $name, and reloads on demand', async ({ fail }) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const user = userEvent.setup()
+    fail()
+    payouts = [payout('2026-12-15', 'waiting_transfer')]
+    render(card())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(norm(ERROR))
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+
+    await user.click(reload())
+
+    await table()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps the list during a reload, then says it is up to date', async () => {
+    const user = userEvent.setup()
+    payouts = [payout('2026-12-15', 'waiting_transfer')]
+    render(card())
+    await table()
+    const answer = pending()
+
+    await user.click(reload())
+
+    expect(reload()).toBeDisabled()
+    expect(reload()).toHaveAttribute('aria-busy', 'true')
+    expect(await days()).toEqual(['15/12/2026'])
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+
+    answer([payout('2026-12-20', 'waiting_validation'), payout('2026-12-15', 'waiting_transfer')])
+
+    expect(await screen.findByText(UP_TO_DATE)).toHaveAttribute('role', 'status')
+    expect(await days()).toEqual(['20/12/2026', '15/12/2026'])
+    expect(reload()).toBeEnabled()
+  })
+
+  it('keeps the list under the message of a failed reload', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const user = userEvent.setup()
+    payouts = [payout('2026-12-15', 'waiting_transfer')]
+    render(card())
+    await table()
+    fetchMock.mockImplementationOnce(async () => respond(500, {}))
+
+    await user.click(reload())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(norm(ERROR))
+    expect(await days()).toEqual(['15/12/2026'])
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('reads the list again when asked to, and ignores an older answer that arrives late', async () => {
+    const late = pending()
+    const { rerender } = render(card({ reloadOn: 1 }))
+    payouts = [payout('2026-12-20', 'waiting_transfer')]
+
+    rerender(card({ reloadOn: 2 }))
+    expect(await days()).toEqual(['20/12/2026'])
+    late([payout('2026-12-01', 'waiting_transfer')])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(await days()).toEqual(['20/12/2026'])
+  })
+
+  describe('after « Déconnecter »', () => {
+    it('shows nothing while loading, nor without any payout', async () => {
+      const answer = pending()
+      const { container } = render(card({ connected: false }))
+
+      expect(container).toBeEmptyDOMElement()
+
+      answer([])
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(container).toBeEmptyDOMElement()
+    })
+
+    it('still shows the payouts to settle', async () => {
+      payouts = [payout('2026-12-15', 'to_check')]
+      render(card({ connected: false }))
+
+      expect(await rowOf('15/12/2026')).toHaveTextContent('À vérifier')
+      expect(title()).toBeInTheDocument()
+    })
+
+    it('says so when the payouts cannot be read, rather than showing nothing', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      fetchMock.mockImplementationOnce(async () => respond(500, {}))
+      render(card({ connected: false }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(norm(ERROR))
+    })
+  })
+
+  it('reaches the help, the reload, the filter and every link with Tab, in that order', async () => {
+    const user = userEvent.setup()
+    payouts = [payout('2026-12-15', 'to_check')]
+    render(card())
+    await table()
+
+    const reached: string[] = []
+    for (let i = 0; i < 7; i++) {
+      await user.tab()
+      const element = document.activeElement as HTMLElement
+      reached.push(norm(element.getAttribute('aria-label') ?? element.textContent))
+    }
+
+    const links = ['Voir les lignes à rapprocher', 'Ouvrir Lettrage']
+    // The list of small screens, then the table: CSS shows one of the two
+    expect(reached).toEqual(['Aide : Lettrage', 'Recharger la liste', 'Non lettrés 1', ...links, ...links])
+  })
 })
+

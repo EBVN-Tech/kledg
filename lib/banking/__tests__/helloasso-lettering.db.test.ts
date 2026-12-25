@@ -330,6 +330,22 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
     ])
   })
 
+  it('letters two payouts of one amount whose windows overlap, when each credit can only be read one way', async () => {
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 320)] }
+    await transfer(320, '2026-06-12')
+    await transfer(320, '2026-06-19')
+    await booked([donation(801, 320, 9001), donation(802, 320, 9002, '2026-06-17')])
+    // The later payout has one possible credit; the earlier one has two until it is taken
+    await refresh()
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([
+      [-320, 320],
+      [-320, 320],
+    ])
+  })
+
   it('letters no group over two fiscal years and returns it as cross_year', async () => {
     vi.setSystemTime(new Date('2027-01-15T08:00:00Z'))
     await addFiscalYear(prisma, association, 2027)

@@ -10,8 +10,8 @@
  *   export credits and of the refunds it debits, plus the one of its transfer.
  *   Each payment and refund is booked for the amount the export gives it;
  * - the transfer is the only HelloAsso bank credit of the same amount dated
- *   from the payout day to 10 days later. Two credits, or two payouts for one
- *   credit, are never chosen between;
+ *   from the payout day to 10 days later. Two credits for a payout, or two
+ *   payouts whose only credit is the same, are never chosen between;
  * - a payment refunded before any payout is lettered with its reversal alone;
  * - letteredAt is written with the code, in one transaction: Kledg letters a
  *   payout once, whatever is unlettered afterwards;
@@ -294,8 +294,10 @@ function assess(payout: Payout, payouts: Payout[]): Assessment {
     const carrier = candidates.find((credit) => credit.lines.some((line) => line.lettering === lettering)) ?? null
     if (group.complete || carrier) return { status: 'lettered', transfer: carrier }
   }
-  // Never chosen between two credits, nor for one credit two payouts could both take
-  const contested = payouts.some((other) => other !== payout && !isSettled(other) && other.candidates.includes(candidates[0]))
+  // Never chosen between two credits, nor between two payouts that could only take the same one
+  const contested = payouts.some(
+    (other) => other !== payout && !isSettled(other) && other.candidates.length === 1 && other.candidates[0] === candidates[0],
+  )
   const transfer = candidates.length === 1 && !contested ? candidates[0] : null
   const found = (status: Assessment['status']): Assessment => ({ status, transfer })
 

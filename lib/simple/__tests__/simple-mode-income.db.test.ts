@@ -39,7 +39,7 @@ vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
 
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedMembership } from '@/lib/__tests__/helpers/membership'
-import { HELLOASSO_SLUG, stubHelloAsso } from '@/lib/banking/__tests__/fixtures/helloasso'
+import { helloAssoPayment, HELLOASSO_SLUG, stubHelloAsso } from '@/lib/banking/__tests__/fixtures/helloasso'
 
 const available = await testDatabaseAvailable()
 
@@ -578,6 +578,88 @@ describe.skipIf(!available)('simple mode, money in (PostgreSQL)', () => {
 
       expect((await confirm('owner', beforeCutover.id, { categoryId: 'indemnites-recues' })).status).toBe(201)
       expect((await confirm('outsider', neverConnected.id, { categoryId: 'indemnites-recues' })).status).toBe(201)
+    })
+  })
+
+  describe('HelloAsso refunds', () => {
+    const REFUSAL = `Ce remboursement HelloAsso annule l'écriture du paiement${N}: «${N}Actualiser${N}» le comptabilise une fois cette écriture validée. S'il est partiel ou si le paiement n'est pas dans Kledg, saisissez ses lignes dans le rapprochement.`
+
+    const refundOf = (id: number, amount: number) => ({
+      state: 'Refunded',
+      refundOperations: [{ id, amount, amountTip: 0, status: 'Processed', meta: { createdAt: '2026-09-20T10:00:00+02:00' } }],
+    })
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-15T08:00:00Z') })
+      stubHelloAsso(() => [
+        // Paid out before the cutover and refunded after it: the refund line alone
+        helloAssoPayment(901, '2026-08-10T12:00:00+02:00', [{ id: 9010, type: 'Donation', shareAmount: 3000 }], { cashOutDate: '2026-08-20T10:00:00+02:00', ...refundOf(5901, 3000) }),
+        helloAssoPayment(902, '2026-09-05T12:00:00+02:00', [{ id: 9020, type: 'Donation', shareAmount: 3000 }], refundOf(5902, 1000)),
+      ])
+      await prisma.company.update({ where: { id: a.id }, data: { legalType: 'ASSOCIATION' } })
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    /** Connects HelloAsso and returns the full then the partial refund line read from it. */
+    async function refundLines() {
+      const response = await call('owner', 'connect', 'POST', '/api/integrations', {
+        body: {
+          companyId: a.id,
+          provider: 'HELLOASSO',
+          type: 'BANKING',
+          credentials: { clientId: 'the-client-id', clientSecret: 'the-client-secret' },
+          features: ['BANKING_ACCOUNTS', 'BANKING_TRANSACTIONS'],
+          config: { organizationSlug: HELLOASSO_SLUG, cutoverDate: '2026-09-01' },
+        },
+      })
+      expect(response.status).toBe(200)
+      await refreshCompany(a.id)
+      const lines = await prisma.bankTransaction.findMany({
+        where: { externalTransactionId: { startsWith: 'refund:' }, bankAccount: { bankConnection: { companyId: a.id } } },
+        select: { id: true, operationType: true },
+        orderBy: { externalTransactionId: 'asc' },
+      })
+      expect(lines.map((line) => line.operationType)).toEqual(['helloasso.refund', 'helloasso.partial_refund'])
+      return lines.map((line) => line.id)
+    }
+
+    const notBooked = async (ids: string[]) => {
+      expect(await prisma.bankTransaction.count({ where: { id: { in: ids }, reconciled: true } })).toBe(0)
+      expect(await prisma.accountingEntry.count({ where: { sourceBankTransactionId: { in: ids } } })).toBe(0)
+    }
+
+    it('refuses to confirm a refund, total or partial, whatever is chosen', async () => {
+      const ids = await refundLines()
+
+      for (const id of ids) {
+        for (const body of [{}, { categoryId: 'frais-bancaires' }]) {
+          const response = await confirm('owner', id, body)
+          expect([response.status, (await response.json()).error]).toEqual([409, REFUSAL])
+        }
+      }
+      await notBooked(ids)
+    })
+
+    it('skips refunds in "Tout confirmer" with the reason', async () => {
+      const ids = await refundLines()
+
+      const response = await call('owner', 'confirmAll', 'POST', '/api/simple/expenses/confirm-all', { body: { companyId: a.id, transactionIds: ids } })
+
+      expect(await response.json()).toEqual({ confirmed: [], skipped: ids.map((transactionId) => ({ transactionId, reason: REFUSAL })) })
+      await notBooked(ids)
+    })
+
+    it('lists a refund as blocked with the reason, out of "Tout confirmer"', async () => {
+      const ids = await refundLines()
+
+      const body = await (await call('owner', 'list', 'GET', `/api/simple/expenses?companyId=atelier-lumen&side=debit`)).json()
+
+      expect(body.items.map((item: { id: string; blockedReason: string }) => [item.id, item.blockedReason]).sort()).toEqual(ids.map((id) => [id, REFUSAL]).sort())
+      expect(body.bulkConfirmableIds).toEqual([])
     })
   })
 })

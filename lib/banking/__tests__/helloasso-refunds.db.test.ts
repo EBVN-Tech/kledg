@@ -26,9 +26,12 @@ import { addFiscalYear, helloAssoPayment, HELLOASSO_SLUG, seedAssociation, stubH
 const available = await testDatabaseAvailable()
 
 type Prisma = typeof import('@/lib/prisma').prisma
-type Handler = (request: Request) => Promise<Response>
+type Handler = (request: Request, context?: { params: Promise<Record<string, string>> }) => Promise<Response>
 let prisma: Prisma
 let connectRoute: Handler
+let reconcileRoute: Handler
+let applyRule: typeof import('@/lib/transactions/rule-executor').applyRule
+let processTransactions: typeof import('@/lib/services/transactions/transaction-processing-service').processTransactions
 let refreshCompany: typeof import('@/lib/tasks/refresh-company').refreshCompany
 let bookHelloAssoRefunds: typeof import('@/lib/banking/helloasso-refunds.service').bookHelloAssoRefunds
 let validateEntries: typeof import('@/lib/accounting/services/entry-lifecycle.service').validateEntries
@@ -38,6 +41,8 @@ let unreconcileTransaction: typeof import('@/lib/reconciliation/service').unreco
 let association: SeededAssociation
 
 const NOW = new Date('2026-06-30T08:00:00Z')
+const REFUND_REFUSAL =
+  "Ce remboursement HelloAsso annule l'écriture du paiement\u00a0: «\u00a0Actualiser\u00a0» le comptabilise une fois cette écriture validée. S'il est partiel ou si le paiement n'est pas dans Kledg, saisissez ses lignes dans le rapprochement."
 
 async function connect() {
   const request = new NextRequest('https://kledg.example.com/api/integrations', {
@@ -142,6 +147,9 @@ describe.skipIf(!available)('HelloAsso refunds', () => {
     ;({ bookHelloAssoRefunds } = await import('@/lib/banking/helloasso-refunds.service'))
     ;({ createEntry, validateEntries, reverseEntry } = await import('@/lib/accounting/services/entry-lifecycle.service'))
     ;({ unreconcileTransaction } = await import('@/lib/reconciliation/service'))
+    reconcileRoute = (await import('@/app/api/transactions/[id]/reconcile/route')).POST as Handler
+    ;({ applyRule } = await import('@/lib/transactions/rule-executor'))
+    ;({ processTransactions } = await import('@/lib/services/transactions/transaction-processing-service'))
   }, 60_000)
 
   beforeEach(async () => {
@@ -263,6 +271,51 @@ describe.skipIf(!available)('HelloAsso refunds', () => {
 
     expect(await lineOf('refund:5801')).toMatchObject({ reconciled: false, reconciledWith: null })
     expect(await entryCount()).toBe(1)
+  })
+
+  it('books neither a full nor a partial refund by a rule that matches it, automatic or applied by hand', async () => {
+    await connect()
+    await refreshWith(refunded(801), refunded(802, '2026-06-20', 1000))
+    const rule = await prisma.transactionRule.create({
+      data: {
+        companyId: association.company,
+        name: 'Remboursements en charges',
+        autoCreate: true,
+        journalCode: 'BQ',
+        conditions: { create: [{ conditionType: 'label', operator: 'contains', value: 'remboursement' }] },
+        entryLines: { create: [{ accountCode: '758', lineType: 'auto', amountType: 'full', order: 0 }] },
+      },
+    })
+    const ids = [(await refundLine(801)).id, (await lineOf('refund:5802')).id]
+
+    const run = await processTransactions({ companyId: association.company, transactionIds: ids, autoApply: true })
+
+    expect(run).toMatchObject({ matched: 2, applied: 0, skipped: 2, errors: [] })
+    for (const id of ids) {
+      expect(await applyRule(rule.id, id, association.company)).toEqual({ success: false, status: 409, error: REFUND_REFUSAL })
+    }
+    expect(await prisma.accountingEntry.count({ where: { sourceBankTransactionId: { in: ids } } })).toBe(0)
+  })
+
+  it('lets the treasurer reconcile a refund line with lines typed by hand', async () => {
+    await connect()
+    await refreshWith(refunded(801, '2026-06-20', 1000))
+    const id = (await lineOf('refund:5801')).id
+    const journal = await prisma.journal.findFirstOrThrow({ where: { companyId: association.company, code: 'BQ' } })
+    const account = await prisma.account.findFirstOrThrow({ where: { fiscalYearId: association.years[2026], code: '75411' } })
+
+    const request = new NextRequest(`https://kledg.example.com/api/transactions/${id}/reconcile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ journalId: journal.id, date: '2026-06-20', lines: [{ accountId: account.id, debit: '10.00', credit: '0' }] }),
+    })
+    const response = await reconcileRoute(request, { params: Promise.resolve({ id }) })
+
+    expect(response.status).toBe(201)
+    expect((await entryFor('refund:5801'))!.lines).toEqual([
+      ['75411', 10, 0],
+      ['467100', 0, 10],
+    ])
   })
 
   it('leaves a refund whose donation is unknown or already reversed, and books the others', async () => {

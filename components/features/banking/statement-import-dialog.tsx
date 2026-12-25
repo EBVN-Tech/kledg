@@ -45,6 +45,7 @@ export interface ImportableAccount {
   name: string
   displayName: string | null
   iban: string | null
+  bankConnection: { provider: string }
 }
 
 interface ExistingMatch {
@@ -172,7 +173,7 @@ export function importSummary(body: { created: number; duplicates: number; proba
 
 export function StatementImportDialog({
   companyId,
-  accounts,
+  accounts: companyAccounts,
   defaultAccountId,
   onImported,
   open: controlledOpen,
@@ -186,6 +187,8 @@ export function StatementImportDialog({
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }) {
+  // The HelloAsso account is fed by its sync only: the server refuses a statement there
+  const accounts = companyAccounts.filter((a) => a.bankConnection.provider !== 'HELLOASSO')
   const [innerOpen, setInnerOpen] = useState(false)
   const { can, denied } = useCompanyAccess()
   const mayImport = can({ banking: ['reconcile'] })
@@ -200,7 +203,8 @@ export function StatementImportDialog({
   }, [])
   const [chosenAccountId, setBankAccountId] = useState(defaultAccountId ?? '')
   // A single account needs no choice
-  const bankAccountId = chosenAccountId || (accounts.length === 1 ? accounts[0].id : '')
+  const onlyAccountId = accounts.length === 1 ? accounts[0].id : ''
+  const bankAccountId = accounts.some((a) => a.id === chosenAccountId) ? chosenAccountId : onlyAccountId
   const [file, setFile] = useState<File | null>(null)
   const [options, setOptions] = useState<TabularOptions>({})
   const [preview, setPreview] = useState<PreviewResponse | null>(null)
@@ -398,7 +402,8 @@ export function StatementImportDialog({
   // ...or after a navigation from another page (?importFile=<token>)
   const externalHandled = useRef(false)
   useEffect(() => {
-    if (externalHandled.current || accounts.length === 0) return
+    // Waits for the accounts to load: a file also opens the window when none of them accepts it
+    if (externalHandled.current || companyAccounts.length === 0) return
     const params = new URLSearchParams(window.location.search)
     const token = params.get(IMPORT_FILE_PARAM)
     if (!token) return
@@ -410,7 +415,7 @@ export function StatementImportDialog({
     if (!source) return
     // Next tick: the dialog state changes outside the effect body
     setTimeout(() => void loadExternal(source), 0)
-  }, [accounts, loadExternal])
+  }, [companyAccounts, loadExternal])
 
   /** Changes one column role and re-runs the preview with the full mapping. */
   const setRole = (role: ColumnRole, value: string) => {

@@ -303,15 +303,25 @@ export async function setConnectionSyncedAccounts(companyId: string, bankConnect
 }
 
 /** Providers whose credentials are typed by the user and checked before saving (Revolut goes through OAuth). */
-const UPDATABLE_PROVIDERS: readonly string[] = ['QONTO', 'PONTO', 'STRIPE']
+const UPDATABLE_PROVIDERS: readonly string[] = ['QONTO', 'PONTO', 'STRIPE', 'HELLOASSO']
+
+/** What the form says when the provider refuses the new credentials. */
+function credentialsRefusal(provider: string, error: BankAuthorizationError): string {
+  if (provider === 'QONTO') return QONTO_CREDENTIALS_REFUSED
+  // Stripe's own message says what to do with the key
+  if (provider === 'STRIPE') return error.message
+  if (provider === 'HELLOASSO') return "HelloAsso refuse ces identifiants\u00a0: vérifiez l'identifiant et le secret de l'API."
+  return "Ponto refuse ces identifiants : vérifiez l'identifiant et le secret de l'intégration."
+}
 
 /**
- * Replaces the credentials of a Qonto, Ponto or Stripe connection (new API key,
- * renewed secret). The new credentials are checked against the provider
- * first; a secret left empty keeps the stored one. Secrets are sealed with
- * the instance key and the legacy Qonto columns of the connection are
- * cleared, so every Qonto call uses the new key. The connection becomes
- * active again; the caller runs a sync.
+ * Replaces the credentials of a Qonto, Ponto, Stripe or HelloAsso connection
+ * (new API key, renewed secret). The new credentials are checked against the
+ * provider first, with the settings of the connection (HelloAsso: its
+ * association), which are never written. A secret left empty keeps the stored
+ * one. Secrets are sealed with the instance key and the legacy Qonto columns of
+ * the connection are cleared, so every Qonto call uses the new key. The
+ * connection becomes active again; the caller runs a sync.
  */
 export async function updateIntegrationCredentials(input: {
   companyId: string
@@ -319,11 +329,11 @@ export async function updateIntegrationCredentials(input: {
   credentials: Record<string, unknown>
   encryptionKey: string
   /** Injected in tests. */
-  verify?: (provider: string, credentials: Record<string, unknown>) => Promise<unknown>
+  verify?: (provider: string, credentials: Record<string, unknown>, config: unknown) => Promise<unknown>
 }): Promise<{ id: string; provider: string }> {
   const integration = await prisma.integration.findFirst({
     where: { id: input.integrationId, companyId: input.companyId },
-    select: { id: true, provider: true, credentials: true, credentialsEncrypted: true },
+    select: { id: true, provider: true, credentials: true, credentialsEncrypted: true, config: true },
   })
   if (!integration) throw new NotFoundError('Connexion bancaire introuvable')
   const provider = integration.provider
@@ -343,19 +353,12 @@ export async function updateIntegrationCredentials(input: {
     merged[key] = typeof value === 'string' ? value.trim() : value
   }
 
-  const verify = input.verify ?? ((p: string, c: Record<string, unknown>) => createBankProvider(p, c).listAccounts())
+  const verify =
+    input.verify ?? ((p: string, c: Record<string, unknown>, config: unknown) => createBankProvider(p, c, { config }).listAccounts())
   try {
-    await verify(provider, merged)
+    await verify(provider, merged, integration.config)
   } catch (error) {
-    if (error instanceof BankAuthorizationError) {
-      throw new ValidationError(
-        provider === 'QONTO'
-          ? QONTO_CREDENTIALS_REFUSED
-          : provider === 'STRIPE'
-            ? error.message
-            : "Ponto refuse ces identifiants : vérifiez l'identifiant et le secret de l'intégration.",
-      )
-    }
+    if (error instanceof BankAuthorizationError) throw new ValidationError(credentialsRefusal(provider, error))
     throw error
   }
 

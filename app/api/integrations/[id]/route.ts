@@ -5,8 +5,8 @@ import { guardBankConnect } from '@/lib/banking/guard'
 import { UpdateIntegrationSchema, updateIntegration } from '@/lib/integrations/update-integration.service'
 
 /**
- * PUT /api/integrations/[id] - Met à jour les identifiants d'une connexion Qonto, Ponto ou Stripe.
- * The new credentials are checked with the bank before being stored.
+ * PUT /api/integrations/[id] - Met à jour les identifiants d'une connexion Qonto, Ponto, Stripe ou HelloAsso.
+ * The new credentials are checked with the provider before being stored.
  * Credentials are write-only: the response never contains them.
  */
 export const PUT = companyRoute(

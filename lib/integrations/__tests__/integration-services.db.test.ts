@@ -141,8 +141,37 @@ describe.skipIf(!available)('integration services', () => {
         type: 'BANKING',
         credentials: { login: 'alpha-login', secretKeyMasked: '••••6789', hasSecretKey: true },
         stripeApp: false,
+        helloasso: null,
       })
       await expect(masked.readMaskedCredentials(ids.a, ids.pontoB)).rejects.toMatchObject({ statusCode: 404 })
+    })
+
+    const helloAsso = (config: object) =>
+      prisma.integration.create({
+        data: {
+          companyId: ids.a,
+          provider: 'HELLOASSO',
+          type: 'BANKING',
+          name: 'HelloAsso',
+          config,
+          credentials: { clientId: 'asso-client', clientSecret: 'asso-secret-0123456789' },
+        },
+      })
+
+    it('returns the association and the cutover date of a HelloAsso connection, never its secret', async () => {
+      const integration = await helloAsso({ organizationSlug: 'les-amis', cutoverDate: '2026-01-01', accounts: { event: '706000' } })
+
+      const read = await masked.readMaskedCredentials(ids.a, integration.id)
+
+      expect(read.helloasso).toEqual({ organizationSlug: 'les-amis', cutoverDate: '2026-01-01' })
+      expect(read.credentials).toEqual({ login: 'asso-client', secretKeyMasked: '••••6789', hasSecretKey: true })
+      expect(JSON.stringify(read)).not.toContain('asso-secret')
+    })
+
+    it('returns no association for HelloAsso settings that cannot be read', async () => {
+      const integration = await helloAsso({ organizationSlug: '../another' })
+
+      expect((await masked.readMaskedCredentials(ids.a, integration.id)).helloasso).toBeNull()
     })
   })
 

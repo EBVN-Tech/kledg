@@ -221,6 +221,14 @@ describe('AnnexePage, resources received from abroad', () => {
     vi.unstubAllGlobals()
   })
 
+  it('ends the hint with the way to the page that records them', async () => {
+    stubApi(worshipView())
+    render(<AnnexePage companyId="acme" />)
+    const group = await screen.findByRole('group', { name: GROUP })
+    expect(within(group).getByRole('checkbox', { name: BOX })).toHaveAccessibleDescription(`${HINT} Pour en enregistrer une, ouvrez la page Ressources étrangères.`)
+    expect(within(group).getByRole('link', { name: 'Ressources étrangères' })).toHaveAttribute('href', '/acme/ressources-etrangeres')
+  })
+
   it.each(['small', 'micro'] as const)('asks "Néant" without counted record (%s), with the item missing and the exports disabled', async (category) => {
     stubApi(worshipView([], {}, { size: { category, confirmed: true } }))
     render(<AnnexePage companyId="acme" />)

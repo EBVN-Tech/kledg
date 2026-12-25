@@ -307,6 +307,35 @@ describe.skipIf(!available)('foreign resources routes (PostgreSQL)', () => {
     })
   })
 
+  describe('GET /api/foreign-resources?entryId= (the card of an entry)', () => {
+    const read = (query: string, as: keyof typeof USERS = 'accountant') => call(as, 'GET', `/api/foreign-resources?companyId=${asso}${query}`)
+
+    it('returns the records of the entry in the year of the entry, with what is left to record on it', async () => {
+      // Neither the open year nor the latest one
+      const past = await newYear(asso, 2025)
+      const older = await newEntry(asso, past, '9', 1000, { date: '2025-02-01' })
+      const id = await created(gift({ fiscalYearId: past, entryId: older, date: '2025-02-01' }))
+      await created(gift())
+
+      const { report } = await (await read(`&entryId=${older}`)).json()
+
+      expect(report.fiscalYear).toMatchObject({ id: past, year: 2025 })
+      expect(report.resources.map((r: { id: string }) => r.id)).toEqual([id])
+      expect(report.entryLeftCents).toBe(60_000)
+    })
+
+    it('leaves the whole debit of an entry that carries no record, and says nothing without an entry filter', async () => {
+      expect((await (await read(`&entryId=${entry}`)).json()).report.entryLeftCents).toBe(100_000)
+      expect((await (await read('')).json()).report.entryLeftCents).toBeNull()
+    })
+
+    it('answers 404 to an entry of another company and 400 to a year that is not the one of the entry', async () => {
+      const other = await newEntry(sas, await newYear(sas, 2026), '1', 100)
+      expect(await refusal(read(`&entryId=${other}`))).toEqual([404, 'Écriture introuvable pour cette société.'])
+      expect(await refusal(read(`&entryId=${entry}&fiscalYearId=${nextYear}`))).toEqual([400, "L'écriture n'appartient pas à l'exercice choisi."])
+    })
+  })
+
   describe('two changes of one record at once', () => {
     it('keeps both of two simultaneous changes', async () => {
       for (let run = 0; run < 5; run++) {

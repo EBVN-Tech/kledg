@@ -349,7 +349,11 @@ function AnswersForm({ view, companyId, onSaved }: { view: AnnexeView; companyId
                 </Label>
               </div>
               <p id="annexe-foreign-hint" className="text-muted-foreground text-xs">
-                {FOREIGN_RESOURCES_QUESTION.hint}
+                {FOREIGN_RESOURCES_QUESTION.hint} Pour en enregistrer une, ouvrez la page{' '}
+                <Link className="text-link underline-offset-4 hover:underline" href={`/${companyId}/ressources-etrangeres`}>
+                  Ressources étrangères
+                </Link>
+                .
               </p>
             </div>
           ) : null}

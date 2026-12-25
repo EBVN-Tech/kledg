@@ -1,16 +1,19 @@
 /**
- * The two notes an association adds to its annexe (règlement ANC 2018-06):
+ * The notes an association adds to its annexe (règlement ANC 2018-06):
  * "Fonds dédiés" (art. 431-6, table of the variation of the dedicated funds,
- * transfers art. 132-4) and "Contributions volontaires en nature" (art.
+ * transfers art. 132-4), "Contributions volontaires en nature" (art.
  * 211-3, 431-10, nature, quantification and valuation methods asked from the
- * treasurer). A company, and an association with nothing to show, keep the
- * annexe they had.
+ * treasurer) and, with a worship regime, "État séparé des avantages et des
+ * ressources provenant de l'étranger" (art. 434-1 to 434-3, loi du 9
+ * décembre 1905 art. 21). A company, and an association with nothing to show
+ * and without a regime, keep the annexe they had.
  */
 
 import { describe, expect, it } from 'vitest'
 import type { Block } from '@/lib/approval/documents/model'
 import { renderMarkdown } from '@/lib/approval/documents/markdown'
 import type { DedicatedFund, NatureAmounts } from '@/lib/dedicated-funds/compute'
+import { buildStatement, type StatementResource } from '@/lib/foreign-resources/statement'
 import { buildVolunteerContributions } from '@/lib/reports/statements/volunteer-contributions'
 import { annexeDocument } from '../annexe-document'
 import { buildAnnexe, type AccountYear, type AnnexeData } from '../build-annexe'
@@ -281,4 +284,149 @@ describe('exports', () => {
 
 it('the stored answers start without a method text', () => {
   expect(emptyAnnexeDetails().volunteerContributionMethods).toBeNull()
+})
+
+const STATEMENT_ID = 'foreign-resources'
+const STATEMENT_ITEM = 'foreignResourcesNone'
+const STATEMENT_TITLE = "État séparé des avantages et des ressources provenant de l'étranger"
+const DRAFT_WARNING = (n: number) => `Ressources de l'étranger rattachées à une écriture en brouillon\u00a0: ${n}. L'état séparé ne les compte pas tant que l'écriture n'est pas validée.`
+
+const validated = { id: 'e', number: '12', status: 'validated' as const, reversed: false }
+const draft = { ...validated, status: 'draft' as const }
+const reversed = { ...validated, reversed: true }
+
+const resource = (id: string, patch: Partial<StatementResource> = {}): StatementResource => ({
+  id,
+  fiscalYearId: 'fy',
+  country: 'CH',
+  contributorKind: 'natural_person',
+  nature: 'cash_gift',
+  channel: 'direct',
+  paymentMethod: 'transfer',
+  date: '2026-06-02',
+  periodEnd: null,
+  amountCents: 5_000,
+  entry: validated,
+  ...patch,
+})
+
+const withStatement = (...resources: StatementResource[]): Partial<AnnexeData> => ({ foreignResources: buildStatement(resources) })
+
+const statementOf = (annexe: ReturnType<typeof buildAnnexe>) => noteOf(annexe, STATEMENT_ID)!
+const statementRows = (annexe: ReturnType<typeof buildAnnexe>) => {
+  const table = statementOf(annexe).blocks[0]
+  if (table.kind !== 'table') throw new Error('no table in the statement')
+  return plainRows(table.rows)
+}
+const exported = (annexe: ReturnType<typeof buildAnnexe>) =>
+  renderMarkdown(annexeDocument(annexe, { name: 'Association Lumen', siren: '111111111' }, { year: 2026, startDate: '2026-01-01', endDate: '2026-12-31' }))
+
+describe('note "État séparé des avantages et des ressources provenant de l\'étranger" (ANC 2018-06 art. 434-1 to 434-3)', () => {
+  const resources = [
+    resource('ch-period', { contributorKind: 'legal_person', nature: 'kind_services', channel: 'indirect', paymentMethod: null, date: '2026-07-01', periodEnd: '2026-12-31', amountCents: 30_000, entry: null }),
+    resource('us', { country: 'US', contributorKind: 'public_body', nature: 'cash_loan', paymentMethod: 'cheque', date: '2026-02-10', amountCents: 100_000 }),
+    resource('ch-june'),
+  ]
+
+  it('is the last note, with its title, source and the seven columns of the model', () => {
+    const annexe = buildAnnexe(data({ ...withFunds(), ...withVolunteer(), ...withStatement(...resources) }), answered({ volunteerContributionMethods: METHOD_TEXT }))
+    const note = annexe.notes[annexe.notes.length - 1]
+    expect(note).toMatchObject({ id: STATEMENT_ID, title: STATEMENT_TITLE, source: 'ANC 2018-06 art. 434-1 à 434-3' })
+    expect(note.blocks).toEqual([
+      expect.objectContaining({
+        kind: 'table',
+        columns: ['État du contributeur', 'Date', 'Personnalité juridique', 'Nature', 'Caractère direct ou indirect', 'Mode de paiement', 'Montant ou valorisation'],
+        numeric: [6],
+      }),
+    ])
+  })
+
+  it('groups the rows by State in date order, with a total row per State and no overall total', () => {
+    const annexe = buildAnnexe(data(withStatement(...resources)), answered())
+    expect(statementRows(annexe)).toEqual([
+      ['États-Unis', '10/02/2026', 'État ou autre collectivité publique', 'Prêt', 'Direct', 'Chèque', '1 000,00 €'],
+      ['Total États-Unis', '', '', '', '', '', '1 000,00 €'],
+      ['Suisse', '02/06/2026', 'Personne physique', 'Don', 'Direct', 'Virement bancaire', '50,00 €'],
+      ['Suisse', 'Du 01/07/2026 au 31/12/2026', 'Autre personne morale', 'Fourniture gratuite de services', 'Indirect', '', '300,00 €'],
+      ['Total Suisse', '', '', '', '', '', '350,00 €'],
+    ])
+    expect(annexe.missing.map((m) => m.id)).not.toContain(STATEMENT_ITEM)
+  })
+
+  it('prints neither the records on a draft or reversed entry nor a State that has only those', () => {
+    const annexe = buildAnnexe(
+      data(withStatement(resource('counted'), resource('draft', { amountCents: 700, entry: draft }), resource('be', { country: 'BE', entry: draft }), resource('us', { country: 'US', entry: reversed }))),
+      answered(),
+    )
+    expect(statementRows(annexe)).toEqual([
+      ['Suisse', '02/06/2026', 'Personne physique', 'Don', 'Direct', 'Virement bancaire', '50,00 €'],
+      ['Total Suisse', '', '', '', '', '', '50,00 €'],
+    ])
+  })
+
+  it('warns with the number of records on a draft entry, reversed ones not counted', () => {
+    const one = buildAnnexe(data(withStatement(resource('a'), resource('b', { entry: draft }), resource('c', { entry: reversed }))), answered())
+    expect(one.warnings).toContain(DRAFT_WARNING(1))
+    const two = buildAnnexe(data(withStatement(resource('a', { entry: draft }), resource('b', { entry: draft }), resource('c', { entry: reversed }))), answered())
+    expect(two.warnings).toContain(DRAFT_WARNING(2))
+    const none = buildAnnexe(data(withStatement(resource('a'), resource('c', { entry: reversed }))), answered())
+    expect(none.warnings.filter((w) => w.includes('brouillon'))).toEqual([])
+    expect(exported(two)).not.toContain('brouillon')
+  })
+
+  it('reads "À compléter" and lists the item as missing without counted record nor answer', () => {
+    for (const records of [[], [resource('a', { entry: draft })], [resource('a', { entry: reversed })]]) {
+      const annexe = buildAnnexe(data(withStatement(...records)), answered())
+      expect(statementOf(annexe).blocks).toEqual([{ kind: 'paragraph', text: 'À compléter' }])
+      expect(annexe.missing).toContainEqual({
+        id: STATEMENT_ITEM,
+        label: "Avantages et ressources provenant de l'étranger, ou «\u00a0Néant\u00a0»",
+        source: 'ANC 2018-06 art. 434-1',
+      })
+    }
+  })
+
+  it('reads "Néant" once the treasurer has checked it, and keeps the draft warning', () => {
+    const annexe = buildAnnexe(data(withStatement(resource('a', { entry: draft }))), answered({ foreignResourcesNone: true }))
+    expect(statementOf(annexe).blocks).toEqual([{ kind: 'paragraph', text: 'Néant' }])
+    expect(annexe.missing.map((m) => m.id)).not.toContain(STATEMENT_ITEM)
+    expect(annexe.warnings).toContain(DRAFT_WARNING(1))
+  })
+
+  it('prints a counted record even when "Néant" is stored', () => {
+    const annexe = buildAnnexe(data(withStatement(resource('a'))), answered({ foreignResourcesNone: true }))
+    expect(statementRows(annexe)[0][0]).toBe('Suisse')
+    expect(textsOf(statementOf(annexe).blocks)).not.toContain('Néant')
+  })
+
+  it('is there for every size category, micro-entreprise included, and in the Markdown', () => {
+    for (const category of ['micro', 'small', 'medium', 'large'] as const) {
+      const annexe = buildAnnexe(data({ ...withStatement(resource('a')), size: { category, confirmed: true } }), answered())
+      expect(annexe.notes[annexe.notes.length - 1].id).toBe(STATEMENT_ID)
+      expect(exported(annexe)).toContain(STATEMENT_TITLE)
+      expect(plain(exported(annexe))).toContain('| Total Suisse |')
+    }
+  })
+
+  it('writes the longest nature, a period and a long State name in full in the Markdown', () => {
+    const annexe = buildAnnexe(data(withStatement(resource('a', { country: 'VC', nature: 'kind_goods', paymentMethod: null, date: '2026-01-01', periodEnd: '2026-12-31' }))), answered())
+    expect(plain(exported(annexe))).toContain(
+      '| Saint-Vincent-et-les-Grenadines | Du 01/01/2026 au 31/12/2026 | Personne physique | Don, libéralité ou mise à disposition de biens mobiliers | Direct |  | 50,00 € |',
+    )
+  })
+
+  it('is absent without a worship regime, and for a company', () => {
+    const without = buildAnnexe(data({ foreignResources: null }), answered())
+    expect(noteOf(without, STATEMENT_ID)).toBeUndefined()
+    expect(without.missing.map((m) => m.id)).not.toContain(STATEMENT_ITEM)
+    expect(without).toEqual(buildAnnexe(data(), answered({ foreignResourcesNone: true })))
+    const company = buildAnnexe(data({ ...withStatement(resource('a', { entry: draft })), legalType: 'SAS' }), answered())
+    expect(noteOf(company, STATEMENT_ID)).toBeUndefined()
+    expect(company.missing.map((m) => m.id)).not.toContain(STATEMENT_ITEM)
+    expect(company.warnings.filter((w) => w.includes('brouillon'))).toEqual([])
+  })
+})
+
+it('the stored answers start without "Néant" for the foreign resources', () => {
+  expect(emptyAnnexeDetails().foreignResourcesNone).toBe(false)
 })

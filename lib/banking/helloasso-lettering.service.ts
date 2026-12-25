@@ -13,8 +13,10 @@
  *   from the payout day to 10 days later. Two credits for a payout, or two
  *   payouts whose only credit is the same, are never chosen between;
  * - a payment refunded before any payout is lettered with its reversal alone;
- * - a payout is lettered only when one code holds its group and a transfer:
- *   a code pairing its payments with their reversals leaves the transfer open;
+ * - a payout is `lettered` when one code holds its group and a transfer (a
+ *   code pairing its payments with their reversals leaves the transfer open),
+ *   or, once Kledg lettered it, while that transfer still shares its code with
+ *   a line of the group, whatever was booked since (keptTransfer);
  * - letteredAt is written with the code, in one transaction: Kledg letters a
  *   payout once, whatever is unlettered afterwards;
  * - statuses are computed when read, and reading writes nothing.
@@ -233,7 +235,7 @@ interface Payout {
   storedTransfer: Credit | null
   letteredAt: Date | null
   group: Group
-  /** The transfer lettered with the group, whatever its date: null while the payout is not lettered. */
+  /** The transfer whose code holds the whole group, whatever its date, null without one. */
   carrier: Credit | null
   /** Credits dated in the transfer window, not taken by another payout nor lettered apart from this one. */
   inWindow: Credit[]

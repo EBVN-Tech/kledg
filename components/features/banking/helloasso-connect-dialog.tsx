@@ -115,7 +115,7 @@ function PaymentAccounts({
         </div>
       ) : (
         PAYMENT_TYPES.map(({ key, label }) => (
-          <div key={key} className="space-y-1">
+          <div key={key} className="space-y-1" aria-busy={!accounts || undefined}>
             <Controller
               control={control}
               name={`accounts.${key}`}

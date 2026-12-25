@@ -299,6 +299,14 @@ describe('HelloAssoConnectDialog: the accounts of the payments', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/accounts?companyId=co-1')
   })
 
+  it('marks the pickers busy while the accounts load', async () => {
+    renderDialog()
+    const busy = () => document.querySelectorAll('[aria-busy="true"]')
+    expect(busy()).toHaveLength(4)
+
+    await waitFor(() => expect(busy()).toHaveLength(0))
+  })
+
   it('lists the accounts of class 7 and sends the code of the chosen one', async () => {
     const user = userEvent.setup()
     const { onConnected } = renderDialog()

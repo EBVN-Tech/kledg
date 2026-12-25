@@ -277,6 +277,7 @@ describe.skipIf(!available)('transaction and rule routes', () => {
       return [(await line('901:11', false)).id, (await line('902:12', true)).id]
     }
 
+    // One entry per payment (PCG art. 1031-2): a line brought back by the sync could be booked a second time
     it('refuses to delete a HelloAsso line, which the sync would bring back, and deletes the rest of the batch', async () => {
       const [unreconciled, reconciled] = await seedHelloAssoLines()
 

@@ -7,9 +7,11 @@ import {
   type RowSelectionState,
   type ColumnVisibilityState,
 } from "@tanstack/react-table"
-import { AlertCircle, CheckCircle2, Trash2, XCircle } from "lucide-react"
+import { AlertCircle, CheckCircle2, Trash2, TriangleAlert, XCircle } from "lucide-react"
 import { toast } from "sonner"
+import { z } from "zod"
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -69,6 +71,88 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`
 /** Signed cents of a transaction: credits add to the balance, debits subtract. */
 const signedCents = (t: BankTransaction) => toCents(signedAmount(t)) ?? 0
 
+/** Lines the server left out of a bulk request, each with its reason. */
+const bulkErrors = z.array(z.object({ transactionId: z.string(), error: z.string() })).default([])
+
+/** What differs between the bulk actions of the toolbar: route, answer and wording. */
+const BULK_ACTIONS = {
+  reconcile: {
+    endpoint: "/api/transactions/bulk-reconcile",
+    answer: z
+      .object({ reconciled: z.number(), errors: bulkErrors })
+      .transform(({ reconciled, errors }) => ({ processed: reconciled, errors })),
+    success: (n: number) => `${plural(n, "transaction")} rapprochée${n > 1 ? "s" : ""}`,
+    refusedTitle: (n: number) =>
+      n > 1 ? `${n} transactions n'ont pas été rapprochées` : "1 transaction n'a pas été rapprochée",
+    processedLine: (n: number) =>
+      n > 1 ? `${n} transactions ont été rapprochées.` : "1 transaction a été rapprochée.",
+  },
+  unreconcile: {
+    endpoint: "/api/transactions/bulk-unreconcile",
+    answer: z
+      .object({ unreconciled: z.number(), errors: bulkErrors })
+      .transform(({ unreconciled, errors }) => ({ processed: unreconciled, errors })),
+    success: (n: number) => `Rapprochement annulé pour ${plural(n, "transaction")}`,
+    refusedTitle: (n: number) => `Le rapprochement de ${plural(n, "transaction")} n'a pas été annulé`,
+    processedLine: (n: number) => `Le rapprochement de ${plural(n, "transaction")} a été annulé.`,
+  },
+  delete: {
+    endpoint: "/api/transactions/bulk-delete",
+    answer: z
+      .object({ deleted: z.number(), errors: bulkErrors })
+      .transform(({ deleted, errors }) => ({ processed: deleted, errors })),
+    success: (n: number) => `${plural(n, "transaction")} supprimée${n > 1 ? "s" : ""}`,
+    refusedTitle: (n: number) =>
+      n > 1 ? `${n} transactions n'ont pas été supprimées` : "1 transaction n'a pas été supprimée",
+    processedLine: (n: number) =>
+      n > 1 ? `${n} transactions ont été supprimées.` : "1 transaction a été supprimée.",
+  },
+}
+
+type BulkAction = keyof typeof BULK_ACTIONS
+
+interface BulkRefusal {
+  action: BulkAction
+  refused: number
+  processed: number
+  /** Distinct messages of the server with their number of lines, in the order received. */
+  reasons: [message: string, count: number][]
+}
+
+/** Why the last bulk action left lines out; stays on the page while the treasurer acts on them. */
+function BulkRefusalAlert({ action, refused, processed, reasons }: BulkRefusal) {
+  const wording = BULK_ACTIONS[action]
+  return (
+    <Alert className="border-warning/50 [&>svg]:text-warning">
+      <TriangleAlert aria-hidden />
+      <AlertTitle className="line-clamp-none">{wording.refusedTitle(refused)}</AlertTitle>
+      <AlertDescription>
+        {reasons.length === 1 ? (
+          <p>{reasons[0][0]}</p>
+        ) : (
+          // Each validated entry gives its own reason: the list scrolls in its own area.
+          <div
+            role="region"
+            aria-label="Raisons"
+            tabIndex={0}
+            className="focus-visible:ring-ring/50 max-h-60 w-full overflow-y-auto rounded-md outline-none focus-visible:ring-[3px]"
+          >
+            <ul className="space-y-2">
+              {reasons.map(([message, count]) => (
+                <li key={message}>
+                  <p className="text-foreground font-medium">{plural(count, "transaction")}</p>
+                  <p>{message}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {processed > 0 ? <p>{wording.processedLine(processed)}</p> : null}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 export function TransactionsDataTable({
   data,
   loading = false,
@@ -88,7 +172,8 @@ export function TransactionsDataTable({
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({})
   const [detailsTransaction, setDetailsTransaction] = React.useState<BankTransaction | null>(null)
   const [busyId, setBusyId] = React.useState<string | null>(null)
-  const [bulkAction, setBulkAction] = React.useState<"reconcile" | "unreconcile" | "delete" | null>(null)
+  const [bulkAction, setBulkAction] = React.useState<BulkAction | null>(null)
+  const [bulkRefusal, setBulkRefusal] = React.useState<BulkRefusal | null>(null)
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = React.useState(false)
   const [justificatifPreview, setJustificatifPreview] = React.useState<{
     attachmentId: string
@@ -192,35 +277,30 @@ export function TransactionsDataTable({
   const selectedReconciled = selected.filter((t) => t.reconciled)
   const visibleColumns = table.getVisibleLeafColumns()
 
-  const runBulk = async (
-    action: "reconcile" | "unreconcile" | "delete",
-    transactions: BankTransaction[],
-  ) => {
-    const endpoint = {
-      reconcile: "/api/transactions/bulk-reconcile",
-      unreconcile: "/api/transactions/bulk-unreconcile",
-      delete: "/api/transactions/bulk-delete",
-    }[action]
+  const runBulk = async (action: BulkAction, transactions: BankTransaction[]) => {
+    const { endpoint, answer, success } = BULK_ACTIONS[action]
     setBulkAction(action)
+    setBulkRefusal(null)
     try {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ transactionIds: transactions.map((t) => t.id) }),
       })
-      const result = await response.json().catch(() => ({}))
+      const body: unknown = await response.json().catch(() => null)
       if (!response.ok) {
-        toast.error(result.error || "L'opération a échoué. Réessayez dans un instant.")
+        const failure = z.object({ error: z.string().min(1) }).safeParse(body)
+        toast.error(failure.success ? failure.data.error : "L'opération a échoué. Réessayez dans un instant.")
         return
       }
-      const done = Number(result.reconciled ?? result.unreconciled ?? result.deleted ?? 0)
-      const verb = { reconcile: "rapprochée", unreconcile: "dont le rapprochement est annulé", delete: "supprimée" }[action]
-      toast.success(
-        action === "unreconcile"
-          ? `Rapprochement annulé pour ${plural(done, "transaction")}`
-          : `${plural(done, "transaction")} ${verb}${done > 1 ? "s" : ""}`,
-      )
-      if (result.failed > 0) toast.warning(`${plural(result.failed, "transaction")} non traitée${result.failed > 1 ? "s" : ""}`)
+      const { processed, errors } = answer.parse(body)
+      if (errors.length > 0) {
+        const reasons = new Map<string, number>()
+        for (const { error } of errors) reasons.set(error, (reasons.get(error) ?? 0) + 1)
+        setBulkRefusal({ action, refused: errors.length, processed, reasons: [...reasons] })
+      } else {
+        toast.success(success(processed))
+      }
       setRowSelection({})
       setShowBulkDeleteDialog(false)
       onRefresh?.()
@@ -293,6 +373,8 @@ export function TransactionsDataTable({
           </div>
         )}
       </div>
+
+      {bulkRefusal ? <BulkRefusalAlert {...bulkRefusal} /> : null}
 
       {error ? (
         <EmptyState

@@ -86,6 +86,9 @@ async function ledger(code: string) {
   return [lines.length, lines.reduce((sum, line) => sum + Number(line.debit) - Number(line.credit), 0)]
 }
 
+/** A refusal of the cutover date: the dialog shows its reason next to the date field. */
+const dateRefused = (status: number, error: string) => ({ status, body: { error, field: 'cutoverDate' } })
+
 const laterCutover = (day: string) =>
   `Un virement HelloAsso du ${day} est déjà comptabilisé\u00a0: choisissez une date de bascule après le ${day}.`
 
@@ -126,7 +129,7 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
     await refreshCompany(association.company)
 
     for (const cutoverDate of ['2026-03-01', '2026-04-10']) {
-      expect(await connect(cutoverDate)).toEqual({ status: 409, body: { error: laterCutover('10/04/2026') } })
+      expect(await connect(cutoverDate)).toEqual(dateRefused(409, laterCutover('10/04/2026')))
     }
     expect(await nothingCreated()).toEqual(NOTHING)
     expect((await connect('2026-04-11')).status).toBe(200)
@@ -135,7 +138,7 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
   it('refuses a cutover between a payout and its transfer, and says which date to choose', async () => {
     stubHelloAsso(() => [paidOut(901, '2026-02-28', 7001)])
 
-    expect(await connect('2026-03-01')).toEqual({ status: 409, body: { error: notReceived('28/02/2026', '01/03/2026') } })
+    expect(await connect('2026-03-01')).toEqual(dateRefused(409, notReceived('28/02/2026', '01/03/2026')))
     expect(await nothingCreated()).toEqual(NOTHING)
   })
 
@@ -144,8 +147,8 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
     await credit('2026-03-02')
     await refreshCompany(association.company)
 
-    expect(await connect('2026-02-28')).toEqual({ status: 409, body: { error: laterCutover('02/03/2026') } })
-    expect(await connect('2026-03-01')).toEqual({ status: 409, body: { error: laterCutover('02/03/2026') } })
+    expect(await connect('2026-02-28')).toEqual(dateRefused(409, laterCutover('02/03/2026')))
+    expect(await connect('2026-03-01')).toEqual(dateRefused(409, laterCutover('02/03/2026')))
     expect((await connect('2026-03-03')).status).toBe(200)
   })
 
@@ -170,7 +173,7 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
     await credit('2026-02-26')
 
     const refused = await connect('2026-03-01')
-    expect(refused).toEqual({ status: 409, body: { error: notReceived('25/02/2026', '01/03/2026') } })
+    expect(refused).toEqual(dateRefused(409, notReceived('25/02/2026', '01/03/2026')))
 
     await credit('2026-02-27')
     expect((await connect('2026-03-01')).status).toBe(200)
@@ -187,7 +190,7 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
     stubHelloAsso(() => [paidOut(901, '2026-02-18', 7000), paidOut(902, '2026-02-24', 7001)])
     await credit('2026-02-24')
 
-    expect(await connect('2026-03-01')).toEqual({ status: 409, body: { error: notReceived('24/02/2026', '01/03/2026') } })
+    expect(await connect('2026-03-01')).toEqual(dateRefused(409, notReceived('24/02/2026', '01/03/2026')))
     expect(await nothingCreated()).toEqual(NOTHING)
   })
 
@@ -255,7 +258,7 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
   })
 
   describe('POST /api/integrations/verify', () => {
-    const refused = (error: string) => ({ status: 400, body: { valid: false, error } })
+    const refused = (error: string) => ({ status: 400, body: { valid: false, error, field: 'cutoverDate' } })
 
     it('gives the same refusals as the creation, and saves nothing', async () => {
       stubHelloAsso(() => [paidOut(901, '2026-02-28', 7001)])
@@ -277,7 +280,7 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
       const fetchSpy = vi.fn()
       vi.stubGlobal('fetch', fetchSpy)
       expect(await verify(cutoverDate)).toEqual(refused(message))
-      expect(await connect(cutoverDate)).toEqual({ status, body: { error: message } })
+      expect(await connect(cutoverDate)).toEqual(dateRefused(status, message))
       expect(fetchSpy).not.toHaveBeenCalled()
     }
 
@@ -310,7 +313,13 @@ describe.skipIf(!available)('HelloAsso cutover date', () => {
     it('refuses a company that is not an association without calling HelloAsso', async () => {
       await prisma.company.update({ where: { id: association.company }, data: { legalType: 'SAS' } })
 
-      await refusedWithoutCallingHelloAsso('2026-03-01', 409, 'HelloAsso ne se connecte qu’à une association.')
+      const fetchSpy = vi.fn()
+      vi.stubGlobal('fetch', fetchSpy)
+      const error = 'HelloAsso ne se connecte qu’à une association.'
+      // Not a refusal of the date: no `field`, so the dialog shows it on its own
+      expect(await verify('2026-03-01')).toEqual({ status: 400, body: { valid: false, error } })
+      expect(await connect('2026-03-01')).toEqual({ status: 409, body: { error } })
+      expect(fetchSpy).not.toHaveBeenCalled()
     })
   })
 })

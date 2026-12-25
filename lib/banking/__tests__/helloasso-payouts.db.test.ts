@@ -515,7 +515,10 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
 
     expect(await connect('2026-07-15')).toEqual({
       status: 400,
-      body: { error: "La date de bascule ne peut pas être après aujourd'hui\u00a0: choisissez aujourd'hui ou une date passée." },
+      body: {
+        error: "La date de bascule ne peut pas être après aujourd'hui\u00a0: choisissez aujourd'hui ou une date passée.",
+        field: 'cutoverDate',
+      },
     })
     expect((await connect('2026-06-30')).status).toBe(200)
     await refreshCompany(association.company)

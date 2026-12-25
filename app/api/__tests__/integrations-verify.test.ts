@@ -35,7 +35,8 @@ vi.mock('@/lib/banking/providers', () => ({
 }))
 
 // The checks of a HelloAsso cutover date read the books and HelloAsso: lib/banking/__tests__/helloasso-cutover.db.test.ts
-vi.mock('@/lib/banking/helloasso-setup.service', () => ({ assertHelloAssoDateAllowed: async () => undefined }))
+const assertDate = vi.hoisted(() => vi.fn<() => Promise<void>>(async () => undefined))
+vi.mock('@/lib/banking/helloasso-setup.service', () => ({ assertHelloAssoDateAllowed: assertDate }))
 vi.mock('@/lib/banking/helloasso-cutover.service', () => ({ assertHelloAssoCutover: async () => undefined }))
 
 import { createBankProvider } from '@/lib/banking/providers'
@@ -246,6 +247,28 @@ describe('API /api/integrations/verify', () => {
 
       expect(response.status).toBe(400)
       expect(createProvider).not.toHaveBeenCalled()
+    })
+
+    it('names the date field when the cutover date is refused, so the dialog shows the reason under it', async () => {
+      const { ValidationError } = await import('@/lib/accounting/errors')
+      const reason = 'La date de bascule doit être dans un exercice ouvert.'
+      assertDate.mockRejectedValueOnce(new ValidationError(reason).withDetails({ field: 'cutoverDate' }))
+
+      const response = await verify({ config })
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ valid: false, error: reason, field: 'cutoverDate' })
+    })
+
+    it('names no field when the refusal is not about the date', async () => {
+      const { ConflictError } = await import('@/lib/accounting/errors')
+      const reason = 'HelloAsso ne se connecte qu’à une association.'
+      assertDate.mockRejectedValueOnce(new ConflictError(reason))
+
+      const response = await verify({ config })
+
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ valid: false, error: reason })
     })
   })
 })

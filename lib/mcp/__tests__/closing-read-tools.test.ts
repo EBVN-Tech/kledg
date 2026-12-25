@@ -23,6 +23,7 @@ vi.mock('@/lib/mcp/company-access', async (importOriginal) => ({
 }))
 vi.mock('@/lib/deadlines/load-deadlines.service', () => ({ loadDeadlinesView: vi.fn() }))
 vi.mock('@/lib/banking/list-bank-connections.service', () => ({ listBankConnections: vi.fn() }))
+vi.mock('@/lib/banking/helloasso-lettering.service', () => ({ listHelloAssoPayouts: vi.fn() }))
 vi.mock('@/lib/reports/third-parties/get-third-party-reports.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/reports/third-parties/get-third-party-reports.service')>()),
   getAuxiliaryBalance: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('@/lib/provisions/doubtful-receivables.service', async (importOriginal) 
 import { registerKledgTools } from '@/lib/mcp/tools'
 import { loadDeadlinesView } from '@/lib/deadlines/load-deadlines.service'
 import { listBankConnections } from '@/lib/banking/list-bank-connections.service'
+import { listHelloAssoPayouts } from '@/lib/banking/helloasso-lettering.service'
 import { getAuxiliaryBalance, getTiersFlows } from '@/lib/reports/third-parties/get-third-party-reports.service'
 import { buildTiersFlows } from '@/lib/reports/third-parties/tiers-flows'
 import { listDoubtfulReceivables } from '@/lib/provisions/doubtful-receivables.service'
@@ -90,6 +92,20 @@ describe('list_tax_deadlines', () => {
     const upcomingVat = parse(await tool('list_tax_deadlines')({ companyId: 'c1', category: 'tva', upcomingOnly: true }))
     expect(upcomingVat.deadlines).toHaveLength(1)
     expect(upcomingVat.rules.map((r: { id: string }) => r.id)).toEqual(['ca3'])
+  })
+})
+
+describe('list_helloasso_payouts', () => {
+  it('checks banking:read and answers the payouts with their status', async () => {
+    const payout = { id: 'p1', externalId: '9001', paidOn: '2026-06-10', status: 'to_check' as const, expected: 320, booked: 200, received: 320 }
+    vi.mocked(listHelloAssoPayouts).mockResolvedValue({ payouts: [payout] })
+
+    const handler = tool('list_helloasso_payouts')
+    expect(handler).toBeDefined()
+    const data = parse(await handler({ companyId: 'c1' }))
+
+    expect(guard.require).toHaveBeenCalledWith('c1', { banking: ['read'] })
+    expect(data).toEqual({ payouts: [payout] })
   })
 })
 

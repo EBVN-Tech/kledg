@@ -1,6 +1,7 @@
 /**
- * Read tool of the bank feeds: get_bank_sync_status, for the monthly
- * closing. Same rule as GET /api/banking/connections: the company guard
+ * Read tools of the bank feeds: get_bank_sync_status, for the monthly
+ * closing, and list_helloasso_payouts (the rule of GET
+ * /api/banking/helloasso/payouts). get_bank_sync_status has the same rule as GET /api/banking/connections: the company guard
  * with banking:read, then lib/banking/list-bank-connections.service.ts,
  * which never loads credentials. Only the state is returned (provider,
  * status, last synchronization, consent expiry, error), never an IBAN or
@@ -15,11 +16,35 @@ import { day, json, run } from '@/lib/mcp/tool-result'
 import { READ_ONLY, describeTool } from '@/lib/mcp/tool-meta'
 import { listBankConnections } from '@/lib/banking/list-bank-connections.service'
 import { bankSyncPause } from '@/lib/banking/sync-pause'
+import { listHelloAssoPayouts } from '@/lib/banking/helloasso-lettering.service'
 import { fromCents, toCents } from '@/lib/utils/money'
 
 const iso = (d: Date | null) => d?.toISOString() ?? null
 
 export function registerBankingReadTools(server: McpServer, guard: CompanyGuard) {
+  server.registerTool(
+    'list_helloasso_payouts',
+    {
+      title: 'Versements HelloAsso',
+      description: describeTool({
+        summary:
+          'Lists the HelloAsso payouts of an association, newest first (100 at most), and where the lettering of each with its payments on account 467 stands: lettered, waiting_transfer (no bank credit of its amount yet), waiting_validation (entries to validate, or a validated group the next refresh letters), cross_year (to letter by hand after the opening entries) or to_check (a payment missing, another amount, two possible credits). expected is what HelloAsso paid out, booked what the entries of its payments hold, received what reached the bank, null when unknown.',
+        access: 'read',
+        permission: { banking: ['read'] },
+        amounts: 'euros',
+        units: 'Dates as yyyy-mm-dd.',
+        never: 'reads HelloAsso, letters or writes anything (read only).',
+      }),
+      inputSchema: z.object({ companyId: z.string().describe('Company id, from list_companies.') }),
+      annotations: READ_ONLY,
+    },
+    (args) =>
+      run(async () => {
+        await guard.require(args.companyId, { banking: ['read'] })
+        return json(await listHelloAssoPayouts(args.companyId))
+      }),
+  )
+
   server.registerTool(
     'get_bank_sync_status',
     {

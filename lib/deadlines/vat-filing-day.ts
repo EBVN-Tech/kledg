@@ -32,6 +32,13 @@ export interface VatFilingFacts {
 /** Paris (75), Hauts-de-Seine (92), Seine-Saint-Denis (93) and Val-de-Marne (94): the first column of the grid. */
 const INNER_RING = new Set(['75', '92', '93', '94'])
 
+/** The line of the grid each legal form is on: an association (loi du 1er juillet 1901) is no société, its line is "other". */
+function filingFormOf(legalType: string): VatFilingLegalForm {
+  if (legalType === 'EI') return 'sole_trader'
+  if (legalType === 'SA') return 'sa'
+  return legalType === 'ASSOCIATION' ? 'other' : 'company'
+}
+
 /** The grid day of the company on `asOf` (YYYY-MM-DD), or null when the grid cannot be read for it. */
 export function legalVatFilingDay(facts: VatFilingFacts, asOf: string): number | null {
   const { legalType } = facts
@@ -41,7 +48,7 @@ export function legalVatFilingDay(facts: VatFilingFacts, asOf: string): number |
   const place = INNER_RING.has(postalCode.slice(0, 2)) ? 'paris_inner_ring' : 'other'
   const siren = (facts.siren ?? '').replace(/\s/g, '')
   if (place === 'paris_inner_ring' && !/^\d{9}$/.test(siren)) return null
-  const result = vatFilingDay({ asOf, place, legalForm: legalType === 'SA' ? 'sa' : 'company', siren })
+  const result = vatFilingDay({ asOf, place, legalForm: filingFormOf(legalType), siren })
   return result.applicable ? result.day : null
 }
 
@@ -91,7 +98,7 @@ export function vatFilingDayRange(asOf: string): { min: number; max: number } | 
  * The earliest day the grid gives a company of this legal form established
  * in France on `asOf`, used when the grid cannot be read for the company
  * (legalVatFilingDay), so the default is never later than its real day:
- * sole traders (EI) 15, SA 23, other companies 19 since 2025; legal form
+ * sole traders (EI) 15, SA 23, associations 24, other companies 19 since 2025; legal form
  * unknown: the earliest day of any form. Null before the first version
  * @kledg/law holds.
  */
@@ -100,7 +107,7 @@ export function earliestVatFilingDay(legalType: string | null | undefined, asOf:
   const key = `${legalType ?? ''}|${asOf}`
   const cached = earliestCache.get(key)
   if (cached !== undefined) return cached
-  const forms: VatFilingLegalForm[] = !legalType ? ['sole_trader', 'company', 'sa'] : legalType === 'EI' ? ['sole_trader'] : legalType === 'SA' ? ['sa'] : ['company']
+  const forms: VatFilingLegalForm[] = legalType ? [filingFormOf(legalType)] : ['sole_trader', 'company', 'sa', 'other']
   const days = forms.flatMap((form) => gridDays(asOf, form, ['paris_inner_ring', 'other']))
   const earliest = days.length > 0 ? Math.min(...days) : null
   earliestCache.set(key, earliest)

@@ -1,5 +1,5 @@
 import { newCa3RuleOn, liasseLegalDate as lawLiasseLegalDate } from '../engine'
-import { importVatFilingDay, importVatFiledOn24th } from '../vat-filing-day'
+import { earliestVatFilingDay, importVatFilingDay, importVatFiledOn24th, legalVatFilingDay } from '../vat-filing-day'
 import { delayExpiry } from '@kledg/law'
 /**
  * Deadline engine (lib/deadlines/engine.ts). Each rule is checked against its
@@ -880,6 +880,13 @@ describe('association', () => {
   // No approval, filing at the greffe, IS or liasse deadline: Kledg does not handle them for an association (epic 1.1).
   const ASSOCIATION_RULES = ['approbation', 'depot-comptes', 'is-acompte', 'is-solde', 'liasse']
   const association = (patch: Partial<DeadlineCompany>): DeadlineCompany => ({ ...SAS, legalType: 'ASSOCIATION', corporateTaxRegime: null, ...patch })
+
+  it('files its VAT on the line of the grid of the other taxpayers, not of the companies (CIBS art. A161-29)', () => {
+    const lyon = { siren: '930000120', postalCode: '69001' }
+    expect(legalVatFilingDay({ legalType: 'ASSOCIATION', ...lyon }, '2026-06-15')).toBe(24)
+    expect(legalVatFilingDay({ legalType: 'SAS', ...lyon }, '2026-06-15')).toBe(21)
+    expect(earliestVatFilingDay('ASSOCIATION', '2026-06-15')).toBe(24)
+  })
 
   it.each([
     ['liable to VAT', association({ vatRegime: 'normal', isVatExempt: false })],

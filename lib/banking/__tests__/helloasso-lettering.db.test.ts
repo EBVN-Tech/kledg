@@ -859,6 +859,67 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
     expect(await listed()).toEqual([payout('to_check', 320, 200, null, '9001', '2026-12-30')])
   })
 
+  it('never frees a transfer for another payout while a hand-lettered one is in doubt', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 320)], 9003: [exportRow(803, 320)] }
+    await transfer(320, '2027-01-05')
+    await transfer(320, '2027-01-07')
+    await booked([donationOf2026(801, 320, 9001), donationOf2026(802, 320, 9002), donationOf2027(803, 320, 9003)])
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    await refresh()
+
+    expect((await listed()).map(({ externalId, status, received }) => [externalId, status, received])).toEqual([
+      ['9003', 'to_check', null],
+      ['9002', 'to_check', null],
+      ['9001', 'to_check', null],
+    ])
+    expect(await letteredGroups()).toEqual([[-320, 320]])
+  })
+
+  it('keeps an incomplete payout a possible owner of the hand-lettered transfer', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 200), exportRow(999, 120)], 9002: [exportRow(802, 320)], 9003: [exportRow(803, 320)] }
+    await transfer(320, '2027-01-05')
+    await transfer(320, '2027-01-08')
+    await booked([
+      donation(801, 200, 9001, '2026-12-28', { date: '2026-12-20T12:00:00+01:00' }),
+      donationOf2026(802, 320, 9002),
+      donationOf2027(803, 320, 9003),
+    ])
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    await refresh()
+
+    expect((await listed()).map(({ externalId, status, received }) => [externalId, status, received])).toEqual([
+      ['9003', 'to_check', null],
+      ['9002', 'to_check', null],
+      ['9001', 'to_check', null],
+    ])
+    expect(await letteredGroups()).toEqual([[-320, 320]])
+  })
+
+  it('keeps a payout with an open credit in its own year a possible owner of the hand-lettered transfer', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 320)], 9003: [exportRow(803, 320)] }
+    for (const day of ['2026-12-28', '2026-12-29', '2027-01-05', '2027-01-08']) await transfer(320, day)
+    await booked([
+      donation(801, 320, 9001, '2026-12-28', { date: '2026-12-20T12:00:00+01:00' }),
+      donationOf2026(802, 320, 9002),
+      donationOf2027(803, 320, 9003),
+    ])
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    await refresh()
+
+    expect((await listed()).map(({ externalId, status, received }) => [externalId, status, received])).toEqual([
+      ['9003', 'to_check', null],
+      ['9002', 'to_check', null],
+      ['9001', 'to_check', null],
+    ])
+    expect(await letteredGroups()).toEqual([[-320, 320]])
+  })
+
   it('lists the 100 most recent payouts at most', async () => {
     await connect()
     await refresh()

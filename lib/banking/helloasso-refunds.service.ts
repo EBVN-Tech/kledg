@@ -9,7 +9,10 @@
  * - the original is the line `<paymentId>:<itemId>` of the same account, and
  *   its entry is validated, not reversed yet, of the refunded amount. Else
  *   the refund stays unreconciled: there is nothing to cancel, or not yet;
- * - one entry is reversed once (AccountingEntry.reversalOfId is unique).
+ * - one entry is reversed once (AccountingEntry.reversalOfId is unique);
+ * - nothing but this reversal, or lines the treasurer types in the
+ *   reconciliation dialog, books a refund line, total or partial: no rule
+ *   (rule-executor.ts) and no simple mode choice (simple/confirm-expense.service.ts).
  */
 
 import type { Prisma } from '@prisma/client'
@@ -19,7 +22,7 @@ import { logger } from '@/lib/logger'
 import { ConflictError, handleError, ValidationError } from '@/lib/accounting/errors'
 import { reverseAllocationsInTx } from '@/lib/analytics/carry-allocations'
 import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
-import { REFUND_OPERATION_TYPE } from '@/lib/banking/providers/helloasso/map'
+import { PARTIAL_REFUND_OPERATION_TYPE, REFUND_OPERATION_TYPE } from '@/lib/banking/providers/helloasso/map'
 import { createEntryAndReconcile, fiscalYearPeriods, MESSAGES } from '@/lib/reconciliation/service'
 import { checkEntryDate, fiscalYearForDate, type FiscalYearPeriod } from '@/lib/reconciliation/validation'
 import { ApprovedStateChangedError } from '@/lib/approved-state/guard'
@@ -34,6 +37,14 @@ export interface HelloAssoRefundsOutcome {
 }
 
 const REFUND_FAILED = 'Impossible de comptabiliser ce remboursement HelloAsso\u00a0: une erreur inattendue est survenue.'
+
+/** Why no rule and no simple mode choice books a refund line. */
+export const REFUND_REFUSAL_MESSAGE =
+  "Ce remboursement HelloAsso annule l'écriture du paiement\u00a0: «\u00a0Actualiser\u00a0» le comptabilise une fois cette écriture validée. S'il est partiel ou si le paiement n'est pas dans Kledg, saisissez ses lignes dans le rapprochement."
+
+export function isHelloAssoRefund({ operationType }: { operationType: string | null }): boolean {
+  return operationType === REFUND_OPERATION_TYPE || operationType === PARTIAL_REFUND_OPERATION_TYPE
+}
 
 /** What the mapper stored on a refund line (helloasso/map.ts). */
 const RefundDataSchema = z.object({ paymentId: z.number().int(), itemId: z.number().int() })

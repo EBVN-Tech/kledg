@@ -40,8 +40,8 @@ export function twelveMonthsBefore(day: Date): Date {
   return utcDate(day.getUTCFullYear() - 1, day.getUTCMonth() + 1, day.getUTCDate())
 }
 
-/** A payment changes state or is paid out weeks after its date: always read again this far back. */
-const READ_WINDOW_DAYS = 90
+/** How far back the health check reads: it only has to reach HelloAsso. */
+const HEALTH_CHECK_DAYS = 90
 
 export class HelloAssoProvider implements BankProvider {
   readonly id = 'HELLOASSO' as const
@@ -61,16 +61,19 @@ export class HelloAssoProvider implements BankProvider {
     this.now = credentials.now ?? (() => new Date())
   }
 
-  /** Payments dated from `since`, or from 90 days ago when that is earlier. */
+  /**
+   * Payments dated from `since`, or from 12 months ago when that is earlier:
+   * HelloAsso filters on the payment date, and a payment can be refunded
+   * months after it.
+   */
   private listPayments(since?: Date) {
-    const window = addUtcDays(todayUtc(this.now()), -READ_WINDOW_DAYS)
+    const window = twelveMonthsBefore(todayUtc(this.now()))
     return this.client.listPayments(this.config.organizationSlug, since && since < window ? since : window)
   }
 
   async listAccounts(): Promise<ProviderAccount[]> {
     const { organizationSlug, cutoverDate } = this.config
-    // What is not paid out yet can be months old: further back than the usual read
-    const waiting = (await this.listPayments(twelveMonthsBefore(todayUtc(this.now()))))
+    const waiting = (await this.listPayments())
       .filter((payment) => !payment.cashOutDate)
       .flatMap((payment) => mapHelloAssoPayment(payment, organizationSlug, cutoverDate))
     return [
@@ -118,7 +121,7 @@ export class HelloAssoProvider implements BankProvider {
 
   async getConnectionHealth(): Promise<ConnectionHealth> {
     try {
-      await this.listPayments()
+      await this.client.listPayments(this.config.organizationSlug, addUtcDays(todayUtc(this.now()), -HEALTH_CHECK_DAYS))
       return { lastSyncAt: null, consentExpiresAt: null, error: null }
     } catch (error) {
       return { lastSyncAt: null, consentExpiresAt: null, error: errorReason(error) }

@@ -210,6 +210,12 @@ export async function prepareRuleEntry(
     return fail(payoutRuleMessage(rule.name), 409);
   }
 
+  // A refund cancels the entry of its payment: the refresh reverses it, else the treasurer types its lines
+  const { isHelloAssoRefund, REFUND_REFUSAL_MESSAGE } = await import('@/lib/banking/helloasso-refunds.service');
+  if (isHelloAssoRefund(transaction)) {
+    return fail(REFUND_REFUSAL_MESSAGE, 409);
+  }
+
   // Entries go in the fiscal year of the transaction date, which must be open
   const entryDate = toIsoDateUtc(transaction.date);
   const dateCheck = checkEntryDate(await fiscalYearPeriods(companyId), entryDate);

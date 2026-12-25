@@ -81,6 +81,7 @@ import {
 } from '@/lib/reconciliation/service'
 import { resolveBankAccountLedger } from '@/lib/banking/ledger-account'
 import { isHelloAssoPayout, PAYOUT_SIMPLE_MODE_MESSAGE } from '@/lib/banking/helloasso-payouts.service'
+import { isHelloAssoRefund, REFUND_REFUSAL_MESSAGE } from '@/lib/banking/helloasso-refunds.service'
 import { bankLineOf, checkEntryDate } from '@/lib/reconciliation/validation'
 import { prepareRuleEntry } from '@/lib/transactions/rule-executor'
 import { applyRuleAnalyticsInTx } from '@/lib/analytics/rule-analytics'
@@ -612,6 +613,7 @@ export async function confirmExpense(companyId: string, transactionId: string, i
   if (transaction.reconciled) throw new ConflictError(RECONCILIATION_MESSAGES.alreadyReconciled)
   // Its payments are already booked one by one: anything chosen here would count them twice
   if (await isHelloAssoPayout(companyId, transaction)) throw new ConflictError(PAYOUT_SIMPLE_MODE_MESSAGE)
+  if (isHelloAssoRefund(transaction)) throw new ConflictError(REFUND_REFUSAL_MESSAGE)
 
   let suggestion: Suggestion | null = null
   if (!input.categoryId && !input.ruleId && !input.invoiceId) {
@@ -817,6 +819,11 @@ export async function confirmHighConfidenceExpenses(companyId: string, transacti
     }
     if (row.reconciled) {
       skipped.push({ transactionId: id, reason: RECONCILIATION_MESSAGES.alreadyReconciled })
+      continue
+    }
+    // Refused whatever is suggested: its reason, not the one of an unsure suggestion
+    if (isHelloAssoRefund(row)) {
+      skipped.push({ transactionId: id, reason: REFUND_REFUSAL_MESSAGE })
       continue
     }
     const suggestion = suggestionFor(row, signals)

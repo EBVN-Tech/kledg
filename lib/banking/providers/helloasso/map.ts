@@ -8,9 +8,11 @@
  * The voluntary tip to HelloAsso (amountTip) is not the association's money:
  * it is in no item and is never read.
  *
- * Cutover: a payment HelloAsso paid out before the cutover date is left out,
- * its payout was already booked as a donation. The payout date counts, not
- * the payment date.
+ * Cutover: a payment HelloAsso paid out before the cutover date gives no
+ * payment line, its payout was already booked as a donation. The payout date
+ * counts, not the payment date. Its refunds made from the cutover on (day in
+ * Paris) still give their lines: HelloAsso may hold them back from a later
+ * payout, and no line of theirs exists to cancel, so the treasurer books them.
  *
  * Refunds: each succeeded refund operation gives debit lines on the day it was
  * made. One that covers every item gives one line per item, which cancels that
@@ -51,10 +53,10 @@ function payerName(payer: HelloAssoPayment['payer']): string | undefined {
   return [payer?.firstName, payer?.lastName].map((part) => part?.trim()).filter(Boolean).join(' ') || undefined
 }
 
-/** The Kledg lines of one payment: none unless it was paid and not paid out before the cutover. */
+/** The Kledg lines of one payment: none unless it was paid. */
 export function mapHelloAssoPayment(payment: HelloAssoPayment, accountExternalId: string, cutoverDate: string): ProviderTransaction[] {
   if (!isPaidPayment(payment)) return []
-  if (payment.cashOutDate && parisIsoDay(payment.cashOutDate) < cutoverDate) return []
+  const paidOutBeforeCutover = !!payment.cashOutDate && parisIsoDay(payment.cashOutDate) < cutoverDate
 
   const payer = payerName(payment.payer)
   const labelled = (label: string) => (payer ? `${label}\u00a0: ${payer}` : label)
@@ -63,7 +65,7 @@ export function mapHelloAssoPayment(payment: HelloAssoPayment, accountExternalId
   const items = (payment.items ?? []).filter((item) => item.shareAmount > 0)
   const line = { accountExternalId, state: 'booked', status: null, counterpartyName: payer } as const
 
-  const paid = items.map((item): ProviderTransaction => {
+  const paid = (paidOutBeforeCutover ? [] : items).map((item): ProviderTransaction => {
     const kind = ITEM_KINDS.get(item.type) ?? OTHER
     return {
       ...line,
@@ -81,6 +83,7 @@ export function mapHelloAssoPayment(payment: HelloAssoPayment, accountExternalId
   const refunded = (payment.refundOperations ?? []).flatMap((operation): ProviderTransaction[] => {
     const { id: refundOperationId, amount, meta } = operation
     if (operation.status !== REFUND_SUCCEEDED || !amount || !meta?.createdAt) return []
+    if (paidOutBeforeCutover && parisIsoDay(meta.createdAt) < cutoverDate) return []
     const debit = { ...line, side: 'debit', date: parisDateOnly(new Date(meta.createdAt)) } as const
     const data = { paymentId: payment.id, orderId, refundOperationId }
     if (amount < total) {

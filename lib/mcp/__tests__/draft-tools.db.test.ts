@@ -398,7 +398,7 @@ describe.skipIf(!available)('draft-level MCP tools', () => {
       const refused = await call(await apiKey('write'), 'accept_expense_suggestion', { companyId: ids.aCompany, transactionId: payout.id })
 
       expect(refused.ok).toBe(false)
-      expect(refused.text).toBe('Ce versement HelloAsso regroupe des paiements que Kledg comptabilise un par un. «\u00a0Actualiser\u00a0» le comptabilise, une fois les paiements HelloAsso lus.')
+      expect(refused.text).toBe('Ce versement HelloAsso regroupe des paiements que Kledg comptabilise un par un. «\u00a0Synchroniser la banque\u00a0» le comptabilise, une fois les paiements HelloAsso lus.')
       expect(await prisma.accountingEntry.count({ where: { companyId: ids.aCompany } })).toBe(0)
     })
 

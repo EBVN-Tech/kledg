@@ -52,11 +52,11 @@ const PAYOUT_FAILED = 'Impossible de comptabiliser ce versement HelloAsso\u00a0:
 
 /** Why a rule is refused on a HelloAsso payout. */
 export const payoutRuleMessage = (ruleName: string) =>
-  `La règle « ${ruleName} » ne s'applique pas à ce versement HelloAsso\u00a0: depuis la date de bascule, il solde le compte HelloAsso (467), ses paiements sont comptabilisés un par un. «\u00a0Actualiser\u00a0» le comptabilise, une fois les paiements HelloAsso lus.`
+  `La règle « ${ruleName} » ne s'applique pas à ce versement HelloAsso\u00a0: depuis la date de bascule, il solde le compte HelloAsso (467), ses paiements sont comptabilisés un par un. «\u00a0Synchroniser la banque\u00a0» le comptabilise, une fois les paiements HelloAsso lus.`
 
 /** Why simple mode does not book a HelloAsso payout. */
 export const PAYOUT_SIMPLE_MODE_MESSAGE =
-  'Ce versement HelloAsso regroupe des paiements que Kledg comptabilise un par un. «\u00a0Actualiser\u00a0» le comptabilise, une fois les paiements HelloAsso lus.'
+  'Ce versement HelloAsso regroupe des paiements que Kledg comptabilise un par un. «\u00a0Synchroniser la banque\u00a0» le comptabilise, une fois les paiements HelloAsso lus.'
 
 /**
  * The cutover date of the company: the one of the connection, else the one its

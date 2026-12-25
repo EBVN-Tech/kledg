@@ -42,7 +42,7 @@ let association: SeededAssociation
 
 const NOW = new Date('2026-06-30T08:00:00Z')
 const REFUND_REFUSAL =
-  "Ce remboursement HelloAsso annule l'écriture du paiement\u00a0: «\u00a0Actualiser\u00a0» le comptabilise une fois cette écriture validée. S'il est partiel ou si le paiement n'est pas dans Kledg, saisissez ses lignes dans le rapprochement."
+  "Ce remboursement HelloAsso annule l'écriture du paiement\u00a0: «\u00a0Synchroniser la banque\u00a0» le comptabilise une fois cette écriture validée. S'il est partiel ou si le paiement n'est pas dans Kledg, saisissez ses lignes dans le rapprochement."
 
 async function connect() {
   const request = new NextRequest('https://kledg.example.com/api/integrations', {
@@ -379,7 +379,7 @@ describe.skipIf(!available)('HelloAsso refunds', () => {
     const line = await refundLine(801)
     expect(line.reconciled).toBe(false)
     expect(result.rulesExecution.failures).toEqual([
-      { transactionId: line.id, error: "Comptes absents de l'exercice 2027\u00a0: 75411. Créez-les avant d'actualiser." },
+      { transactionId: line.id, error: "Comptes absents de l'exercice 2027\u00a0: 75411. Créez-les, puis relancez «\u00a0Synchroniser la banque\u00a0»." },
     ])
   })
 

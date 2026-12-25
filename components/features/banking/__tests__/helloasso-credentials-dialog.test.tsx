@@ -3,7 +3,7 @@
  * association and the cutover date are read only, the secret is never shown.
  */
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
@@ -60,7 +60,8 @@ function renderDialog() {
   const onSaved = vi.fn()
   const onOpenChange = vi.fn()
   const dialog = (open: boolean) => (
-    <HelloAssoCredentialsDialog integrationId="int-h" open={open} onOpenChange={onOpenChange} onSaved={onSaved} />
+    // Like the connections panel, which clears the integration together with `open`
+    <HelloAssoCredentialsDialog integrationId={open ? 'int-h' : undefined} open={open} onOpenChange={onOpenChange} onSaved={onSaved} />
   )
   const view = render(dialog(true))
   return { onSaved, onOpenChange, setOpen: (open: boolean) => view.rerender(dialog(open)) }
@@ -71,7 +72,32 @@ const field = {
   clientSecret: () => screen.getByLabelText(/^Secret de l'API \(clientSecret\)/),
 }
 const save = () => screen.getByRole('button', { name: 'Enregistrer les identifiants' })
-const loaded = () => screen.findByRole('textbox', { name: "Identifiant de l'API (clientId)" })
+/** The stored client id is written after the field appears: typing before that appends to it. */
+async function loaded() {
+  const input = await screen.findByRole('textbox', { name: "Identifiant de l'API (clientId)" })
+  await waitFor(() => expect(input).not.toHaveValue(''))
+  return input
+}
+
+/**
+ * jsdom runs no animation, so a closed dialog leaves at once. Give the dialog a
+ * closing animation, as CSS does, so that Radix keeps it until `animationend`.
+ */
+function animateDialogs() {
+  const computedStyle = window.getComputedStyle.bind(window)
+  vi.stubGlobal('getComputedStyle', (element: Element, pseudo?: string | null) =>
+    Object.defineProperty(computedStyle(element, pseudo), 'animationName', {
+      configurable: true,
+      get: () => (element.getAttribute('data-state') === 'closed' ? 'exit' : 'enter'),
+    }),
+  )
+  vi.stubGlobal('CSS', { escape: (value: string) => value })
+}
+
+function endClosingAnimation() {
+  const end = Object.assign(new Event('animationend'), { animationName: 'exit' })
+  act(() => void screen.getByRole('dialog').dispatchEvent(end))
+}
 
 describe('HelloAssoCredentialsDialog', () => {
   it('shows the association and the cutover date as text, the client id filled and no part of the secret', async () => {
@@ -175,6 +201,59 @@ describe('HelloAssoCredentialsDialog', () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
+  it('removes the alert when the next submit is stopped by the checks of the browser', async () => {
+    const user = userEvent.setup()
+    server.save = () => json(400, { error: 'HelloAsso refuse ces identifiants.' })
+    renderDialog()
+    await loaded()
+    await user.click(save())
+    expect(await screen.findByRole('alert')).toHaveTextContent("Les identifiants n'ont pas été modifiés")
+
+    await user.clear(field.clientId())
+    await user.click(save())
+
+    await waitFor(() => expect(field.clientId()).toHaveAccessibleDescription("Collez l'identifiant de l'API (clientId)."))
+    expect(screen.queryByText("Les identifiants n'ont pas été modifiés")).not.toBeInTheDocument()
+  })
+
+  it('keeps the phone from rewriting the client id', async () => {
+    renderDialog()
+
+    const clientId = await loaded()
+    expect(clientId).toHaveAttribute('autocapitalize', 'none')
+    expect(clientId).toHaveAttribute('autocorrect', 'off')
+    expect(clientId).toHaveAttribute('spellcheck', 'false')
+  })
+
+  it('breaks a long association identifier between words first', async () => {
+    renderDialog()
+    await loaded()
+
+    const identifier = screen.getByText('les-amis-du-parc')
+    expect(identifier).toHaveClass('break-words')
+    expect(identifier).not.toHaveClass('break-all')
+  })
+
+  it.each([
+    ['« Annuler »', 'Annuler'],
+    ['a successful save', 'Enregistrer les identifiants'],
+  ])('keeps the form and its buttons until the closing animation ends, after %s', async (_case, button) => {
+    animateDialogs()
+    const user = userEvent.setup()
+    const { setOpen, onSaved, onOpenChange } = renderDialog()
+    await loaded()
+
+    await user.click(screen.getByRole('button', { name: button }))
+    await waitFor(() => expect(onSaved.mock.calls.length + onOpenChange.mock.calls.length).toBe(1))
+    setOpen(false)
+
+    expect(field.clientId()).toHaveValue('asso-client')
+    expect(screen.getByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+    expect(save()).toBeInTheDocument()
+    endClosingAnimation()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it.each([
     ['a gateway page', () => new Response('<html>', { status: 504 })],
     ['an unreachable server', () => Promise.reject(new TypeError('Failed to fetch'))],
@@ -235,6 +314,7 @@ describe('HelloAssoCredentialsDialog', () => {
   })
 
   it('reads the stored values again at each opening', async () => {
+    animateDialogs()
     const user = userEvent.setup()
     const { setOpen, onOpenChange } = renderDialog()
     await loaded()
@@ -243,6 +323,7 @@ describe('HelloAssoCredentialsDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
 
     setOpen(false)
+    endClosingAnimation()
     server.credentials = () =>
       json(200, { credentials: { login: 'renewed-client' }, helloasso: { organizationSlug: 'les-amis-du-parc', cutoverDate: '2026-03-01' } })
     setOpen(true)

@@ -218,7 +218,8 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
       name: 'HelloAsso',
       credentials,
       features: ['BANKING_ACCOUNTS', 'BANKING_TRANSACTIONS'],
-      config: { ...config, accounts: chosenAccounts(values.accounts) },
+      // Without the chart no picker shows: what was chosen before stays in the form, and is not sent
+      config: { ...config, accounts: chart.failed ? {} : chosenAccounts(values.accounts) },
     })
     if (!created.ok) return refuse(refusalOf(created.body))
     const { integration, helloasso } = createdSchema.parse(created.body)
@@ -271,9 +272,9 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
             </a>
           </DialogDescription>
         </DialogHeader>
-        <form id="helloasso-connect-form" onSubmit={form.handleSubmit(connect)} className="space-y-4" noValidate>
+        <form id="helloasso-connect-form" onSubmit={form.handleSubmit(connect, () => setFailure(null))} className="space-y-4" noValidate>
           <Field label="Identifiant de l'API (clientId)" required error={errors.clientId?.message}>
-            <Input autoComplete="off" {...form.register('clientId')} />
+            <Input autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...form.register('clientId')} />
           </Field>
           <Field
             label="Secret de l'API (clientSecret)"
@@ -289,7 +290,14 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
             error={errors.organizationSlug?.message}
             hint="La fin de l'adresse de votre page HelloAsso, après helloasso.com/associations/. Vous pouvez coller l'adresse entière. Ce doit être l'association de la clé API."
           >
-            <Input autoComplete="off" placeholder="ex. les-amis-du-parc" {...form.register('organizationSlug')} />
+            <Input
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="ex. les-amis-du-parc"
+              {...form.register('organizationSlug')}
+            />
           </Field>
           {/* Controller, not useController: fields register in reading order, so a failed submit focuses the first wrong one */}
           <Controller

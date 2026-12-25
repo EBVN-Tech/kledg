@@ -129,6 +129,31 @@ describe('HelloAssoConnectDialog: what is typed', () => {
     })
   })
 
+  it.each(['Les-Amis-du-Parc', 'https://www.helloasso.com/associations/Les-Amis-du-Parc'])(
+    'sends « %s » in lowercase',
+    async (slug) => {
+      const user = userEvent.setup()
+      const { onConnected } = renderDialog()
+
+      await fill(user, { slug })
+      await submit(user)
+
+      await waitFor(() => expect(onConnected).toHaveBeenCalled())
+      expect(posts()[0]?.body?.config).toEqual(connectionConfig)
+    },
+  )
+
+  it.each([
+    ["Identifiant de l'API (clientId)", field.clientId],
+    ["Identifiant de l'association", field.slug],
+  ])('keeps the phone from rewriting « %s »', (_label, input) => {
+    renderDialog()
+
+    expect(input()).toHaveAttribute('autocapitalize', 'none')
+    expect(input()).toHaveAttribute('autocorrect', 'off')
+    expect(input()).toHaveAttribute('spellcheck', 'false')
+  })
+
   it('refuses a date after today in Paris under the date field, without a call', async () => {
     // 30 June, 23:30 UTC: already 1 July in Paris
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-30T23:30:00Z') })
@@ -269,6 +294,21 @@ describe('HelloAssoConnectDialog: a refusal', () => {
     expect(posts().filter((call) => call.url.endsWith('/sync'))).toEqual([])
     expect(onConnected).not.toHaveBeenCalled()
   })
+
+  it('removes the alert when the next submit is stopped by the checks of the browser', async () => {
+    server.verify = () => json(400, { valid: false, error: keyReason })
+    const user = userEvent.setup()
+    renderDialog()
+    await fill(user)
+    await submit(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent("HelloAsso n'est pas connecté")
+
+    await user.clear(field.clientId())
+    await submit(user)
+
+    await waitFor(() => expect(field.clientId()).toHaveAccessibleDescription("Collez l'identifiant de l'API (clientId)."))
+    expect(screen.queryByText("HelloAsso n'est pas connecté")).not.toBeInTheDocument()
+  })
 })
 
 describe('HelloAssoConnectDialog: the accounts of the payments', () => {
@@ -362,6 +402,43 @@ describe('HelloAssoConnectDialog: the accounts of the payments', () => {
     server.accounts = defaults.accounts
     await user.click(screen.getByRole('button', { name: 'Réessayer' }))
     await waitFor(() => expect(picker('Adhésions (facultatif)')).toBeInTheDocument())
+  })
+
+  /** An account is chosen, the dialog is closed, and the accounts cannot be loaded when it opens again. */
+  async function chooseThenReopenWithoutAccounts(user: UserEvent) {
+    const view = renderDialog()
+    await waitFor(() => expect(picker('Adhésions (facultatif)')).toBeInTheDocument())
+    await choose(user, 'Adhésions (facultatif)', /7561/)
+    server.accounts = () => json(500, { error: 'Erreur interne' })
+    view.setOpen(false)
+    view.setOpen(true)
+    await screen.findByText("Les comptes n'ont pas pu être chargés. Réessayez, ou connectez HelloAsso sans compte.")
+    return view
+  }
+
+  it('connects with no account when the accounts chosen before cannot be loaded again', async () => {
+    const user = userEvent.setup()
+    const { onConnected } = await chooseThenReopenWithoutAccounts(user)
+
+    await fill(user)
+    await submit(user)
+
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+    expect(sentAccounts()).toEqual({})
+  })
+
+  it('shows and sends the account chosen before once a retry loads the accounts', async () => {
+    const user = userEvent.setup()
+    const { onConnected } = await chooseThenReopenWithoutAccounts(user)
+
+    server.accounts = defaults.accounts
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await waitFor(() => expect(picker('Adhésions (facultatif)')).toHaveValue('7561 - Cotisations sans contrepartie'))
+    await fill(user)
+    await submit(user)
+
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+    expect(sentAccounts()).toEqual({ membership: '7561' })
   })
 
   it('says that a type left without an account keeps its rule when HelloAsso was connected before', () => {

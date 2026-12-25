@@ -8,7 +8,8 @@
  * - Ponto manual refresh: the user's IP is sent, once per 5 minutes;
  * - manual accounts: IBAN and 512 ledger account checked, several
  *   connections (Qonto, Revolut, manual) coexist in one company;
- * - the sync prefers the direct connection for an IBAN also seen via Ponto.
+ * - the sync prefers the direct connection for an IBAN also seen via Ponto;
+ * - a disconnected bank shows as connected once connected again, and only then.
  *
  * Skipped when the test database server is unreachable.
  */
@@ -119,6 +120,25 @@ async function seed() {
   }
 }
 
+/** Operations Qonto answers on its one account (PONTO_IBAN): a test adds those made later. */
+const qontoOperations: string[] = []
+const qontoOperation = (id: string) => ({
+  transaction_id: id,
+  amount: 42.1,
+  amount_cents: 4210,
+  local_amount: 42.1,
+  side: 'debit',
+  operation_type: 'card',
+  currency: 'EUR',
+  local_currency: 'EUR',
+  label: 'Boulangerie',
+  settled_at: '2026-09-02T10:00:00.000Z',
+  emitted_at: '2026-09-01T09:00:00.000Z',
+  created_at: '2026-09-01T09:00:00.000Z',
+  updated_at: '2026-09-02T10:00:00.000Z',
+  status: 'completed',
+})
+
 /** Bank APIs answered from fixtures; every outbound call is recorded. */
 const outbound: Array<{ url: string; init?: RequestInit }> = []
 function json(body: unknown, status = 200) {
@@ -130,6 +150,14 @@ function fakeBanks() {
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input))
       outbound.push({ url: url.toString(), init })
+      if (url.host === 'thirdparty.qonto.com') {
+        if (url.pathname === '/v2/organization') {
+          return json({ organization: { bank_accounts: [{ slug: 'main', iban: PONTO_IBAN, bic: 'QNTOFRP1', currency: 'EUR', balance: 100, balance_cents: 10000, authorized_balance: 100, authorized_balance_cents: 10000 }] } })
+        }
+        if (url.pathname === '/v2/transactions') {
+          return json({ transactions: qontoOperations.map(qontoOperation), meta: { current_page: 1, next_page: null, prev_page: null } })
+        }
+      }
       if (url.host === 'sandbox-b2b.revolut.com') {
         if (url.pathname.endsWith('/auth/token')) {
           return json({ access_token: 'oa_sand_access', token_type: 'bearer', expires_in: 2399, refresh_token: 'oa_sand_refresh_secret' })
@@ -165,6 +193,8 @@ const ROUTE_MODULES = {
   account: () => import('@/app/api/banking/accounts/[id]/route'),
   accounts: () => import('@/app/api/banking/accounts/route'),
   selectAccount: () => import('@/app/api/banking/select-account/route'),
+  integrations: () => import('@/app/api/integrations/route'),
+  sync: () => import('@/app/api/integrations/[id]/sync/route'),
 }
 
 interface Call {
@@ -552,6 +582,111 @@ describe.skipIf(!available)('bank connection routes', () => {
       expect(connection).toMatchObject({ status: 'inactive', integrationId: null })
       expect(await prisma.bankAccount.count({ where: { bankConnectionId: connection.id } })).toBe(1)
       expect(await prisma.integration.count({ where: { companyId: A(), provider: 'QONTO' } })).toBe(0)
+    })
+  })
+
+  describe('reconnecting a disconnected bank', () => {
+    const refreshOf = (id: () => string): Call => ({
+      route: 'refresh',
+      method: 'POST',
+      path: () => `/api/banking/connections/${id()}/refresh`,
+      params: () => ({ id: id() }),
+    })
+
+    async function listed(provider: string) {
+      const response = await call('viewer', { route: 'connections', method: 'GET', path: () => `/api/banking/connections?companyId=${A()}` })
+      const { connections } = (await response.json()) as {
+        connections: Array<{ id: string; provider: string; status: string; integration: { id: string } | null; bankAccounts: Array<{ shouldSync: boolean }> }>
+      }
+      return connections.filter((c) => c.provider === provider)
+    }
+
+    /** As the Qonto dialog does: POST /api/integrations, then the first sync of the new integration. */
+    async function connectQontoAndSync(): Promise<string> {
+      const created = await call('companyAdmin', {
+        route: 'integrations',
+        method: 'POST',
+        path: () => '/api/integrations',
+        body: () => ({
+          companyId: A(),
+          provider: 'QONTO',
+          type: 'BANKING',
+          credentials: { login: 'acme-1234', secretKey: 'secret-key-0001' },
+          features: ['BANKING_ACCOUNTS', 'BANKING_TRANSACTIONS'],
+        }),
+      })
+      expect(created.status).toBe(200)
+      const { integration } = (await created.json()) as { integration: { id: string } }
+      const synced = await call('accountant', {
+        route: 'sync',
+        method: 'POST',
+        path: () => `/api/integrations/${integration.id}/sync`,
+        params: () => ({ id: integration.id }),
+      })
+      expect(((await synced.json()) as { errors: string[] }).errors).toEqual([])
+      return integration.id
+    }
+
+    it('shows Qonto connected again after the first sync of the new integration, and reads its account again', async () => {
+      await reseed()
+      await prisma.integration.deleteMany({ where: { companyId: A(), provider: 'QONTO' } })
+      await prisma.bankConnection.delete({ where: { id: ids.aQontoConnection } })
+      qontoOperations.splice(0, qontoOperations.length, 'before')
+      await connectQontoAndSync()
+      const [connection] = await listed('QONTO')
+      expect((await call('companyAdmin', { ...MANAGE[5][1], path: () => `/api/banking/connections/${connection.id}`, params: () => ({ id: connection.id }) })).status).toBe(204)
+
+      qontoOperations.push('after')
+      const renewed = await connectQontoAndSync()
+
+      const [again, ...others] = await listed('QONTO')
+      expect(others).toEqual([])
+      expect(again).toMatchObject({ id: connection.id, status: 'active', integration: { id: renewed } })
+      expect(again.bankAccounts.map((a) => a.shouldSync)).toEqual([true])
+      const lines = await prisma.bankTransaction.findMany({
+        where: { bankAccount: { bankConnectionId: connection.id } },
+        select: { externalTransactionId: true },
+        orderBy: { externalTransactionId: 'asc' },
+      })
+      expect(lines.map((l) => l.externalTransactionId)).toEqual(['after', 'before'])
+    })
+
+    it('repairs a connection left inactive with an active integration at its next sync', async () => {
+      await reseed()
+      await prisma.bankConnection.update({ where: { id: ids.aPontoConnection }, data: { status: 'inactive' } })
+
+      expect((await call('accountant', REFRESH)).status).toBe(200)
+
+      expect(await listed('PONTO')).toMatchObject([{ status: 'active', integration: { id: ids.aPontoIntegration } }])
+    })
+
+    it('keeps a disconnected bank that nobody connects again inactive, also after « Actualiser »', async () => {
+      await reseed()
+      const disconnect: Call = { ...MANAGE[5][1], path: () => `/api/banking/connections/${ids.aPontoConnection}`, params: () => ({ id: ids.aPontoConnection }) }
+      expect((await call('companyAdmin', disconnect)).status).toBe(204)
+
+      expect((await call('accountant', REFRESH)).status).toBe(400)
+
+      expect(await listed('PONTO')).toMatchObject([{ status: 'inactive', integration: null }])
+    })
+
+    it('tells how to reconnect a disconnected HelloAsso on refresh, and keeps the message of another disconnected bank', async () => {
+      await reseed()
+      const helloAsso = await prisma.bankConnection.create({ data: { companyId: A(), provider: 'HELLOASSO', status: 'inactive' } })
+      expect((await call('companyAdmin', MANAGE[5][1])).status).toBe(204)
+      const refreshed = async (id: string) => {
+        const response = await call('accountant', refreshOf(() => id))
+        return [response.status, ((await response.json()) as { error: string }).error]
+      }
+
+      expect(await refreshed(helloAsso.id)).toEqual([
+        400,
+        'HelloAsso est déconnecté\u00a0: reconnectez-le depuis la page Banque pour recevoir ses paiements.',
+      ])
+      expect(await refreshed(ids.aQontoConnection)).toEqual([
+        400,
+        "Ce compte n'est relié à aucune banque : importez un relevé pour le mettre à jour.",
+      ])
     })
   })
 })

@@ -175,6 +175,9 @@ async function fromRule(companyId: string, transaction: Transaction): Promise<Su
 async function fromHistory(companyId: string, transaction: Transaction): Promise<Suggestion | null> {
   const counterparty = counterpartyOf(transaction)
   if (!counterparty) return null
+  // The entry of an earlier payout would book a HelloAsso payout as donations a second time (imported here: the service imports rules)
+  const { isHelloAssoPayout } = await import('@/lib/banking/helloasso-payouts.service')
+  if (await isHelloAssoPayout(companyId, transaction)) return null
 
   const previous = await prisma.bankTransaction.findMany({
     where: {

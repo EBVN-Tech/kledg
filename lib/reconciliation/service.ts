@@ -233,15 +233,15 @@ export type ReconcileWithEntryInput = z.infer<typeof reconcileWithEntrySchema>
  * with a rule of another company or with a rule that is not a donation rule.
  * A donation rule is refused (409) on a HelloAsso payout, as applyRule does.
  */
-async function donationOfRule(companyId: string, ruleId: string | null | undefined, transaction: { id: string; counterpartyName: string | null }) {
+async function donationOfRule(companyId: string, ruleId: string | null | undefined, transaction: { id: string; side: string; label: string | null; counterpartyName: string | null }) {
   if (!ruleId) return null
   const rule = await prisma.transactionRule.findFirst({ where: { id: ruleId, companyId }, select: { name: true, donationSource: true } })
   if (!rule) return null
   const donation = donationOf(rule.donationSource, transaction.counterpartyName)
   if (!donation) return null
   // Imported here: helloasso-payouts.service imports this module
-  const { isHelloAssoPayout, payoutDonationRuleMessage } = await import('@/lib/banking/helloasso-payouts.service')
-  if (await isHelloAssoPayout(companyId, transaction.id)) throw new ConflictError(payoutDonationRuleMessage(rule.name))
+  const { isHelloAssoPayout, payoutRuleMessage } = await import('@/lib/banking/helloasso-payouts.service')
+  if (await isHelloAssoPayout(companyId, transaction)) throw new ConflictError(payoutRuleMessage(rule.name))
   return donation
 }
 

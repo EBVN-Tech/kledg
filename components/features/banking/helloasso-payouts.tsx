@@ -213,16 +213,6 @@ function Payouts({ payouts, companyId, code }: PayoutListProps) {
   )
 }
 
-export interface HelloAssoPayoutsProps {
-  companyId: string
-  /** False once the connection was disconnected: its payouts still have to be settled. */
-  connected: boolean
-  /** The ledger account of the HelloAsso account, named in the texts. */
-  ledgerAccountCode: string
-  /** The list is read again each time this changes. */
-  reloadOn: unknown
-}
-
 /**
  * The payouts of the company as last read. A failed reload keeps the previous
  * list; an answer older than the last request is ignored.

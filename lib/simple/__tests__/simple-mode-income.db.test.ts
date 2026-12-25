@@ -450,7 +450,7 @@ describe.skipIf(!available)('simple mode, money in (PostgreSQL)', () => {
 
   describe('HelloAsso payouts', () => {
     const PAYOUT_LABEL = 'VIREMENT DE HELLOASSOPAY HELLOASSO'
-    const REFUSAL = `Ce versement HelloAsso regroupe des paiements que Kledg comptabilise un par un. «${N}Actualiser${N}» le comptabilise, une fois les paiements HelloAsso lus.`
+    const REFUSAL = `Ce versement HelloAsso regroupe des paiements que Kledg comptabilise un par un. «${N}Synchroniser la banque${N}» le comptabilise, une fois les paiements HelloAsso lus.`
 
     beforeEach(async () => {
       vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-15T08:00:00Z') })
@@ -582,7 +582,7 @@ describe.skipIf(!available)('simple mode, money in (PostgreSQL)', () => {
   })
 
   describe('HelloAsso refunds', () => {
-    const REFUSAL = `Ce remboursement HelloAsso annule l'écriture du paiement${N}: «${N}Actualiser${N}» le comptabilise une fois cette écriture validée. S'il est partiel ou si le paiement n'est pas dans Kledg, saisissez ses lignes dans le rapprochement.`
+    const REFUSAL = `Ce remboursement HelloAsso annule l'écriture du paiement${N}: «${N}Synchroniser la banque${N}» le comptabilise une fois cette écriture validée. S'il est partiel ou si le paiement n'est pas dans Kledg, saisissez ses lignes dans le rapprochement.`
 
     const refundOf = (id: number, amount: number) => ({
       state: 'Refunded',

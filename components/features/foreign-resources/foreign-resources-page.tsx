@@ -63,7 +63,11 @@ export function ForeignResourcesPage({ companyId }: { companyId: string }) {
   const { data, error, loading, reload } = useJson<ForeignResourcesOverview>(canRead ? `/api/foreign-resources?${query}` : null, LOAD_FALLBACK)
 
   const report = data?.report ?? null
-  const actions = useResourceActions()
+  const addButton = React.useRef<HTMLButtonElement>(null)
+  const actions = useResourceActions({ companyId, fiscalYear: report?.fiscalYear ?? null, entryLeftCents: null, reload, loaded: data, addButton })
+  /** From the page, without an entry: an advantage in kind. */
+  const add = (event: React.MouseEvent<HTMLButtonElement>) =>
+    actions.add({ record: null, entry: null, prefill: { date: '', amountCents: null }, maxCents: null }, event.currentTarget)
 
   function body() {
     if (!canRead) return null
@@ -111,7 +115,7 @@ export function ForeignResourcesPage({ companyId }: { companyId: string }) {
           description={canCreate ? HOW_TO_ADD : "Aucune ressource n'est enregistrée pour cet exercice."}
           action={
             canCreate ? (
-              <Button size="sm" onClick={actions.add}>
+              <Button size="sm" onClick={add}>
                 {ADD}
               </Button>
             ) : undefined
@@ -134,7 +138,7 @@ export function ForeignResourcesPage({ companyId }: { companyId: string }) {
           caption={`Ressources de l'étranger, exercice ${report.fiscalYear.year}`}
           busy={loading}
           entryHref={(entryId) => `/${companyId}/entries/${entryId}`}
-          actions={canCreate ? actions : undefined}
+          actions={canCreate ? actions.rows : undefined}
         />
       </div>
     )
@@ -144,7 +148,17 @@ export function ForeignResourcesPage({ companyId }: { companyId: string }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Ressources de l'étranger" description={DESCRIPTION} actions={report && canCreate ? <Button onClick={actions.add}>{ADD}</Button> : null} />
+      <PageHeader
+        title="Ressources de l'étranger"
+        description={DESCRIPTION}
+        actions={
+          report && canCreate ? (
+            <Button ref={addButton} onClick={add}>
+              {ADD}
+            </Button>
+          ) : null
+        }
+      />
       {years.length > 0 ? (
         <div className="w-48 space-y-2">
           <Label htmlFor="foreign-resources-year" className="block">
@@ -168,6 +182,7 @@ export function ForeignResourcesPage({ companyId }: { companyId: string }) {
       {!canRead ? <AccessNotice>{denied("consulter les ressources de l'étranger")}</AccessNotice> : null}
       {report && !canCreate ? <AccessNotice>{denied("ajouter une ressource de l'étranger")}</AccessNotice> : null}
       {body()}
+      {actions.element}
     </div>
   )
 }

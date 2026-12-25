@@ -266,6 +266,42 @@ describe.skipIf(!available)('transaction and rule routes', () => {
       expect(await prisma.bankTransaction.count({ where: { id: ids.aT2 } })).toBe(1)
     })
 
+    /** Two lines of the HelloAsso account of company a, the second marked reconciled. */
+    async function seedHelloAssoLines() {
+      const connection = await prisma.bankConnection.create({ data: { companyId: ids.aCompany, provider: 'HELLOASSO' } })
+      const account = await prisma.bankAccount.create({ data: { bankConnectionId: connection.id, externalAccountId: 'association', name: 'HelloAsso' } })
+      const line = (externalTransactionId: string, reconciled: boolean) =>
+        prisma.bankTransaction.create({
+          data: { bankAccountId: account.id, externalTransactionId, date: new Date('2026-06-10T00:00:00Z'), label: 'Don', amount: 30, side: 'credit', reconciled },
+        })
+      return [(await line('901:11', false)).id, (await line('902:12', true)).id]
+    }
+
+    it('refuses to delete a HelloAsso line, which the sync would bring back, and deletes the rest of the batch', async () => {
+      const [unreconciled, reconciled] = await seedHelloAssoLines()
+
+      const response = await call('admin', 'bulkDelete', 'POST', '/api/transactions/bulk-delete', {
+        body: { companyId: ids.aCompany, transactionIds: [ids.aT1, unreconciled, ids.aT2, reconciled] },
+      })
+
+      // A reconciled one gets the same message: undoing its reconciliation would not make it deletable
+      const error =
+        'Ligne HelloAsso\u00a0: supprimée, elle reviendrait à la prochaine synchronisation. Si le paiement est déjà comptabilisé, rapprochez-la avec son écriture ou marquez-la rapprochée sans écriture.'
+      expect(await response.json()).toMatchObject({
+        deleted: 2,
+        failed: 2,
+        errors: [
+          { transactionId: unreconciled, error },
+          { transactionId: reconciled, error },
+        ],
+      })
+      const left = await prisma.bankTransaction.findMany({
+        where: { id: { in: [ids.aT1, unreconciled, ids.aT2, reconciled] } },
+        select: { id: true },
+      })
+      expect(left.map((t) => t.id).sort()).toEqual([unreconciled, reconciled].sort())
+    })
+
     it('validates the selection in French', async () => {
       const empty = await call('accountant', 'bulkReconcile', 'POST', '/api/transactions/bulk-reconcile', { body: { companyId: ids.aCompany, transactionIds: [] } })
       expect(empty.status).toBe(400)

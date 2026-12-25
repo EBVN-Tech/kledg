@@ -32,6 +32,8 @@ let connectRoute: typeof import('@/app/api/integrations/route').POST
 let disconnectConnection: typeof import('@/lib/banking/connections.service').disconnectConnection
 let setUpHelloAssoBooks: typeof import('@/lib/banking/helloasso-setup.service').setUpHelloAssoBooks
 let refreshCompany: typeof import('@/lib/tasks/refresh-company').refreshCompany
+let syncIntegration: typeof import('@/lib/integrations/sync').syncIntegration
+let reconcileTransactions: typeof import('@/lib/transactions/bulk-transactions.service').reconcileTransactions
 let association: SeededAssociation
 
 const NOW = new Date('2026-06-30T08:00:00Z')
@@ -87,6 +89,8 @@ describe.skipIf(!available)('HelloAsso setup', () => {
     ;({ POST: connectRoute } = await import('@/app/api/integrations/route'))
     ;({ setUpHelloAssoBooks } = await import('@/lib/banking/helloasso-setup.service'))
     ;({ refreshCompany } = await import('@/lib/tasks/refresh-company'))
+    ;({ syncIntegration } = await import('@/lib/integrations/sync'))
+    ;({ reconcileTransactions } = await import('@/lib/transactions/bulk-transactions.service'))
     ;({ disconnectConnection } = await import('@/lib/banking/connections.service'))
   }, 60_000)
 
@@ -139,6 +143,27 @@ describe.skipIf(!available)('HelloAsso setup', () => {
     expect((await accounts467(2026)).map((a) => a.code)).toEqual(['467', '467101'])
     expect((await accounts467(2027)).map((a) => a.code)).toEqual(['467', '467100', '467101'])
     expect((await rules()).map((r) => r.name)).toEqual(['Adhésions HelloAsso', 'Dons HelloAsso'])
+  })
+
+  it('keeps a line marked reconciled without entry so after the next sync and refresh, and books nothing for it', async () => {
+    stubHelloAsso(() => [30, 31].map((id) => helloAssoPayment(id, '2026-06-05T12:00:00+02:00', [{ id: id * 10, type: 'Donation', shareAmount: 3000 }])))
+    await connect()
+    const integration = await prisma.integration.findFirstOrThrow({ where: { companyId: association.company }, select: { id: true } })
+    const sync = () => syncIntegration(integration.id, process.env.ENCRYPTION_KEY!)
+    expect((await sync()).errors).toEqual([])
+    const marked = await helloAssoLine('30:300')
+    expect((await reconcileTransactions(association.company, [marked.id])).errors).toEqual([])
+
+    expect((await sync()).errors).toEqual([])
+    await refreshCompany(association.company)
+
+    expect(
+      await prisma.bankTransaction.findUniqueOrThrow({ where: { id: marked.id }, select: { reconciled: true, reconciledWith: true } }),
+    ).toEqual({ reconciled: true, reconciledWith: null })
+    expect(await entryOf(prisma, marked.id)).toBeNull()
+    // The other donation is booked by the same refresh
+    expect((await entryOf(prisma, (await helloAssoLine('31:310')).id))?.status).toBe('draft')
+    expect(await prisma.accountingEntry.count({ where: { companyId: association.company } })).toBe(1)
   })
 
   it('books a 30 € donation as a draft, debit 467100 and credit 75411, source helloasso', async () => {

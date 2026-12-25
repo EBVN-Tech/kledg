@@ -8,9 +8,11 @@ import { logger } from '@/lib/logger'
 import type { HelloAssoPayoutStatus, HelloAssoPayoutSummary } from '@/lib/banking/helloasso-lettering.service'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Amount, DateDisplay, HelpTip, StatusBadge, type StatusTone } from '@/components/shared'
+import { Amount, DateDisplay, EmptyState, HelpTip, SegmentedControl, StatusBadge, type StatusTone } from '@/components/shared'
 
 const TIMEOUT_MS = 30_000
+/** How many payouts the API returns at most. */
+const MAX_RETURNED = 100
 
 const ResponseSchema = z.object({
   payouts: z.array(
@@ -170,6 +172,43 @@ function PayoutList({ payouts, companyId, code }: PayoutListProps) {
   )
 }
 
+type Filter = 'unlettered' | 'all'
+
+function Payouts({ payouts, companyId, code }: PayoutListProps) {
+  const [filter, setFilter] = useState<Filter>('unlettered')
+  if (payouts.length === 0) {
+    return (
+      <EmptyState
+        title="Aucun versement HelloAsso pour l'instant"
+        description={'Les versements faits à partir de la date de bascule apparaissent ici après «\u00a0Synchroniser la banque\u00a0».'}
+      />
+    )
+  }
+  const unlettered = payouts.filter((payout) => payout.status !== 'lettered')
+  const shown = filter === 'all' ? payouts : unlettered
+  return (
+    <>
+      <SegmentedControl<Filter>
+        label="Versements affichés"
+        value={filter}
+        onValueChange={setFilter}
+        options={[
+          { value: 'unlettered', label: 'Non lettrés', count: unlettered.length },
+          { value: 'all', label: 'Tous', count: payouts.length },
+        ]}
+      />
+      {shown.length === 0 ? (
+        <p className="text-muted-foreground py-6 text-sm">Tous les versements affichés par Kledg sont lettrés.</p>
+      ) : (
+        <PayoutList payouts={shown} companyId={companyId} code={code} />
+      )}
+      {payouts.length >= MAX_RETURNED ? (
+        <p className="text-muted-foreground text-xs">Kledg affiche les {MAX_RETURNED} versements les plus récents.</p>
+      ) : null}
+    </>
+  )
+}
+
 export interface HelloAssoPayoutsProps {
   companyId: string
   /** False once the connection was disconnected: its payouts still have to be settled. */
@@ -221,7 +260,7 @@ export function HelloAssoPayouts({ companyId, ledgerAccountCode, reloadOn }: Hel
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <PayoutList payouts={payouts} companyId={companyId} code={ledgerAccountCode} />
+        <Payouts payouts={payouts} companyId={companyId} code={ledgerAccountCode} />
       </CardContent>
     </Card>
   )

@@ -173,7 +173,7 @@ describe('HelloAsso payouts', () => {
       .getAllByRole('row')
       .slice(1)
       .map((row) => row.querySelector('time')?.textContent)
-  const filter = () => screen.getByRole('group', { name: 'Versements affichés' })
+  const filter = () => screen.getByRole('radiogroup', { name: 'Versements affichés' })
   const choices = () => within(filter()).getAllByRole('radio').map((option) => norm(option.textContent))
   const HISTORY = () => [
     payout('2026-12-15', 'waiting_transfer'),
@@ -231,7 +231,7 @@ describe('HelloAsso payouts', () => {
         exact,
       ),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Versements affichés' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Versements affichés' })).not.toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 

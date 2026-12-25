@@ -270,3 +270,97 @@ describe('HelloAssoConnectDialog: a refusal', () => {
     expect(onConnected).not.toHaveBeenCalled()
   })
 })
+
+describe('HelloAssoConnectDialog: the accounts of the payments', () => {
+  const PICKERS = ['Adhésions (facultatif)', 'Billetterie (facultatif)', 'Boutique (facultatif)', 'Autres paiements (facultatif)']
+  const picker = (name: string) => screen.getByRole('combobox', { name })
+  const sentAccounts = () => (posts().find((call) => call.url === '/api/integrations')?.body?.config as { accounts: unknown }).accounts
+
+  async function choose(user: UserEvent, name: string, option: RegExp) {
+    await user.click(picker(name))
+    await user.click(await screen.findByRole('option', { name: option }))
+  }
+
+  it('shows donations on 75411 as fixed, and one empty picker for each other type', async () => {
+    renderDialog()
+
+    expect(screen.getByText('75411 Dons manuels')).toBeInTheDocument()
+    expect(screen.getByText(/Compte fixé par le règlement comptable des associations \(ANC 2018-06, art\. 320-2\)/)).toBeInTheDocument()
+    await waitFor(() => expect(picker('Adhésions (facultatif)')).toBeInTheDocument())
+    expect(screen.getAllByRole('combobox')).toHaveLength(PICKERS.length)
+    for (const name of PICKERS) {
+      expect(picker(name)).toHaveValue('')
+      expect(picker(name)).toHaveAttribute('placeholder', 'Choisir un compte')
+    }
+    expect(screen.getByRole('group', { name: 'Comptes des paiements' })).toHaveAccessibleDescription(
+      /Sans compte.*7561 « Cotisations sans contrepartie ».*7562 « Cotisations avec contrepartie »/,
+    )
+    expect(screen.queryByText(/HelloAsso a déjà été connecté/)).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith('/api/accounts?companyId=co-1')
+  })
+
+  it('lists the accounts of class 7 and sends the code of the chosen one', async () => {
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+    await waitFor(() => expect(picker('Adhésions (facultatif)')).toBeInTheDocument())
+
+    await user.click(picker('Adhésions (facultatif)'))
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([
+      'Aucun compte',
+      '7561-Cotisations sans contrepartie',
+      '7562-Cotisations avec contrepartie',
+      '707000-Ventes de marchandises',
+    ])
+    await user.click(screen.getByRole('option', { name: /7562/ }))
+    await choose(user, 'Boutique (facultatif)', /707000/)
+    await fill(user)
+    await submit(user)
+
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+    expect(sentAccounts()).toEqual({ membership: '7562', shop: '707000' })
+  })
+
+  it('clears a choice with « Aucun compte »', async () => {
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+    await waitFor(() => expect(picker('Adhésions (facultatif)')).toBeInTheDocument())
+
+    await choose(user, 'Adhésions (facultatif)', /7561/)
+    expect(picker('Adhésions (facultatif)')).toHaveValue('7561 - Cotisations sans contrepartie')
+    await choose(user, 'Adhésions (facultatif)', /Aucun compte/)
+    expect(picker('Adhésions (facultatif)')).toHaveValue('Aucun compte')
+    await fill(user)
+    await submit(user)
+
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+    expect(sentAccounts()).toEqual({})
+  })
+
+  it('says when the accounts cannot be loaded, offers to retry and still connects', async () => {
+    server.accounts = () => json(500, { error: 'Erreur interne' })
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+
+    expect(
+      await screen.findByText("Les comptes n'ont pas pu être chargés. Réessayez, ou connectez HelloAsso sans compte."),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+
+    await fill(user)
+    await submit(user)
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+    expect(sentAccounts()).toEqual({})
+
+    server.accounts = defaults.accounts
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await waitFor(() => expect(picker('Adhésions (facultatif)')).toBeInTheDocument())
+  })
+
+  it('says that a type left without an account keeps its rule when HelloAsso was connected before', () => {
+    renderDialog({ connectedBefore: true })
+
+    expect(
+      screen.getByText(/HelloAsso a déjà été connecté : un type laissé sans compte garde la règle qu'il a déjà\./),
+    ).toBeInTheDocument()
+  })
+})

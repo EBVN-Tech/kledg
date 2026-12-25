@@ -40,7 +40,7 @@ Les libellés français sont dans `lib/foreign-resources/kinds.ts`.
 - L'enregistrement, la modification et la suppression restent possibles quand l'écriture est validée et quand l'exercice est clôturé : ils ne changent pas les comptes. Chacun écrit une ligne d'audit, avec les identifiants seulement.
 - Modifier un brouillon qui porte des ressources est refusé (400) quand son total au débit passerait sous leur montant, ou quand il changerait d'exercice : il faut d'abord modifier ou supprimer les ressources. La règle est tenue par le déclencheur `kledg_check_foreign_resources`, à la validation de la transaction, quel que soit le chemin de modification.
 - Deux modifications simultanées d'une ressource s'appliquent l'une après l'autre (verrou consultatif sur la ressource).
-- Supprimer un brouillon supprime ses ressources. Un exercice qui porte une ressource ne se supprime pas (409).
+- Supprimer un brouillon supprime ses ressources : la confirmation de la liste des écritures donne leur nombre. Un exercice qui porte une ressource ne se supprime pas (409).
 
 ## État de l'année
 

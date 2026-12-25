@@ -17,6 +17,7 @@ await vi.hoisted(async () => {
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import type { ListTransactionsQuery } from '@/lib/transactions/list-transactions.service'
 
 const available = await testDatabaseAvailable()
 
@@ -24,6 +25,7 @@ type Prisma = typeof import('@/lib/prisma').prisma
 let prisma: Prisma
 let syncIntegration: typeof import('@/lib/integrations/sync').syncIntegration
 let credentials: typeof import('@/lib/banking/credentials')
+let listTransactions: typeof import('@/lib/transactions/list-transactions.service').listTransactions
 let readMaskedCredentials: typeof import('@/lib/integrations/read-masked-credentials.service').readMaskedCredentials
 
 const NOW = new Date('2026-06-30T08:00:00Z')
@@ -92,6 +94,7 @@ describe.skipIf(!available)('HelloAsso sync', () => {
     await prepareTestDatabase('helloasso_sync')
     ;({ prisma } = await import('@/lib/prisma'))
     ;({ syncIntegration } = await import('@/lib/integrations/sync'))
+    ;({ listTransactions } = await import('@/lib/transactions/list-transactions.service'))
     credentials = await import('@/lib/banking/credentials')
     ;({ readMaskedCredentials } = await import('@/lib/integrations/read-masked-credentials.service'))
   }, 60_000)
@@ -125,6 +128,29 @@ describe.skipIf(!available)('HelloAsso sync', () => {
       secretKeyMasked: '••••6789',
       hasSecretKey: true,
     })
+  })
+
+  it('lists, offers and filters the operation types of the synced lines', async () => {
+    stubHelloAsso([[donationAndMembership]])
+    expect((await sync()).errors).toEqual([])
+    // Another provider's code in the column has no French label: it stays out of the list and of the filter
+    const manual = await prisma.bankConnection.create({ data: { companyId: ids.company, provider: 'MANUAL' } })
+    const other = await prisma.bankAccount.create({ data: { bankConnectionId: manual.id, externalAccountId: 'manual:1', name: 'Caisse' } })
+    await prisma.bankTransaction.create({
+      data: { bankAccountId: other.id, externalTransactionId: 's-1', date: NOW, label: 'Paiement', amount: 10, side: 'credit', operationType: 'stripe.charge' },
+    })
+    const list = (query: Partial<ListTransactionsQuery> = {}) => listTransactions({ companyId: ids.company, ...query })
+
+    const all = await list({ includeCategories: true })
+    expect(Object.fromEntries(all.transactions.map((t) => [t.externalTransactionId, t.operationType]))).toEqual({
+      '901:11': 'helloasso.donation',
+      '901:12': 'helloasso.membership',
+      's-1': null,
+    })
+    expect(all.categories?.operationTypes).toEqual(['helloasso.donation', 'helloasso.membership'])
+
+    const donations = await list({ operationType: 'helloasso.donation' })
+    expect(donations.transactions.map((t) => t.externalTransactionId)).toEqual(['901:11'])
   })
 
   it('stores each line once when synced twice, on one HelloAsso account', async () => {

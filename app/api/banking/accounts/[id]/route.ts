@@ -2,11 +2,11 @@ import { z } from 'zod'
 import { companyRoute, fromResource, NextResponse } from '@/lib/api/route'
 import { companyOfBankAccount } from '@/lib/api/resources'
 import { writeAuditLog } from '@/lib/audit'
-import { setBankAccountSync, updateBankAccount } from '@/lib/banking/connections.service'
+import { checkBankAccountUpdate, setBankAccountSync, updateBankAccount } from '@/lib/banking/connections.service'
 
 const updateSchema = z.object({
   displayName: z.string().trim().max(100).nullable().optional(),
-  /** 512 ledger account of this bank account (null clears it). */
+  /** 512 ledger account of this bank account (null clears it). The HelloAsso account keeps its own (409). */
   ledgerAccountCode: z.string().trim().max(8).nullable().optional(),
   /** Synchronization of this account with its bank (connected accounts only). */
   shouldSync: z.boolean().optional(),
@@ -22,6 +22,7 @@ export const PUT = companyRoute(
   async ({ params, companyId, body }) => {
     const id = params.id as string
     if (body.shouldSync !== undefined) {
+      await checkBankAccountUpdate(id, companyId, body.ledgerAccountCode)
       await setBankAccountSync(companyId, id, body.shouldSync)
       await writeAuditLog('info', body.shouldSync ? 'Bank account sync enabled' : 'Bank account sync disabled', {
         action: body.shouldSync ? 'BANK_ACCOUNT_SYNC_ON' : 'BANK_ACCOUNT_SYNC_OFF',

@@ -223,6 +223,33 @@ export default function BankingPage() {
     </Button>
   )
 
+  /** HelloAsso keeps the 467 account the sync gave it: shown, never chosen. */
+  const ledgerCell = (account: BankAccountRow, name: string, className?: string) => {
+    const label = `Compte comptable de ${name}`
+    const { provider } = account.bankConnection
+    if (provider === 'HELLOASSO') {
+      return (
+        <div>
+          <span className="sr-only">{label}&nbsp;: </span>
+          {account.ledgerAccountCode ? (
+            <span className="font-mono text-xs">{account.ledgerAccountCode}</span>
+          ) : (
+            <span className="text-muted-foreground text-xs">Non associé</span>
+          )}
+        </div>
+      )
+    }
+    return (
+      <LedgerAccountSelect
+        bankAccountId={account.id}
+        value={account.ledgerAccountCode}
+        options={provider === 'STRIPE' ? stripeLedgerAccounts : ledgerAccounts}
+        label={label}
+        className={className}
+      />
+    )
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -359,13 +386,7 @@ export default function BankingPage() {
                         {account.iban ? <div className="font-mono text-xs break-all">{account.iban}</div> : null}
                         <div className="space-y-1.5">
                           <div className="text-muted-foreground text-xs">Compte comptable</div>
-                          <LedgerAccountSelect
-                            bankAccountId={account.id}
-                            value={account.ledgerAccountCode}
-                            options={account.bankConnection.provider === 'STRIPE' ? stripeLedgerAccounts : ledgerAccounts}
-                            label={`Compte comptable de ${name}`}
-                            className="w-full"
-                          />
+                          {ledgerCell(account, name, 'w-full')}
                         </div>
                         {syncCell(account)}
                       </li>
@@ -420,12 +441,7 @@ export default function BankingPage() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <LedgerAccountSelect
-                            bankAccountId={account.id}
-                            value={account.ledgerAccountCode}
-                            options={account.bankConnection.provider === 'STRIPE' ? stripeLedgerAccounts : ledgerAccounts}
-                            label={`Compte comptable de ${name}`}
-                          />
+                          {ledgerCell(account, name)}
                         </TableCell>
                         <TableCell>{syncCell(account)}</TableCell>
                         <TableCell>{renameButton(account, name)}</TableCell>

@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest'
 
 import { operationTypeLabel } from '../operation-type'
+import { operationTypeLabel as transactionsOperationTypeLabel } from '../operation-type-label'
+
+const HELLOASSO_LABELS: Array<[string, string]> = [
+  ['helloasso.donation', 'Don HelloAsso'],
+  ['helloasso.membership', 'Adhésion HelloAsso'],
+  ['helloasso.event', 'Billetterie HelloAsso'],
+  ['helloasso.shop', 'Boutique HelloAsso'],
+  ['helloasso.other', 'Autre paiement HelloAsso'],
+  ['helloasso.refund', 'Remboursement HelloAsso'],
+  ['helloasso.partial_refund', 'Remboursement partiel HelloAsso'],
+]
+
+describe('HelloAsso operation types', () => {
+  it.each(HELLOASSO_LABELS)('names %s in French in Rapprochement', (type, label) => {
+    expect(operationTypeLabel(type)).toBe(label)
+  })
+
+  it.each(HELLOASSO_LABELS)('names %s in French in Transactions', (type, label) => {
+    expect(transactionsOperationTypeLabel(type)).toBe(label)
+  })
+})
 
 describe('operationTypeLabel', () => {
   it('translates the provider codes shown on the reconciliation screen', () => {

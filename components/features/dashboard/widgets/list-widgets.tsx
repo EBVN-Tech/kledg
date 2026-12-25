@@ -19,6 +19,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   REVOLUT: 'Revolut Business',
   PONTO: 'Ponto',
   STRIPE: 'Stripe',
+  HELLOASSO: 'HelloAsso',
   MANUAL: 'Relevés importés',
 }
 

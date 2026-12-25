@@ -10,8 +10,8 @@
  *   valuing them (art. 431-10, art. 211-4 IR3), asked from the treasurer;
  * - "État séparé des avantages et des ressources provenant de l'étranger",
  *   for an association with a worship regime (loi du 9 décembre 1905 art. 21,
- *   art. 434-1): the table of art. 434-3, from the statement of
- *   lib/foreign-resources, never computed again here.
+ *   loi du 2 janvier 1907 art. 4 and 4-1, art. 434-1): the table of art. 434-3,
+ *   from the statement of lib/foreign-resources, never computed again here.
  *
  * A note with nothing to show is left out (art. 410-2, PCG art. 811-6): an
  * association without funds and without 86 / 87 amount keeps its annexe, and

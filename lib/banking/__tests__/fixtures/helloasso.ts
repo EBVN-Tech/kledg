@@ -32,17 +32,26 @@ export function helloAssoPayment(id: number, date: string, items: HelloAssoItem[
   }
 }
 
+/** One row of the export of a payout, in euros (CashoutExportRowModel). */
+export const exportRow = (paymentId: number | null, credit: number | null, debit: number | null = null) => ({ paymentId, credit, debit })
+
 /**
  * Token and payments of HelloAsso: one page holding the `payments` dated from
  * `from` on, as HelloAsso filters on the payment date, then an empty one.
+ * `exports` holds the rows of each payout, by its id; another id answers 404.
  * Returns the URLs read.
  */
-export function stubHelloAsso(payments: () => unknown[]) {
+export function stubHelloAsso(payments: () => unknown[], exports: () => Record<number, unknown[]> = () => ({})) {
   const reads: URL[] = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const url = new URL(String(input))
     if (url.pathname === '/oauth2/token') return Response.json({ access_token: 'token', expires_in: 1800 })
     reads.push(url)
+    const payout = /\/cash-out\/(\d+)\/export$/.exec(url.pathname)
+    if (payout) {
+      const rows = exports()[Number(payout[1])]
+      return rows ? Response.json(rows) : Response.json({}, { status: 404 })
+    }
     const first = !url.searchParams.has('continuationToken')
     const from = Date.parse(url.searchParams.get('from') ?? '')
     const data = first ? payments().filter((payment) => !(Date.parse((payment as { date: string }).date) < from)) : []

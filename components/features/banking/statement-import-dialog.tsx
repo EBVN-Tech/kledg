@@ -189,6 +189,17 @@ export function StatementImportDialog({
 }) {
   // The HelloAsso account is fed by its sync only: the server refuses a statement there
   const accounts = companyAccounts.filter((a) => a.bankConnection.provider !== 'HELLOASSO')
+  let accountHint: string | undefined
+  if (accounts.length < companyAccounts.length) {
+    accountHint = 'Le compte HelloAsso n’est pas proposé\u00a0: sa synchronisation l’alimente.'
+    if (accounts.length === 0) {
+      accountHint +=
+        ' Pour importer un relevé, ajoutez d’abord le compte de votre banque avec «\u00a0Ajouter un compte bancaire\u00a0».'
+    }
+  } else if (accounts.length === 0) {
+    accountHint =
+      'Aucun compte bancaire pour l’instant\u00a0: ajoutez d’abord le compte avec «\u00a0Ajouter un compte bancaire\u00a0», puis importez son relevé.'
+  }
   const [innerOpen, setInnerOpen] = useState(false)
   const { can, denied } = useCompanyAccess()
   const mayImport = can({ banking: ['reconcile'] })
@@ -514,11 +525,7 @@ export function StatementImportDialog({
               label="Compte bancaire"
               htmlFor="statement-account"
               className="min-w-0"
-              hint={
-                accounts.length === 0
-                  ? 'Aucun compte bancaire pour l’instant\u00a0: ajoutez d’abord le compte avec «\u00a0Ajouter un compte bancaire\u00a0», puis importez son relevé.'
-                  : undefined
-              }
+              hint={accountHint}
             >
               <Select
                 value={bankAccountId}

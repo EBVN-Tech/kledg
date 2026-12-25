@@ -293,7 +293,7 @@ describe('HelloAssoConnectDialog: the accounts of the payments', () => {
       expect(picker(name)).toHaveAttribute('placeholder', 'Choisir un compte')
     }
     expect(screen.getByRole('group', { name: 'Comptes des paiements' })).toHaveAccessibleDescription(
-      /Sans compte.*7561 « Cotisations sans contrepartie ».*7562 « Cotisations avec contrepartie »/,
+      /Sans compte.*7561\s«\sCotisations sans contrepartie\s».*7562\s«\sCotisations avec contrepartie\s»/,
     )
     expect(screen.queryByText(/HelloAsso a déjà été connecté/)).not.toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith('/api/accounts?companyId=co-1')

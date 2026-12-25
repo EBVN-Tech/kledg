@@ -8,7 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const router = vi.hoisted(() => ({ push: vi.fn(), back: vi.fn(), refresh: vi.fn() }))
@@ -20,6 +20,12 @@ import { missingRateMessage } from '@/lib/expense-reports/volunteer-mileage-rate
 
 /** Text of an element with every kind of space made plain. */
 const plain = (element: HTMLElement) => (element.textContent ?? '').replace(/[\s\u00a0\u202f]+/g, ' ').trim()
+
+/**
+ * The editor listens for focus and visibility from an effect, which may still be
+ * pending when the refusal shows: run it before sending the event, or it is lost.
+ */
+const runPendingEffects = () => act(async () => {})
 
 const SOURCE = 'décision du bureau du 12/01/2026'
 const CLAIMANTS = [
@@ -139,6 +145,7 @@ describe('ExpenseReportEditor, volunteer trips', () => {
     expect(ratesRequests()).toHaveLength(1)
 
     ratesBody = RATES_2026
+    await runPendingEffects()
     fireEvent(document, new Event('visibilitychange'))
     await waitFor(() => expect(screen.getByTestId('line-outcome')).toHaveTextContent('Indemnité 40,20'))
     expect(ratesRequests()).toHaveLength(2)
@@ -243,7 +250,9 @@ describe('ExpenseReportEditor, volunteer trips', () => {
     ratesBody = { years: [] }
     render(<ExpenseReportEditor companyId="c1" canManage initial={initial('v1', [tripLine()])} />)
     await waitFor(() => expect(screen.getByTestId('line-outcome')).toHaveTextContent('Aucun taux au km'))
+    expect(ratesRequests()).toHaveLength(1)
     ratesBody = RATES_2026
+    await runPendingEffects()
     fireEvent(window, new Event('focus'))
     await waitFor(() => expect(screen.getByTestId('line-outcome')).toHaveTextContent('Indemnité 40,20'))
     expect(ratesRequests()).toHaveLength(2)

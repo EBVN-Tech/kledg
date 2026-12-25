@@ -344,13 +344,14 @@ async function syncTransactions(
  * First day of HelloAsso payments to read. HelloAsso filters on the payment
  * date, and a payment made before the cutover may be paid out after it: until
  * a read of this connection succeeded, from 12 months before the cutover.
- * Then `usual`, never later than the last successful read of the account
- * (Integration.lastSyncAt also moves when a sync fails).
+ * Then from 12 months before the last successful read of the account, so that
+ * a refund made while nothing was read is seen (Integration.lastSyncAt also
+ * moves when a sync fails), or from `usual` when that is earlier.
  */
 function helloAssoSince(cutover: string, connectionSyncedAt: Date | null, accountSyncedAt: Date | null, usual: Date): Date {
   if (!connectionSyncedAt || !accountSyncedAt) return twelveMonthsBefore(isoDateToUtc(cutover))
-  const lastRead = todayUtc(accountSyncedAt)
-  return lastRead < usual ? lastRead : usual
+  const beforeLastRead = twelveMonthsBefore(todayUtc(accountSyncedAt))
+  return beforeLastRead < usual ? beforeLastRead : usual
 }
 
 /** SYNC_MAX_DAYS (1 to 3650), else 90. */

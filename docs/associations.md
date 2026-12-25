@@ -146,7 +146,7 @@ Limites : une association créée avant ces règles n'en reçoit pas (pas de mig
 - Association qui a un secteur lucratif imposé à l'impôt sur les sociétés : non gérée, l'IS dit « non soumise » pour toute association (BOI-IS-CHAMP-10-50-10-10).
 - Revenus patrimoniaux imposés à taux réduit (CGI art. 206, 5 ; BOI-IS-CHAMP-30-70) : non gérés.
 - Membres : « Membres » garde son sens (les utilisateurs de l'application). Kledg ne modélise pas les membres de l'association.
-- États associatifs : le bilan, le compte de résultat (bloc des contributions volontaires en nature compris) et l'annexe (deux notes associatives) suivent le règlement ANC 2018-06 ; le compte d'emploi des ressources n'est pas construit.
+- États associatifs : le bilan, le compte de résultat (bloc des contributions volontaires en nature compris) et l'annexe (notes associatives, dont l'état séparé des ressources de l'étranger avec un régime de culte) suivent le règlement ANC 2018-06 ; le compte d'emploi des ressources n'est pas construit.
 - Fonds dédiés : pas de transferts ni de remboursements entre fonds (art. 132-4) ni aux financeurs, montrés à 0,00 € dans l'annexe ; pas d'étalement d'un fonds sur l'amortissement d'une immobilisation.
 - Contributions volontaires en nature : pas de barème de valorisation (la base est celle de l'association, art. 431-10), et pas de modification d'une contribution saisie : un brouillon se corrige ou se supprime comme toute écriture.
 - Compte d'emploi des ressources : hors périmètre tant qu'EBVN n'y est pas tenue.

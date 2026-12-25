@@ -57,7 +57,7 @@ function NoteBlock({ block, statement = false }: { block: Block; statement?: boo
             <TableHeader>
               <TableRow>
                 {block.columns.map((c, i) => (
-                  <TableHead key={c} numeric={block.numeric?.includes(i)} className={statement ? 'whitespace-normal' : undefined}>
+                  <TableHead key={c} numeric={block.numeric?.includes(i)} className={statement ? 'py-2 whitespace-normal' : undefined}>
                     {c}
                   </TableHead>
                 ))}

@@ -334,12 +334,17 @@ describe('AnnexePage, resources received from abroad', () => {
     stubApi(worshipView([gift], {}, { participations: { rows: [participation], unattributedCents: 0 } }))
     render(<AnnexePage companyId="acme" />)
     const card = within(await statementCard())
-    for (const header of card.getAllByRole('columnheader')) expect(header).not.toHaveClass('whitespace-nowrap')
+    // Headers on several lines keep room above and below
+    for (const header of card.getAllByRole('columnheader')) {
+      expect(header).not.toHaveClass('whitespace-nowrap')
+      expect(header).toHaveClass('py-2')
+    }
     const [, row] = card.getAllByRole('row')
     const unwrapped = within(row).getAllByRole('cell').map((cell) => cell.classList.contains('whitespace-nowrap'))
     // Date (second column) and amount (last)
     expect(unwrapped).toEqual([false, true, false, false, false, false, true])
     const other = within(await cardOf(/Filiales et participations$/))
     for (const cell of [...other.getAllByRole('columnheader'), ...other.getAllByRole('cell')]) expect(cell).toHaveClass('whitespace-nowrap')
+    for (const header of other.getAllByRole('columnheader')) expect(header).not.toHaveClass('py-2')
   })
 })

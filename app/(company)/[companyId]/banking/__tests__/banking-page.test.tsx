@@ -80,7 +80,13 @@ const ACCOUNTS = [
   account('a6', 'Compte en pause', { shouldSync: false }),
 ]
 
+const QONTO = { id: 'bc-a1', provider: 'QONTO', status: 'active', integration: { id: 'i1', provider: 'QONTO', status: 'active', name: 'Qonto' }, bankAccounts: [] }
+const HELLOASSO = { id: 'bc-h', provider: 'HELLOASSO', status: 'active', integration: { id: 'i2', provider: 'HELLOASSO', status: 'active', name: 'HelloAsso' }, bankAccounts: [] }
+const DISCONNECTED_HELLOASSO = { ...HELLOASSO, status: 'inactive', integration: null }
+
 let accounts: ReturnType<typeof account>[]
+let connections: unknown[]
+let payouts: unknown[]
 let syncReply: { status: number; body: unknown }
 let syncPause: { reason: string; link?: { label: string; href: string } } | null
 let fetchMock: ReturnType<typeof vi.fn>
@@ -93,11 +99,14 @@ beforeEach(() => {
   syncReply = { status: 200, body: { success: true, totalItemsSynced: 3, errors: [] } }
   syncPause = null
   accounts = ACCOUNTS
+  connections = [QONTO]
+  payouts = []
   fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     const method = init?.method ?? 'GET'
     if (url.pathname === '/api/banking/accounts') return respond(200, { accounts })
-    if (url.pathname === '/api/banking/connections') return respond(200, { connections: [{ id: 'bc-a1', provider: 'QONTO', status: 'active', integration: { id: 'i1', provider: 'QONTO', status: 'active', name: 'Qonto' }, bankAccounts: [] }], syncPause })
+    if (url.pathname === '/api/banking/connections') return respond(200, { connections, syncPause })
+    if (url.pathname === '/api/banking/helloasso/payouts') return respond(200, { payouts })
     if (method === 'POST' && url.pathname === '/api/integrations/sync') return respond(syncReply.status, syncReply.body)
     if (method === 'PUT' && url.pathname === '/api/banking/accounts/a1') return respond(200, { ok: true })
     return respond(404, { error: 'unexpected' })
@@ -247,5 +256,63 @@ describe('banking page', () => {
     expect(screen.getByRole('note')).toHaveTextContent("Votre rôle (Comptable) permet de consulter les comptes, d'importer des relevés et de synchroniser les banques connectées.")
     expect(screen.getByRole('note')).toHaveTextContent("(nom, compte comptable, synchronisation, clé d'accès)")
     expect(screen.getByRole('button', { name: /Synchroniser/ })).toBeEnabled()
+  })
+
+  describe('HelloAsso payouts', () => {
+    const helloAsso = account('h', 'HelloAsso', { ledgerAccountCode: '467150', bankConnection: { id: 'bc-h', provider: 'HELLOASSO', status: 'active' } })
+    const payout = { id: 'p1', externalId: '1', paidOn: '2026-12-15', status: 'to_check', expected: 320, booked: 290, received: 320 }
+    const payoutRequests = () =>
+      fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/banking/helloasso/payouts'))
+    const card = () => screen.queryByText('Versements HelloAsso')
+
+    it('shows nothing and reads nothing without a HelloAsso connection', async () => {
+      render(<BankingPage />)
+      await screen.findByRole('list', { name: 'Comptes bancaires' })
+
+      expect(card()).not.toBeInTheDocument()
+      expect(payoutRequests()).toEqual([])
+    })
+
+    it('lists the payouts last on the page, naming the account of HelloAsso', async () => {
+      accounts = [...ACCOUNTS, helloAsso]
+      connections = [QONTO, HELLOASSO]
+      payouts = [payout]
+      render(<BankingPage />)
+
+      const list = await screen.findByRole('list', { name: 'Versements HelloAsso' })
+      expect(list).toHaveTextContent('contrôlez le compte 467150 dans Lettrage')
+      const accountsList = screen.getByRole('list', { name: 'Comptes bancaires' })
+      expect(accountsList.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(payoutRequests()).toEqual(['/api/banking/helloasso/payouts?companyId=c1'])
+    })
+
+    it('names the account 467100 when the page holds no HelloAsso account', async () => {
+      connections = [HELLOASSO]
+      payouts = [payout]
+      render(<BankingPage />)
+
+      expect(await screen.findByRole('list', { name: 'Versements HelloAsso' })).toHaveTextContent('contrôlez le compte 467100 dans Lettrage')
+    })
+
+    it('reads the payouts again after the page reloads its accounts', async () => {
+      const user = userEvent.setup()
+      accounts = [helloAsso]
+      connections = [HELLOASSO]
+      payouts = [payout]
+      render(<BankingPage />)
+      await screen.findByRole('list', { name: 'Versements HelloAsso' })
+
+      await user.click(screen.getByRole('button', { name: 'Synchroniser' }))
+
+      await waitFor(() => expect(payoutRequests()).toHaveLength(2))
+    })
+
+    it('shows no card for a disconnected HelloAsso without payouts', async () => {
+      connections = [DISCONNECTED_HELLOASSO]
+      render(<BankingPage />)
+      await waitFor(() => expect(payoutRequests()).toHaveLength(1))
+
+      expect(card()).not.toBeInTheDocument()
+    })
   })
 })

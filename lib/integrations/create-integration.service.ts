@@ -126,7 +126,7 @@ async function createIntegrationInTx(
   const existing = await tx.integration.count({ where: { companyId, provider, type: 'BANKING' } })
   if (existing > 0) {
     throw new ConflictError(
-      `${BANK_PROVIDER_LABELS[provider] ?? provider} est déjà connecté pour cette société : modifiez la connexion existante.`,
+      `${BANK_PROVIDER_LABELS[provider] ?? provider} est déjà connecté pour cette société : modifiez la connexion existante.`,
     )
   }
   if (helloAsso) {

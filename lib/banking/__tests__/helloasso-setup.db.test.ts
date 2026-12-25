@@ -29,6 +29,7 @@ const available = await testDatabaseAvailable()
 type Prisma = typeof import('@/lib/prisma').prisma
 let prisma: Prisma
 let connectRoute: typeof import('@/app/api/integrations/route').POST
+let ensureConnection: typeof import('@/lib/integrations/ensure-connection.service').ensureConnection
 let connectionsRoute: typeof import('@/app/api/banking/connections/route').GET
 let disconnectConnection: typeof import('@/lib/banking/connections.service').disconnectConnection
 let setUpHelloAssoBooks: typeof import('@/lib/banking/helloasso-setup.service').setUpHelloAssoBooks
@@ -94,6 +95,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
     ;({ reconcileTransactions } = await import('@/lib/transactions/bulk-transactions.service'))
     ;({ disconnectConnection } = await import('@/lib/banking/connections.service'))
     ;({ GET: connectionsRoute } = await import('@/app/api/banking/connections/route'))
+    ;({ ensureConnection } = await import('@/lib/integrations/ensure-connection.service'))
   }, 60_000)
 
   beforeEach(async () => {
@@ -474,6 +476,25 @@ describe.skipIf(!available)('HelloAsso setup', () => {
 
       expect(await helloAssoConnections()).toEqual([{ id: listed.id, integrationId: body.integration.id }])
       expect(await prisma.bankAccount.count({ where: { bankConnectionId: listed.id } })).toBe(1)
+    })
+
+    it('keeps one connection per provider, with its login, linked to the integration it is ensured for', async () => {
+      const integration = (name: string) =>
+        prisma.integration.create({
+          data: { companyId: association.company, provider: 'QONTO', type: 'BANKING', name, credentials: { login: 'acme-1234' } },
+        })
+      const first = await ensureConnection(await integration('first'))
+      const renewed = await integration('renewed')
+
+      const second = await ensureConnection(renewed)
+
+      expect(second.id).toBe(first.id)
+      expect(
+        await prisma.bankConnection.findMany({
+          where: { companyId: association.company, provider: 'QONTO' },
+          select: { integrationId: true, login: true },
+        }),
+      ).toEqual([{ integrationId: renewed.id, login: 'acme-1234' }])
     })
 
     it('links the existing connection to the new integration on a reconnection, before any sync', async () => {

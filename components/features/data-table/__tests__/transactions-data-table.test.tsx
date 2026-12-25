@@ -296,6 +296,77 @@ describe('TransactionsDataTable', () => {
       expect(screen.queryByText('1 transaction n\'a pas été supprimée')).not.toBeInTheDocument()
     })
 
+    /** Lets the closing dialog give the focus back before reading it. */
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+    it('gives the message the focus after a toolbar action', async () => {
+      answer({ reconciled: 0, failed: 1, errors: refused(['h1'], HELLOASSO) })
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+
+      await tick(user, 'h1')
+      await user.click(screen.getByRole('button', { name: 'Rapprocher (1)' }))
+
+      const alert = await screen.findByRole('alert')
+      await settled()
+      expect(alert).toHaveFocus()
+      expect(alert).toHaveClass('scroll-mt-20')
+    })
+
+    it('gives the message the focus once the dialog of « Supprimer » is closed', async () => {
+      answer({ deleted: 0, failed: 1, errors: refused(['h1'], HELLOASSO) })
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+
+      await tick(user, 'h1')
+      await remove(user)
+
+      const alert = await screen.findByRole('alert')
+      await settled()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(alert).toHaveFocus()
+    })
+
+    it('reaches the reasons then « Masquer le message » by Tab, which hides it and goes back to the selection', async () => {
+      answer({ deleted: 0, failed: 2, errors: [...refused(['h1'], HELLOASSO), ...refused(['r1'], RECONCILED)] })
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+      await tick(user, 'h1', 'r1')
+      await remove(user)
+      const alert = await screen.findByRole('alert')
+      await settled()
+
+      await user.tab()
+      expect(within(alert).getByRole('region', { name: 'Raisons' })).toHaveFocus()
+      await user.tab()
+      const hide = within(alert).getByRole('button', { name: 'Masquer le message' })
+      expect(hide).toHaveFocus()
+      expect(hide).toHaveAttribute('title', 'Masquer le message')
+      await user.keyboard('{Enter}')
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByText('2 transactions sélectionnées')).toHaveFocus()
+      expect(ticked()).toEqual(['h1', 'r1'])
+    })
+
+    it('wraps the title and scrolls a hundred reasons apart from the title and the last line', async () => {
+      const entries = Array.from({ length: 100 }, (_, i) => ({ transactionId: `e${i}`, error: `Écriture ${i} validée` }))
+      answer({ unreconciled: 1, failed: 100, errors: entries })
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+
+      await tick(user, 'r1')
+      await user.click(screen.getByRole('button', { name: 'Annuler le rapprochement (1)' }))
+
+      const title = await screen.findByText("Le rapprochement de 100 transactions n'a pas été annulé")
+      expect(title).toHaveClass('line-clamp-none')
+      const reasons = screen.getByRole('region', { name: 'Raisons' })
+      expect(within(reasons).getAllByRole('listitem')).toHaveLength(100)
+      expect(reasons).toHaveClass('max-h-60', 'overflow-y-auto')
+      expect(reasons).not.toContainElement(title)
+      expect(reasons).not.toContainElement(screen.getByText('Le rapprochement de 1 transaction a été annulé.'))
+    })
+
     it('behaves as a full success when the answer carries no error', async () => {
       answer({ deleted: 2, failed: 0 })
       const user = userEvent.setup()

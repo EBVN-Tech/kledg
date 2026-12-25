@@ -38,7 +38,7 @@ describe('foreign resources page', () => {
     expect(within(await table()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
       'Date', 'Personnalité juridique', 'Nature', 'Direct ou indirect', 'Mode de paiement', 'Montant', 'Actions',
     ])
-    expect(groups.map((g) => plain(g.textContent).split(' ')[0])).toEqual(['États-Unis', 'Suisse', 'Total'])
+    expect(groups.map((g) => within(g).getAllByRole('row')[0].firstElementChild?.textContent)).toEqual(['États-Unis', 'Suisse', 'Total général'])
     const swiss = within(groups[1]).getAllByRole('row')
     expect(rowText(swiss[1])).toContain('10/03/2026 | Autre personne morale | Don | Direct | Virement bancaire | 500,00 €')
     expect(rowText(swiss[2])).toContain('Du 01/04/2026 au 30/06/2026 | Personne physique | Libéralité ou mise à disposition de biens immobiliers | Indirect | -Sans mode de paiement | 1 200,00 €')

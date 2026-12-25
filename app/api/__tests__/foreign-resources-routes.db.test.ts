@@ -302,6 +302,18 @@ describe.skipIf(!available)('foreign resources routes (PostgreSQL)', () => {
     })
   })
 
+  describe('a change while its draft is deleted', () => {
+    it('either lands before the deletion or answers 404, never a deadlock', async () => {
+      for (let run = 0; run < 8; run++) {
+        const draft = await newEntry(asso, year, `${30 + run}`, 1000)
+        const id = await created(gift({ entryId: draft }))
+        const [changed] = await Promise.all([patch(id, { country: 'DE' }), lifecycle.deleteDraftEntry(asso, draft)])
+        expect([200, 404], `run ${run}`).toContain(changed.status)
+        expect(await prisma.foreignResource.findUnique({ where: { id } })).toBeNull()
+      }
+    })
+  })
+
   describe('editing a draft that holds records', () => {
     /** PATCH /api/entries/[id] by the accountant: the draft rewritten for `euros`, in `fiscalYearId`. */
     async function rewrite(entryId: string, euros: number, options: { fiscalYearId?: string; date?: string; status?: 'validated' } = {}) {

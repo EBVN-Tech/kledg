@@ -1,8 +1,9 @@
 /**
  * Table foreign_resources (migration 20270129090000_foreign_resources): the
  * database holds the closed lists, a country of two letters, an amount above
- * 0 and a fiscal year of the same company, whatever writes to it. Its row
- * level security is checked by lib/rls/__tests__.
+ * 0, a fiscal year of the same company, and the records of an entry against
+ * its lines, whatever writes to it. Its row level security is checked by
+ * lib/rls/__tests__.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -32,7 +33,7 @@ describe.skipIf(!available)('table foreign_resources (PostgreSQL)', () => {
   let db: Client
   let ids = 0
 
-  const insert = (over: Partial<typeof VALID> = {}) => {
+  const insert = (over: Partial<typeof VALID> & { entryId?: string } = {}) => {
     const row: Record<string, unknown> = { id: `r-${++ids}`, date: '2026-03-01', updatedAt: new Date(), ...VALID, ...over }
     const columns = Object.keys(row)
     return db.query(
@@ -52,6 +53,10 @@ describe.skipIf(!available)('table foreign_resources (PostgreSQL)', () => {
         [year, company],
       )
     }
+    await db.query(`INSERT INTO "journals" ("id", "companyId", "code", "label", "updatedAt") VALUES ('fr-journal', 'fr-company', 'BQ', 'Banque', now())`)
+    await db.query(
+      `INSERT INTO "accounts" ("id", "companyId", "fiscalYearId", "code", "label", "updatedAt") VALUES ('fr-account', 'fr-company', 'fr-year', '512000', 'Banque', now())`,
+    )
   }, 60_000)
 
   afterAll(async () => {
@@ -78,5 +83,57 @@ describe.skipIf(!available)('table foreign_resources (PostgreSQL)', () => {
 
   it('refuses the fiscal year of another company', async () => {
     await expect(insert({ fiscalYearId: 'fr-other-year' })).rejects.toMatchObject({ constraint: 'foreign_resources_fiscalYearId_companyId_fkey' })
+  })
+
+  /** A draft entry of 100,00 € at the debit, on two lines of 60 and 40. */
+  async function draft(id: string) {
+    await db.query(
+      `INSERT INTO "accounting_entries" ("id", "entryNumber", "date", "journalId", "companyId", "fiscalYearId", "updatedAt")
+       VALUES ($1, $1, '2026-03-01', 'fr-journal', 'fr-company', 'fr-year', now())`,
+      [id],
+    )
+    for (const [line, debit, credit] of [['a', 60, 0], ['b', 40, 0], ['c', 0, 100]] as const) {
+      await db.query(
+        `INSERT INTO "entry_lines" ("id", "accountingEntryId", "accountingEntryNumber", "accountId", "accountFiscalYearId", "debit", "credit", "updatedAt")
+         VALUES ($1, $2, $2, 'fr-account', 'fr-year', $3, $4, now())`,
+        [`${id}-${line}`, id, debit, credit],
+      )
+    }
+    return id
+  }
+
+  it('refuses any write that lowers the debit of an entry below its records', async () => {
+    const entryId = await draft('fr-lowered')
+    await insert({ entryId, amount: '60.00' })
+    const refused = { message: expect.stringContaining('KLEDG_INVALID_ENTRY') }
+    await expect(db.query(`UPDATE "entry_lines" SET "debit" = 1 WHERE "id" = 'fr-lowered-a'`)).rejects.toMatchObject(refused)
+    await expect(db.query(`DELETE FROM "entry_lines" WHERE "id" = 'fr-lowered-a'`)).rejects.toMatchObject(refused)
+    // 60,00 € left at the debit: the record still fits
+    await expect(db.query(`DELETE FROM "entry_lines" WHERE "id" = 'fr-lowered-b'`)).resolves.toMatchObject({ rowCount: 1 })
+  })
+
+  it('waits for a record being written before judging a deleted line', async () => {
+    const entryId = await draft('fr-racing')
+    const writer = new Client({ connectionString: url })
+    await writer.connect()
+    try {
+      // As the service does: the entry locked, then the record inserted
+      await writer.query('BEGIN')
+      await writer.query(`SELECT 1 FROM "accounting_entries" WHERE "id" = $1 FOR UPDATE`, [entryId])
+      await writer.query(
+        `INSERT INTO "foreign_resources" ("id", "companyId", "fiscalYearId", "entryId", "country", "contributorKind", "nature", "channel", "date", "amount", "updatedAt")
+         VALUES ('r-racing', 'fr-company', 'fr-year', $1, 'CH', 'legal_person', 'kind_goods', 'direct', '2026-03-01', 100, now())`,
+        [entryId],
+      )
+      const deletion = db.query(`DELETE FROM "entry_lines" WHERE "id" = 'fr-racing-a'`).then(
+        () => 'deleted',
+        (error: Error) => error.message,
+      )
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await writer.query('COMMIT')
+      await expect(deletion).resolves.toContain('KLEDG_INVALID_ENTRY')
+    } finally {
+      await writer.end()
+    }
   })
 })

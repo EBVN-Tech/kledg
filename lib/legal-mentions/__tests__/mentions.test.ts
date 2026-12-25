@@ -29,6 +29,21 @@ describe('legalMentions', () => {
     expect(legalMentions({ ...SASU, legalType: 'EURL' }).legalForm).toBe('SARL')
   })
 
+  it('asks an association neither the RCS, nor a capital, nor a SIREN it may not have (R123-237 binds a registered person)', () => {
+    const association: LegalMentionsInput = { ...SASU, name: 'Les Amis du Jardin', legalType: 'ASSOCIATION', shareCapitalCents: null, rcsCity: null, vatNumber: null, franchise: true }
+    const m = legalMentions(association)
+    expect(m.missing).toEqual([])
+    expect(m.legalInfo).toBe('Association, SIREN 930 000 120')
+    expect(m.texts.documents.split('\n')).toEqual(['Les Amis du Jardin, Association', 'SIREN 930 000 120', `Siège social${NB}: 12 rue de la Paix, 75002 Paris`])
+    expect(m.texts.website).not.toMatch(/RCS|\[/)
+    expect(m.texts.publisher).not.toMatch(/RCS|Capital|Immatriculation/)
+
+    const withoutSiren = legalMentions({ ...association, siren: null })
+    expect(withoutSiren.complete).toBe(true)
+    expect(withoutSiren.legalInfo).toBe('Association')
+    expect(withoutSiren.texts.documents).not.toMatch(/SIREN|\[/)
+  })
+
   it('lists what is missing with the article that requires it, and leaves placeholders in the texts', () => {
     const m = legalMentions({ ...SASU, shareCapitalCents: null, rcsCity: '  ', seat: null, vatNumber: null })
     expect(m.complete).toBe(false)

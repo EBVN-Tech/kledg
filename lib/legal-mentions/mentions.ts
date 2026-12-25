@@ -130,7 +130,7 @@ const trimmed = (value: string | null | undefined) => (value && value.trim() ? v
  */
 const PAPERS_FORMS: Record<string, PapersLegalForm> = { SAS: 'SAS', SASU: 'SASU', SARL: 'SARL', EURL: 'EURL', SA: 'SA', SCA: 'SCA', SNC: 'SNC', SCS: 'SCS', SELARL: 'SARL', SELAS: 'SAS' }
 /** Forms the article does not name: their own tag next to the name (Kledg's, lib/companies/legal-forms). */
-const OUTSIDE_ARTICLE = new Set(['SELARL', 'SELAS', 'SCI'])
+const OUTSIDE_ARTICLE = new Set(['SELARL', 'SELAS', 'SCI', 'ASSOCIATION'])
 
 function formOf(legalType: string | null, law: { legalForm: { words: string; initials: string } | null }): { initials: string | null; words: string | null } {
   if (legalType && OUTSIDE_ARTICLE.has(legalType)) return { initials: legalFormTag(legalType), words: legalFormName(legalType)?.toLowerCase() ?? null }
@@ -145,10 +145,13 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
   const R123_237 = law.sources.find((s) => s.label.includes('R123-237')) as LawSource
   const R123_238 = law.sources.find((s) => s.label.includes('R123-238')) as LawSource
   const form = { ...formOf(input.legalType, law), capitalRequired: law.capitalRequired }
+  // R123-237 binds a person registered at the RCS: an association (loi du 1er juillet 1901) is not, so its papers ask
+  // for no RCS and no SIREN (only an association that employs, is taxed or receives public money has one)
+  const registered = input.legalType !== 'ASSOCIATION'
   const name = input.name.trim()
   const siren = input.siren && SIREN.test(input.siren) ? formatSiren(input.siren) : null
   const rcsCity = trimmed(input.rcsCity)
-  const registry = rcsCity ? `${law.registryWord} ${rcsCity}` : null
+  const registry = registered && rcsCity ? `${law.registryWord} ${rcsCity}` : null
   const capital = law.capitalStatedCents !== null && law.capitalStatedCents > 0 ? `au capital de ${capitalText(law.capitalStatedCents, law.capitalRoundingDownAllowed)}` : null
   const seat = input.seat && trimmed(input.seat.street) && trimmed(input.seat.postalCode) && trimmed(input.seat.city) ? seatText(input.seat) : null
   const vatNumber = trimmed(input.vatNumber)
@@ -158,8 +161,8 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
   if (!name) miss('name', 'la dénomination sociale', R123_238)
   if (!form.initials) miss('legalType', 'la forme juridique', R123_238)
   if (form.capitalRequired && !capital) miss('shareCapital', 'le montant du capital social', R123_238)
-  if (law.documents.includes('siren') && !siren) miss('siren', 'le numéro SIREN', R123_237)
-  if (law.documents.includes('rcs') && !registry) miss('rcsCity', 'la ville du greffe d’immatriculation (RCS)', R123_237)
+  if (registered && law.documents.includes('siren') && !siren) miss('siren', 'le numéro SIREN', R123_237)
+  if (registered && law.documents.includes('rcs') && !registry) miss('rcsCity', 'la ville du greffe d’immatriculation (RCS)', R123_237)
   if (law.documents.includes('seat') && !seat) miss('seat', 'l’adresse du siège social', R123_237)
   if (!input.franchise && !vatNumber) miss('vatNumber', 'le numéro de TVA intracommunautaire', MENTION_SOURCES.CGI_242_NONIES_A, 'invoices')
 
@@ -170,23 +173,25 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
   const liquidation = law.documents.includes('liquidation') ? LIQUIDATION_MENTION : null
   const legalInfo = [formAndCapital, registration, liquidation].filter(Boolean).join(', ') || null
 
-  const identity = [name, formAndCapital].filter(Boolean).join(', ')
   const placeholder = (text: string | null, what: string) => text ?? `[${what}]`
+  // The SIREN with the RCS of a registered person; the SIREN alone of an association, no line without one
+  const registrationLine = registered ? `${placeholder(siren, 'SIREN')} ${placeholder(registry, 'RCS et ville du greffe')}` : registration
+  const identity = [name, formAndCapital].filter(Boolean).join(', ')
   const documents = [
     identity || placeholder(null, 'dénomination sociale'),
     form.initials ? null : placeholder(null, 'forme juridique'),
     form.capitalRequired && !capital ? placeholder(null, 'capital social') : null,
-    `${placeholder(siren, 'SIREN')} ${placeholder(registry, 'RCS et ville du greffe')}`,
+    registrationLine,
     `Siège social : ${placeholder(seat, 'adresse du siège social')}`,
     liquidation ? capitalise(liquidation) : null,
   ].filter((l): l is string => l !== null)
   // The website: "RCS" and the city with the SIREN (R123-237, 1° and 2°), and the seat (3°); the 5°, 8° and 9° concern foreign companies, EIRL and EI
-  const websiteLine: Partial<Record<BusinessPaperMention, string>> = {
-    siren: `${placeholder(siren, 'SIREN')} ${placeholder(registry, 'RCS et ville du greffe')}`,
+  const websiteLine: Partial<Record<BusinessPaperMention, string | null>> = {
+    siren: registrationLine,
     seat: `Siège social : ${placeholder(seat, 'adresse du siège social')}`,
   }
   const website = [name || placeholder(null, 'dénomination sociale'), ...law.website.flatMap((m) => (websiteLine[m] ? [websiteLine[m]] : []))]
-  const publisher = publisherNotice(asOf, { name, seat, phone: trimmed(input.phone), registration, capital: capitalCents === undefined ? null : capitalText(capitalCents, false), placeholder })
+  const publisher = publisherNotice(asOf, { registered, name, seat, phone: trimmed(input.phone), registration, capital: capitalCents === undefined ? null : capitalText(capitalCents, false), placeholder })
   const invoices = input.franchise ? 'TVA non applicable (franchise en base) : pas de numéro de TVA à indiquer.' : `N° de TVA intracommunautaire : ${placeholder(vatNumber, 'numéro de TVA')}`
 
   return {
@@ -215,13 +220,14 @@ export function legalMentions(input: LegalMentionsInput): LegalMentions {
  * capital, the director of the publication and its host's name, address and
  * phone. One line per item, in the order of the law; a value Kledg does not
  * hold stays between brackets. The editor in chief and the providers storing
- * data for the site are optional (no such fact in Kledg): left out.
+ * data for the site are optional (no such fact in Kledg): left out. An
+ * association is not registered at the RCS.
  */
 function publisherNotice(
   asOf: string,
-  v: { name: string; seat: string | null; phone: string | null; registration: string | null; capital: string | null; placeholder: (text: string | null, what: string) => string },
+  v: { registered: boolean; name: string; seat: string | null; phone: string | null; registration: string | null; capital: string | null; placeholder: (text: string | null, what: string) => string },
 ): { text: string; sources: LawSource[] } | null {
-  const law = websitePublisherNotice({ asOf, legalPerson: true, registered: true })
+  const law = websitePublisherNotice({ asOf, legalPerson: true, registered: v.registered })
   if (!law.applicable) return null
   const p = v.placeholder
   const line: Record<PublisherNoticeItem, string> = {

@@ -375,6 +375,8 @@ exist for counts and tags.
 `sonner`, bottom right, with a close button. Success toasts are short
 statements of the result ("Société supprimée"), errors say what failed and
 what to try. Do not toast what is already visible on screen.
+A bulk action that leaves items out says why in an `Alert` above the list,
+not in a toast, and keeps the refused items selected.
 
 ## Inline help and docs
 

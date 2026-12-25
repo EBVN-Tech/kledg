@@ -11,6 +11,7 @@
 
 import { logger } from '@/lib/logger'
 import { bankVatInEuros } from '@/lib/banking/bank-vat'
+import { HELLOASSO_OPERATION_LABELS, operationTypeLabel } from '@/lib/banking/operation-type-label'
 import { toCents } from '@/lib/utils/money'
 
 export interface Account {
@@ -324,7 +325,7 @@ const TEXT_OPERATORS = [
   { value: 'regex', label: 'Expression régulière' },
 ]
 
-export const CONDITION_VALUE_OPTIONS: Record<string, Array<{ value: string; label: string }>> = {
+const CONDITION_VALUE_OPTIONS: Record<string, Array<{ value: string; label: string }>> = {
   side: [
     { value: 'debit', label: 'Débit' },
     { value: 'credit', label: 'Crédit' },
@@ -345,6 +346,25 @@ export const CONDITION_VALUE_OPTIONS: Record<string, Array<{ value: string; labe
     { value: 'sepa', label: 'SEPA' },
     { value: 'check', label: 'Chèque' },
   ],
+}
+
+/** No rule applies to a refund, so the refund types are never offered. */
+const HELLOASSO_CONDITION_OPTIONS = Object.entries(HELLOASSO_OPERATION_LABELS)
+  .filter(([type]) => !type.endsWith('refund'))
+  .map(([value, label]) => ({ value, label }))
+
+/**
+ * The choices of a condition picked in a list, or null for a typed value.
+ * HelloAsso types are offered to an association only. A saved value missing
+ * from the choices is added at the end, so it stays shown and selected.
+ */
+export function conditionValueOptions(conditionType: string, value: string, isAssociation: boolean) {
+  const base = CONDITION_VALUE_OPTIONS[conditionType]
+  if (!base) return null
+  const isOperationType = conditionType === 'operationType'
+  const options = isOperationType && isAssociation ? [...base, ...HELLOASSO_CONDITION_OPTIONS] : base
+  if (!value || options.some((o) => o.value === value)) return options
+  return [...options, { value, label: isOperationType ? operationTypeLabel(value) : value }]
 }
 
 export function operatorsOf(conditionType: string) {
@@ -379,7 +399,7 @@ export function describeCondition(condition: Condition): string | null {
   const type = CONDITION_TYPES.find((t) => t.value === condition.conditionType)?.label ?? condition.conditionType
   const operator = operatorsOf(condition.conditionType).find((o) => o.value === condition.operator)?.label
   if (!condition.value) return null
-  const options = CONDITION_VALUE_OPTIONS[condition.conditionType]
+  const options = conditionValueOptions(condition.conditionType, condition.value, false)
   const value = options?.find((o) => o.value === condition.value)?.label ?? condition.value
   const subject = type.replace(' (débit/crédit)', '')
   if (condition.operator === 'between') {

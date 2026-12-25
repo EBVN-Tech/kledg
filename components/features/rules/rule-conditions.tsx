@@ -6,13 +6,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useCompanyLegalType } from '@/hooks/use-company-legal-type'
 import { compileRulePattern } from '@/lib/transactions/rule-regex'
 import { cn } from '@/lib/utils'
 import {
   CONDITION_TYPES,
-  CONDITION_VALUE_OPTIONS,
   LIST_CONDITION_TYPES,
   conditionPlaceholder,
+  conditionValueOptions,
   describeCondition,
   operatorsOf,
   type Condition,
@@ -33,15 +34,20 @@ import { RuleSection } from './rule-section'
 export const CONDITION_COLUMNS = 'sm:grid-cols-[12rem_11rem_minmax(0,1fr)_2.25rem]'
 
 export function RuleConditions({
+  companyId,
   conditions,
   onChange,
   patternIssue,
 }: {
+  companyId: string
   conditions: Condition[]
   onChange: (conditions: Condition[]) => void
   /** Saved regex the matcher refuses (GET /api/transaction-rules patternIssues). */
   patternIssue?: string
 }) {
+  // Loading or failed: the usual choices only, the list still works
+  const isAssociation = useCompanyLegalType(companyId).legalType === 'ASSOCIATION'
+
   const update = (id: string, updates: Partial<Condition>) =>
     onChange(conditions.map((c) => (c.id === id ? { ...c, ...updates } : c)))
 
@@ -126,7 +132,12 @@ export function RuleConditions({
                   </Select>
 
                   <div className="col-start-1 min-w-0 sm:col-start-auto">
-                    <ConditionValue condition={condition} n={n} onChange={(updates) => update(condition.id, updates)} />
+                    <ConditionValue
+                      condition={condition}
+                      n={n}
+                      isAssociation={isAssociation}
+                      onChange={(updates) => update(condition.id, updates)}
+                    />
                   </div>
 
                   <Button
@@ -163,13 +174,15 @@ export function RuleConditions({
 function ConditionValue({
   condition,
   n,
+  isAssociation,
   onChange,
 }: {
   condition: Condition
   n: number
+  isAssociation: boolean
   onChange: (updates: Partial<Condition>) => void
 }) {
-  const options = CONDITION_VALUE_OPTIONS[condition.conditionType]
+  const options = conditionValueOptions(condition.conditionType, condition.value, isAssociation)
   const isAmount = condition.conditionType === 'amount'
   if (options) {
     return (

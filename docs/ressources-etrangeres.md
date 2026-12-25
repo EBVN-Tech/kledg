@@ -1,6 +1,6 @@
 # Ressources reçues de l'étranger (association qui exerce un culte)
 
-Une association qui exerce un culte joint à son annexe un état séparé des avantages et des ressources provenant de l'étranger. Kledg enregistre les mentions de chaque ressource ; la saisie et le tableau de l'annexe ne sont pas encore dans l'interface.
+Une association qui exerce un culte joint à son annexe un état séparé des avantages et des ressources provenant de l'étranger. Kledg enregistre les mentions de chaque ressource et imprime l'état dans l'annexe ([annexe-et-2054.md](annexe-et-2054.md)) ; la saisie n'est pas encore dans l'interface.
 
 Sont concernées les associations dont le [régime de culte](associations.md) est renseigné (`keepsForeignResources`, `lib/companies/worship-regime.ts`).
 

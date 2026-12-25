@@ -384,6 +384,24 @@ describe.skipIf(!available)('draft-level MCP tools', () => {
       expect(again.text).toMatch(/déjà rapprochée/)
     })
 
+    it('refuses to confirm a HelloAsso payout: its payments are booked one by one', async () => {
+      const { bankAccountId } = await seedExpense()
+      // HelloAsso read once, then disconnected: the cutover stays on its account
+      const connection = await prisma.bankConnection.create({ data: { companyId: ids.aCompany, provider: 'HELLOASSO' } })
+      await prisma.bankAccount.create({
+        data: { bankConnectionId: connection.id, externalAccountId: 'les-amis', name: 'HelloAsso', lastSyncedAt: day('2025-03-01'), providerData: { cutoverDate: '2025-03-01' } },
+      })
+      const payout = await prisma.bankTransaction.create({
+        data: { bankAccountId, externalTransactionId: 'payout-1', amount: 30, date: day('2025-03-10'), side: 'credit', label: 'VIREMENT HELLOASSO' },
+      })
+
+      const refused = await call(await apiKey('write'), 'accept_expense_suggestion', { companyId: ids.aCompany, transactionId: payout.id })
+
+      expect(refused.ok).toBe(false)
+      expect(refused.text).toBe('Ce versement HelloAsso regroupe des paiements que Kledg comptabilise un par un. «\u00a0Actualiser\u00a0» le comptabilise, une fois les paiements HelloAsso lus.')
+      expect(await prisma.accountingEntry.count({ where: { companyId: ids.aCompany } })).toBe(0)
+    })
+
     it('lists money in with the sales invoice it pays and confirms its payment as a draft, recorded once validated', async () => {
       await seedExpense()
       const fiscalYearId = ids.aFy

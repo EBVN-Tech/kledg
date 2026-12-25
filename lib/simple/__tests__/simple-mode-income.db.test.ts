@@ -17,16 +17,21 @@
  *   gets a 403, an amount above what is left to pay a 400, an expense
  *   category for money in a 400;
  * - "Tout confirmer" confirms the sure invoice payments;
- * - undoing the reconciliation of a draft payment reopens the invoice.
+ * - undoing the reconciliation of a draft payment reopens the invoice;
+ * - a HelloAsso payout from the cutover on is never booked here: its
+ *   payments are booked one by one, the refresh settles it on 467100.
  * Run with KLEDG_RLS=enforce too (docs/rls.md).
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const state = await vi.hoisted(async () => {
   const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
   useTestDatabase('simple_income')
+  process.env.ENCRYPTION_KEY ??= 'a'.repeat(64)
+  process.env.BETTER_AUTH_SECRET ??= 'kledg-test-secret-0123456789abcdef0123456789'
+  process.env.RATE_LIMIT_DISABLED = 'true'
   return { user: null as { id: string; email: string; name: string; role: string } | null }
 })
 
@@ -34,6 +39,7 @@ vi.mock('@/lib/session', () => ({ getCurrentUser: async () => state.user }))
 
 import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { seedMembership } from '@/lib/__tests__/helpers/membership'
+import { HELLOASSO_SLUG, stubHelloAsso } from '@/lib/banking/__tests__/fixtures/helloasso'
 
 const available = await testDatabaseAvailable()
 
@@ -48,6 +54,7 @@ let lifecycle: typeof import('@/lib/accounting/services/entry-lifecycle.service'
 let invoicesSvc: typeof import('@/lib/invoices/manage-invoices.service')
 let postingSvc: typeof import('@/lib/invoices/post-invoice.service')
 let tiersSvc: typeof import('@/lib/tiers/manage-tiers.service')
+let refreshCompany: typeof import('@/lib/tasks/refresh-company').refreshCompany
 const routes = {} as Record<string, Module>
 
 const N = ' '
@@ -168,6 +175,7 @@ describe.skipIf(!available)('simple mode, money in (PostgreSQL)', () => {
     invoicesSvc = await import('@/lib/invoices/manage-invoices.service')
     postingSvc = await import('@/lib/invoices/post-invoice.service')
     tiersSvc = await import('@/lib/tiers/manage-tiers.service')
+    ;({ refreshCompany } = await import('@/lib/tasks/refresh-company'))
     Object.assign(routes, {
       list: await import('@/app/api/simple/expenses/route'),
       confirm: await import('@/app/api/simple/expenses/[id]/confirm/route'),
@@ -175,6 +183,7 @@ describe.skipIf(!available)('simple mode, money in (PostgreSQL)', () => {
       counts: await import('@/app/api/companies/[id]/simple/counts/route'),
       bulkValidate: await import('@/app/api/entries/bulk-validate/route'),
       reconcile: await import('@/app/api/transactions/[id]/reconcile/route'),
+      connect: await import('@/app/api/integrations/route'),
     })
   }, 60_000)
 
@@ -437,5 +446,138 @@ describe.skipIf(!available)('simple mode, money in (PostgreSQL)', () => {
     expect((await receipts.loadOpenSalesInvoices(a.id)).map((i) => [i.id, i.remainingCents])).toEqual([[invoice.id, 120_000]])
     await postingSvc.unpostInvoice(a.id, invoice.id)
     await invoicesSvc.deleteInvoice(a.id, invoice.id)
+  })
+
+  describe('HelloAsso payouts', () => {
+    const PAYOUT_LABEL = 'VIREMENT DE HELLOASSOPAY HELLOASSO'
+    const REFUSAL = `Ce versement HelloAsso regroupe des paiements que Kledg comptabilise un par un. «${N}Actualiser${N}» le comptabilise, une fois les paiements HelloAsso lus.`
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-15T08:00:00Z') })
+      stubHelloAsso(() => [])
+      await prisma.company.update({ where: { id: a.id }, data: { legalType: 'ASSOCIATION' } })
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    async function connectHelloAsso() {
+      const response = await call('owner', 'connect', 'POST', '/api/integrations', {
+        body: {
+          companyId: a.id,
+          provider: 'HELLOASSO',
+          type: 'BANKING',
+          credentials: { clientId: 'the-client-id', clientSecret: 'the-client-secret' },
+          features: ['BANKING_ACCOUNTS', 'BANKING_TRANSACTIONS'],
+          config: { organizationSlug: HELLOASSO_SLUG, cutoverDate: '2026-09-01' },
+        },
+      })
+      expect(response.status).toBe(200)
+    }
+
+    /**
+     * Two payouts classified as money received before the cutover, then a
+     * payout of 30 € after it: the history proposes the same category, sure
+     * enough for "Tout confirmer".
+     */
+    async function payoutAfterTwoClassified() {
+      for (const day of ['2026-07-10', '2026-08-10']) {
+        const older = await transaction(a, PAYOUT_LABEL, 320, { day })
+        expect((await confirm('owner', older.id, { categoryId: 'indemnites-recues' })).status).toBe(201)
+      }
+      await connectHelloAsso()
+      return transaction(a, PAYOUT_LABEL, 30)
+    }
+
+    async function expectRefused(response: Response, transactionId: string) {
+      expect(response.status).toBe(409)
+      expect((await response.json()).error).toBe(REFUSAL)
+      await expectNotBooked(transactionId)
+    }
+
+    async function expectNotBooked(transactionId: string) {
+      expect((await prisma.bankTransaction.findUniqueOrThrow({ where: { id: transactionId } })).reconciled).toBe(false)
+      expect(await prisma.accountingEntry.count({ where: { sourceBankTransactionId: transactionId } })).toBe(0)
+    }
+
+    const listedLine = async (transactionId: string) => (await list()).items.find((i: { id: string }) => i.id === transactionId)
+
+    it('refuses to confirm the suggestion of a payout, though the history proposes a category', async () => {
+      const payout = await payoutAfterTwoClassified()
+      await expectRefused(await confirm('owner', payout.id), payout.id)
+    })
+
+    it('refuses a category, a rule or an invoice chosen for a payout', async () => {
+      const payout = await payoutAfterTwoClassified()
+      const invoice = await salesInvoice(a, 'F-2026-012', 100_000)
+      const rule = await prisma.transactionRule.create({
+        data: {
+          companyId: a.id,
+          name: 'Versements en produits',
+          journalCode: 'BQ',
+          conditions: { create: [{ conditionType: 'label', operator: 'contains', value: 'helloasso' }] },
+          entryLines: { create: [{ accountCode: '758', lineType: 'auto', amountType: 'full', order: 0 }] },
+        },
+      })
+
+      await expectRefused(await confirm('owner', payout.id, { categoryId: 'indemnites-recues' }), payout.id)
+      await expectRefused(await confirm('owner', payout.id, { ruleId: rule.id }), payout.id)
+      await expectRefused(await confirm('owner', payout.id, { invoiceId: invoice.id }), payout.id)
+    })
+
+    it('skips a payout in "Tout confirmer" with the reason and confirms the other lines', async () => {
+      const payout = await payoutAfterTwoClassified()
+      await salesInvoice(a, 'F-2026-012', 100_000)
+      const sure = await transaction(a, 'VIR SEPA STUDIO NORD FACT F-2026-012', 1200)
+
+      const response = await call('owner', 'confirmAll', 'POST', '/api/simple/expenses/confirm-all', { body: { companyId: a.id, transactionIds: [payout.id, sure.id] } })
+
+      const result = await response.json()
+      expect(result.skipped).toEqual([{ transactionId: payout.id, reason: REFUSAL }])
+      expect(result.confirmed).toEqual([expect.objectContaining({ transactionId: sure.id })])
+      await expectNotBooked(payout.id)
+    })
+
+    it('lists a payout as blocked with the reason, out of "Tout confirmer"', async () => {
+      const payout = await payoutAfterTwoClassified()
+      // No fiscal year covers it: that reason comes first
+      const nextYear = await transaction(a, PAYOUT_LABEL, 45, { day: '2027-01-05' })
+
+      const body = await list()
+
+      const line = body.items.find((i: { id: string }) => i.id === payout.id)
+      expect(line).toMatchObject({ blockedReason: REFUSAL, suggestion: { categoryId: 'indemnites-recues', bulkConfirmable: false } })
+      expect(body.bulkConfirmableIds).not.toContain(payout.id)
+      expect((await listedLine(nextYear.id)).blockedReason).toBe(`Aucun exercice ouvert ne couvre cette date${N}: votre comptable doit d'abord le créer.`)
+    })
+
+    it('settles a waiting payout on 467100 at the refresh that reads HelloAsso, and drops it from the list', async () => {
+      const payout = await payoutAfterTwoClassified()
+      expect((await listedLine(payout.id)).blockedReason).toBe(REFUSAL)
+
+      await refreshCompany(a.id)
+
+      const entry = await prisma.accountingEntry.findFirstOrThrow({ where: { sourceBankTransactionId: payout.id }, select: { id: true } })
+      expect(linesOf(await entryOf(entry.id))).toEqual([
+        ['467100', 0, 3000, null],
+        ['5121', 3000, 0, null],
+      ])
+      expect(await listedLine(payout.id)).toBeUndefined()
+    })
+
+    it('lists and confirms as before a payout dated before the cutover, or of a company that never connected HelloAsso', async () => {
+      await connectHelloAsso()
+      const beforeCutover = await transaction(a, PAYOUT_LABEL, 320, { day: '2026-08-31' })
+      const neverConnected = await transaction(b, PAYOUT_LABEL, 30)
+
+      expect((await listedLine(beforeCutover.id)).blockedReason).toBeNull()
+      const theirs = await (await call('outsider', 'list', 'GET', `/api/simple/expenses?companyId=autre-societe&side=credit`)).json()
+      expect(theirs.items).toEqual([expect.objectContaining({ id: neverConnected.id, blockedReason: null })])
+
+      expect((await confirm('owner', beforeCutover.id, { categoryId: 'indemnites-recues' })).status).toBe(201)
+      expect((await confirm('outsider', neverConnected.id, { categoryId: 'indemnites-recues' })).status).toBe(201)
+    })
   })
 })

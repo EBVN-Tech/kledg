@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { CONTRIBUTOR_KIND_LABELS, ForeignResourceSchema, NATURE_LABELS, PAYMENT_METHOD_LABELS } from '../kinds'
+import { CONTRIBUTOR_KIND_LABELS, ForeignResourceSchema, NATURE_LABELS, PAYMENT_METHOD_LABELS, mentionRefusals, refusedCountryMessage } from '../kinds'
 
 /** A money gift by transfer: valid as it stands. */
 const gift = {
@@ -145,5 +145,46 @@ describe('country, amount, dates and values', () => {
     expect(NATURE_LABELS.equity).toBe('Apport en fonds propres avec ou sans droit de reprise')
     expect(Object.keys(NATURE_LABELS)).toHaveLength(14)
     expect(PAYMENT_METHOD_LABELS.cash).toBe('Numéraire')
+  })
+})
+
+// The form reads these two on a partly filled dialog, where the schema skips its cross-field rules
+describe('State refused for a contributor (BOI-IR-CHAMP-10 § 50, Constitution art. 72-3)', () => {
+  const FRANCE = "La France n'est pas un État étranger\u00a0: indiquez l'État du contributeur."
+  const DEPARTMENT = "Ce territoire fait partie de la France\u00a0: indiquez l'État étranger du contributeur."
+  const TERRITORY = "Ce territoire relève de la République française\u00a0: une collectivité publique ou une personne morale qui y est établie n'est pas étrangère."
+
+  it('refuses France and the overseas departments, whoever the contributor is', () => {
+    for (const kind of [null, 'public_body', 'legal_person', 'natural_person'] as const) {
+      expect(refusedCountryMessage('FR', kind)).toBe(FRANCE)
+      expect(refusedCountryMessage('RE', kind)).toBe(DEPARTMENT)
+    }
+  })
+
+  it('refuses an overseas territory to a public body and a legal person only', () => {
+    expect(refusedCountryMessage('PF', 'legal_person')).toBe(TERRITORY)
+    expect(refusedCountryMessage('PF', 'public_body')).toBe(TERRITORY)
+    expect(refusedCountryMessage('PF', 'natural_person')).toBeNull()
+    expect(refusedCountryMessage('PF', null)).toBeNull()
+    expect(refusedCountryMessage('CH', 'legal_person')).toBeNull()
+  })
+})
+
+describe('rules between the mentions of a partly filled resource', () => {
+  it('judges the State although the other mentions are missing', () => {
+    expect(mentionRefusals({ country: 'PF', contributorKind: 'legal_person' })).toEqual({
+      country: "Ce territoire relève de la République française\u00a0: une collectivité publique ou une personne morale qui y est établie n'est pas étrangère.",
+    })
+  })
+
+  it('asks for the payment method of money and refuses an end before the date', () => {
+    expect(mentionRefusals({ nature: 'cash_gift', entryId: 'e1' })).toEqual({ paymentMethod: "Indiquez le mode de paiement d'une ressource en numéraire." })
+    expect(mentionRefusals({ nature: 'kind_goods', date: '2026-03-10', periodEnd: '2026-03-09' })).toEqual({
+      periodEnd: 'La fin de la période ne peut pas précéder la date de la ressource.',
+    })
+  })
+
+  it('says nothing while nothing is chosen', () => {
+    expect(mentionRefusals({})).toEqual({})
   })
 })

@@ -194,11 +194,11 @@ export function StatementImportDialog({
     accountHint = 'Le compte HelloAsso n’est pas proposé\u00a0: sa synchronisation l’alimente.'
     if (accounts.length === 0) {
       accountHint +=
-        ' Pour importer un relevé, ajoutez d’abord le compte de votre banque avec «\u00a0Ajouter un compte bancaire\u00a0».'
+        ' Pour importer un relevé, ajoutez d’abord le compte de votre banque avec «\u00a0Ajouter un compte bancaire\u00a0», depuis la page Banque.'
     }
   } else if (accounts.length === 0) {
     accountHint =
-      'Aucun compte bancaire pour l’instant\u00a0: ajoutez d’abord le compte avec «\u00a0Ajouter un compte bancaire\u00a0», puis importez son relevé.'
+      'Aucun compte bancaire pour l’instant\u00a0: ajoutez d’abord le compte avec «\u00a0Ajouter un compte bancaire\u00a0», depuis la page Banque, puis importez son relevé.'
   }
   const [innerOpen, setInnerOpen] = useState(false)
   const { can, denied } = useCompanyAccess()

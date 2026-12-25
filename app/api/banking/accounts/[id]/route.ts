@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { companyRoute, fromResource, NextResponse } from '@/lib/api/route'
 import { companyOfBankAccount } from '@/lib/api/resources'
 import { writeAuditLog } from '@/lib/audit'
-import { setBankAccountSync, updateBankAccount } from '@/lib/banking/connections.service'
+import { checkBankAccountUpdate, setBankAccountSync, updateBankAccount } from '@/lib/banking/connections.service'
 
 const updateSchema = z.object({
   displayName: z.string().trim().max(100).nullable().optional(),
@@ -22,6 +22,7 @@ export const PUT = companyRoute(
   async ({ params, companyId, body }) => {
     const id = params.id as string
     if (body.shouldSync !== undefined) {
+      await checkBankAccountUpdate(id, companyId, body.ledgerAccountCode)
       await setBankAccountSync(companyId, id, body.shouldSync)
       await writeAuditLog('info', body.shouldSync ? 'Bank account sync enabled' : 'Bank account sync disabled', {
         action: body.shouldSync ? 'BANK_ACCOUNT_SYNC_ON' : 'BANK_ACCOUNT_SYNC_OFF',

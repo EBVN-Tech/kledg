@@ -27,6 +27,7 @@ vi.mock('@/components/features/accounting/reverse-entry-dialog', () => ({
 
 import { toast } from 'sonner'
 import EntryDetailPage from '../page'
+import { buildStatement } from '@/lib/foreign-resources/statement'
 
 const DRAFT = {
   id: 'e1',
@@ -131,6 +132,33 @@ describe('entry detail page', () => {
     render(<EntryDetailPage />)
     await user.click(await screen.findByRole('button', { name: /Dupliquer/ }))
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/c1/entries/e2/edit'))
+  })
+
+  it('mounts the card of the resources received from abroad and reads it again once the entry is validated', async () => {
+    const resource = {
+      id: 'r1', fiscalYearId: 'fy26', country: 'CH', contributorKind: 'legal_person', nature: 'cash_gift', channel: 'direct',
+      paymentMethod: 'transfer', date: '2026-03-10', periodEnd: null, amountCents: 50_000,
+    }
+    const read = (status: 'draft' | 'validated') => ({
+      body: {
+        unsupportedReason: null,
+        fiscalYears: [{ id: 'fy26', year: 2026 }],
+        report: {
+          fiscalYear: { id: 'fy26', year: 2026, startDate: '2026-01-01', endDate: '2026-12-31', closed: false },
+          entryLeftCents: 0,
+          ...buildStatement([{ ...resource, entry: { id: 'e1', number: 'BR-7', status, reversed: false } }]),
+        },
+      },
+    })
+    replies['GET /api/foreign-resources?companyId=c1&entryId=e1'] = read('draft')
+    replies['PATCH /api/entries/e1'] = { body: { ...DRAFT, status: 'validated', entryNumber: 'VE2026-00012' } }
+    const user = userEvent.setup()
+    render(<EntryDetailPage />)
+    expect(await screen.findByText(/écriture en brouillon/, { selector: '[data-slot="status-badge"]' })).toBeInTheDocument()
+    replies['GET /api/foreign-resources?companyId=c1&entryId=e1'] = read('validated')
+    await user.click(screen.getByRole('button', { name: /Valider/ }))
+    await waitFor(() => expect(screen.queryByText(/écriture en brouillon/, { selector: '[data-slot="status-badge"]' })).not.toBeInTheDocument())
+    expect(screen.getByText("Ressource de l'étranger")).toBeInTheDocument()
   })
 
   it('says the entry was not found (deleted or of another company)', async () => {

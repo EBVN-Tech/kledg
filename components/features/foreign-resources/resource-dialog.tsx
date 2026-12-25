@@ -11,7 +11,7 @@ import { DateInput } from '@/components/ui/date-input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ConfirmDialog, Field, HelpTip } from '@/components/shared'
-import { sendJson } from '@/components/features/year-end/shared'
+import { failureMessage, sendJson } from '@/components/features/year-end/shared'
 import {
   CHANNELS,
   CHANNEL_LABELS,
@@ -31,7 +31,6 @@ import { AMOUNT_ERRORS, amountTooLargeMessage, formatCentsFr } from '@/lib/utils
 import {
   asksPaymentMethod,
   asksPeriodEnd,
-  failureMessage,
   initialValues,
   mentionsOf,
   offeredNatures,

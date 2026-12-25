@@ -120,6 +120,28 @@ describe('entry card', () => {
     expect(state.calls).toEqual([])
   })
 
+  it('moves the focus to the new row when recording it leaves nothing and disables « Ajouter »', async () => {
+    let answer = read(80_000, [])
+    serveList(() => answer)
+    serve((url, method) => {
+      if (method !== 'POST') return undefined
+      answer = read(0, [GIFT])
+      return json({ id: 'r1' }, 201)
+    })
+    card()
+    await title()
+    const user = userEvent.setup()
+    await user.click(addButton())
+    await user.click(radio('Personne physique'))
+    await chooseState('Suisse')
+    await choose('Nature', 'Don')
+    await user.click(radio('Direct'))
+    await choose('Mode de paiement', 'Chèque')
+    await user.click(within(dialog()).getByRole('button', { name: 'Enregistrer' }))
+    await waitFor(() => expect(addButton()).toBeDisabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Modifier/ })).toHaveFocus())
+  })
+
   it('reads again when the entry is validated', async () => {
     let answer = read(30_000, [{ ...DRAFT_GIFT, entry: { id: 'e1', number: 'BR-7', status: 'draft' as const, reversed: false } }])
     serveList(() => answer)

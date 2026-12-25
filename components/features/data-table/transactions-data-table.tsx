@@ -293,7 +293,17 @@ export function TransactionsDataTable({
         toast.error(failure.success ? failure.data.error : "L'opération a échoué. Réessayez dans un instant.")
         return
       }
-      const { processed, errors } = answer.parse(body)
+      const read = answer.safeParse(body)
+      setShowBulkDeleteDialog(false)
+      onRefresh?.()
+      if (!read.success) {
+        // The action may have run: no success claimed, the selection stays.
+        toast.warning("Kledg n'a pas pu lire la réponse du serveur. Vérifiez la liste avant de recommencer.")
+        return
+      }
+      const { processed, errors } = read.data
+      // Only the refused lines stay ticked: none after a full success.
+      setRowSelection(Object.fromEntries(errors.map((e) => [e.transactionId, true])))
       if (errors.length > 0) {
         const reasons = new Map<string, number>()
         for (const { error } of errors) reasons.set(error, (reasons.get(error) ?? 0) + 1)
@@ -301,9 +311,6 @@ export function TransactionsDataTable({
       } else {
         toast.success(success(processed))
       }
-      setRowSelection({})
-      setShowBulkDeleteDialog(false)
-      onRefresh?.()
     } catch {
       toast.error("Le serveur n'a pas répondu. Vérifiez votre connexion puis réessayez.")
     } finally {

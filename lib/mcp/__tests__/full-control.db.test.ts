@@ -599,6 +599,28 @@ describe.skipIf(!available)('full control MCP tools', () => {
     })
   })
 
+  describe('statement import into the HelloAsso account', () => {
+    it('is refused in both execution modes, and stores no line', async () => {
+      const connection = await prisma.bankConnection.create({
+        data: { companyId: ids.aCompany, provider: 'HELLOASSO', login: 'helloasso', secretKeyEncrypted: 'x' },
+      })
+      const account = await prisma.bankAccount.create({
+        data: { bankConnectionId: connection.id, externalAccountId: 'helloasso', name: 'HelloAsso' },
+      })
+      const args = { companyId: ids.aCompany, bankAccountId: account.id, fileName: 'releve.csv', contentBase64: base64(STATEMENT) }
+
+      for (const mode of ['validation', 'automatic'] as const) {
+        const key = await apiKey('admin', { allCompanies: true, companyIds: [] }, OWNER, `Claude ${mode}`, mode)
+        const refused = await call(key, 'import_statement', args)
+        expect(refused.ok, mode).toBe(false)
+        expect(refused.text, mode).toBe(
+          "Compte HelloAsso\u00a0: seule sa synchronisation l'alimente. Importez ce relevé dans le compte de votre banque.",
+        )
+      }
+      expect(await prisma.bankTransaction.count({ where: { bankAccountId: account.id } })).toBe(0)
+    })
+  })
+
   describe('tools', () => {
     it('edits a draft and refuses a validated entry, deletes drafts only', async () => {
       const key = await apiKey('admin')

@@ -188,6 +188,51 @@ describe.skipIf(!available)('POST /api/banking/import-statement', () => {
     })
   })
 
+  describe('HelloAsso account', () => {
+    const REFUSAL = "Compte HelloAsso\u00a0: seule sa synchronisation l'alimente. Importez ce relevé dans le compte de votre banque."
+
+    async function connectedAccount(provider: 'HELLOASSO' | 'STRIPE' | 'MANUAL') {
+      const connection = await prisma.bankConnection.create({
+        data: { companyId: ids.aCompany, provider, login: `login-${provider}`, secretKeyEncrypted: 'x' },
+      })
+      const account = await prisma.bankAccount.create({
+        data: { bankConnectionId: connection.id, externalAccountId: `ext-${provider}`, name: provider },
+      })
+      return { connectionId: connection.id, accountId: account.id }
+    }
+
+    it('refuses the preview and the import with a 400, and stores no line', async () => {
+      const { accountId } = await connectedAccount('HELLOASSO')
+      for (const mode of ['preview', 'import'] as const) {
+        const response = await call({ account: accountId, mode, file: fixture('bpce.csv') })
+        expect(response.status, mode).toBe(400)
+        expect((await json(response)).error, mode).toBe(REFUSAL)
+      }
+      expect(await prisma.bankTransaction.count()).toBe(0)
+    })
+
+    it('still refuses once HelloAsso is disconnected', async () => {
+      const { connectionId, accountId } = await connectedAccount('HELLOASSO')
+      const { disconnectConnection } = await import('@/lib/banking/connections.service')
+      await disconnectConnection(connectionId, ids.aCompany)
+
+      const response = await call({ account: accountId, file: fixture('bpce.csv') })
+      expect(response.status).toBe(400)
+      expect((await json(response)).error).toBe(REFUSAL)
+      expect(await prisma.bankTransaction.count()).toBe(0)
+    })
+
+    it('leaves the import into the other accounts, manual or connected, as it was', async () => {
+      await connectedAccount('HELLOASSO')
+      for (const provider of ['STRIPE', 'MANUAL'] as const) {
+        const { accountId } = await connectedAccount(provider)
+        const response = await call({ account: accountId, file: fixture('bpce.csv') })
+        expect(response.status, provider).toBe(200)
+        expect((await json(response)).created, provider).toBe(2)
+      }
+    })
+  })
+
   describe('preview', () => {
     it('detects, summarizes and writes nothing', async () => {
       const response = await call({ mode: 'preview', file: fixture('bpce.csv') })

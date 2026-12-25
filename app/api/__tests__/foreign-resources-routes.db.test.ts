@@ -26,6 +26,7 @@ type Handler = (request: Request, context?: { params: Promise<Record<string, str
 let prisma: typeof import('@/lib/prisma').prisma
 let collection: Record<string, Handler>
 let item: Record<string, Handler>
+let entries: Record<string, Handler>
 let lifecycle: typeof import('@/lib/accounting/services/entry-lifecycle.service')
 let fiscalYears: typeof import('@/lib/accounting/delete-fiscal-year.service')
 
@@ -123,6 +124,7 @@ describe.skipIf(!available)('foreign resources routes (PostgreSQL)', () => {
     ;({ prisma } = await import('@/lib/prisma'))
     collection = await import('@/app/api/foreign-resources/route')
     item = await import('@/app/api/foreign-resources/[id]/route')
+    entries = await import('@/app/api/entries/[id]/route')
     lifecycle = await import('@/lib/accounting/services/entry-lifecycle.service')
     fiscalYears = await import('@/lib/accounting/delete-fiscal-year.service')
   }, 60_000)
@@ -289,6 +291,87 @@ describe.skipIf(!available)('foreign resources routes (PostgreSQL)', () => {
     })
   })
 
+  describe('two changes of one record at once', () => {
+    it('keeps both of two simultaneous changes', async () => {
+      for (let run = 0; run < 5; run++) {
+        const id = await created(lending())
+        const answers = await Promise.all([patch(id, { country: 'DE' }), patch(id, { channel: 'indirect' })])
+        expect(answers.map((a) => a.status)).toEqual([200, 200])
+        expect(await prisma.foreignResource.findUnique({ where: { id } })).toMatchObject({ country: 'DE', channel: 'indirect' })
+      }
+    })
+  })
+
+  describe('editing a draft that holds records', () => {
+    /** PATCH /api/entries/[id] by the accountant: the draft rewritten for `euros`, in `fiscalYearId`. */
+    async function rewrite(entryId: string, euros: number, options: { fiscalYearId?: string; date?: string; status?: 'validated' } = {}) {
+      const fiscalYearId = options.fiscalYearId ?? year
+      const accounts = []
+      for (const code of ['512000', '754100']) {
+        accounts.push(
+          (await prisma.account.findFirst({ where: { companyId: asso, fiscalYearId, code } })) ??
+            (await prisma.account.create({ data: { companyId: asso, fiscalYearId, code, label: code } })),
+        )
+      }
+      state.user = USERS.accountant
+      const request = new NextRequest(`http://localhost/api/entries/${entryId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          date: options.date ?? '2026-03-01',
+          ...(options.status && { status: options.status }),
+          lines: [
+            { accountId: accounts[0].id, debit: euros, credit: 0 },
+            { accountId: accounts[1].id, debit: 0, credit: euros },
+          ],
+        }),
+      })
+      return entries.PATCH(request, { params: Promise.resolve({ id: entryId }) })
+    }
+    const debitOf = async (entryId: string) =>
+      Number((await prisma.entryLine.aggregate({ where: { accountingEntryId: entryId }, _sum: { debit: true } }))._sum.debit)
+
+    it('refuses to lower the debit below the records, validating or not, and leaves the draft as it was', async () => {
+      await created(gift({ amount: 1000 }))
+      for (const status of [undefined, 'validated'] as const) {
+        expect(await refusal(rewrite(entry, 100, { status }))).toEqual([
+          400,
+          "Des ressources de l'étranger sont enregistrées sur cette écriture pour 1000,00 €, plus que son total au débit (100,00 €)\u00a0: modifiez-les ou supprimez-les d'abord.",
+        ])
+      }
+      expect(await debitOf(entry)).toBe(1000)
+      expect(await prisma.accountingEntry.findUnique({ where: { id: entry } })).toMatchObject({ status: 'draft' })
+    })
+
+    it('accepts an edit that still covers the records', async () => {
+      await created(gift({ amount: 400 }))
+      expect((await rewrite(entry, 400, { status: 'validated' })).status).toBe(200)
+      expect(await debitOf(entry)).toBe(400)
+    })
+
+    it('refuses to move a draft with records to another fiscal year, and moves it once they are removed', async () => {
+      const id = await created(gift())
+      const move = { fiscalYearId: nextYear, date: '2027-03-01' }
+      expect(await refusal(rewrite(entry, 1000, move))).toEqual([
+        400,
+        "Des ressources de l'étranger d'un autre exercice sont enregistrées sur cette écriture\u00a0: supprimez-les avant de changer d'exercice.",
+      ])
+      expect(await prisma.accountingEntry.findUnique({ where: { id: entry } })).toMatchObject({ fiscalYearId: year })
+      expect((await remove(id)).status).toBe(204)
+      expect((await rewrite(entry, 1000, move)).status).toBe(200)
+    })
+
+    it('keeps the cap when an edit of the draft and a creation run together', async () => {
+      for (let run = 0; run < 8; run++) {
+        const draft = await newEntry(asso, year, `${10 + run}`, 1000)
+        await rewrite(draft, 1000)
+        await Promise.all([rewrite(draft, 100), post(gift({ entryId: draft, amount: 1000 }))])
+        const recorded = await prisma.foreignResource.aggregate({ where: { entryId: draft }, _sum: { amount: true } })
+        expect(Number(recorded._sum.amount ?? 0), `run ${run}`).toBeLessThanOrEqual(await debitOf(draft))
+      }
+    })
+  })
+
   describe('GET /api/foreign-resources', () => {
     const get = (query: string, as: keyof typeof USERS = 'accountant') => call(as, 'GET', `/api/foreign-resources?${query}`)
 
@@ -350,7 +433,9 @@ describe.skipIf(!available)('foreign resources routes (PostgreSQL)', () => {
 
     it('keeps a fiscal year that still holds a record', async () => {
       await created(lending({ fiscalYearId: nextYear, date: '2027-05-01' }))
-      await expect(fiscalYears.deleteFiscalYear(asso, nextYear)).rejects.toThrow()
+      await expect(fiscalYears.deleteFiscalYear(asso, nextYear)).rejects.toThrow(
+        "Impossible de supprimer un exercice qui porte des ressources de l'étranger. Supprimez d'abord ces ressources.",
+      )
       expect(await stored()).toHaveLength(1)
     })
   })

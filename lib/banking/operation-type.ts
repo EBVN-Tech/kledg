@@ -5,7 +5,10 @@
  * reach the UI.
  */
 
+import { HELLOASSO_OPERATION_LABELS } from './operation-type-label'
+
 const LABELS: Record<string, string> = {
+  ...HELLOASSO_OPERATION_LABELS,
   transfer: 'Virement',
   income: 'Virement reçu',
   swift_income: 'Virement international reçu',

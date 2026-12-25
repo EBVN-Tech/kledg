@@ -22,6 +22,10 @@
  *   opening entry carrying the others (handLettered). Kledg writes nothing. A
  *   payout that may own such a transfer, lettered or not this way, keeps every
  *   other one in doubt;
+ * - `waiting_transfer` gives way to `cross_year` when a credit of the amount of
+ *   the payout, in its window, is lettered in a later year than its group and
+ *   is not clearly another payout's transfer: one opening line may carry it
+ *   with another payout under one code (mayBeLetteredByHand);
  * - letteredAt is written with the code, in one transaction: Kledg letters a
  *   payout once, whatever is unlettered afterwards;
  * - statuses are computed when read, and reading writes nothing.
@@ -100,6 +104,10 @@ function commonLettering(lines: ClaimLine[]): string | null {
   const first = lines[0]?.lettering ?? null
   return first && lines.every((line) => line.lettering === first) ? first : null
 }
+
+/** Whether one of these lines is of a fiscal year before the one of `line`. */
+const followsAYearOf = (line: ClaimLine, lines: ClaimLine[]) =>
+  lines.some((earlier) => earlier.fiscalYear && line.fiscalYear && earlier.fiscalYear.end < line.fiscalYear.start)
 
 /** The lines of the HelloAsso account of each entry. */
 async function claimLinesByEntry(companyId: string, entryIds: Array<string | null>, code: string): Promise<Map<string, ClaimLine[]>> {
@@ -219,6 +227,8 @@ interface Credit {
   cents: number
   reconciled: boolean
   lines: ClaimLine[]
+  /** Another credit is lettered under the same code. */
+  sharesCode: boolean
 }
 
 async function helloAssoCredits(companyId: string, from: Date, code: string): Promise<Credit[]> {
@@ -227,12 +237,17 @@ async function helloAssoCredits(companyId: string, from: Date, code: string): Pr
     select: { id: true, date: true, amount: true, reconciled: true, reconciledWith: true },
   })
   const entries = await claimLinesByEntry(companyId, transactions.map((t) => (t.reconciled ? t.reconciledWith : null)), code)
-  return transactions.map((transaction) => ({
+  const credits = transactions.map((transaction) => ({
     id: transaction.id,
     day: toIsoDateUtc(transaction.date),
     cents: Math.abs(cents(transaction.amount)),
     reconciled: transaction.reconciled,
     lines: (transaction.reconciled && entries.get(transaction.reconciledWith ?? '')) || [],
+  }))
+  const codes = credits.map((credit) => commonLettering(credit.lines))
+  return credits.map((credit, index) => ({
+    ...credit,
+    sharesCode: codes[index] !== null && codes.indexOf(codes[index]) !== codes.lastIndexOf(codes[index]),
   }))
 }
 
@@ -247,6 +262,8 @@ interface Payout {
   group: Group
   /** The transfer whose code holds the whole group, whatever its date, null without one. */
   carrier: Credit | null
+  /** Credits dated in the transfer window, not taken by another payout. */
+  arrived: Credit[]
   /** Credits dated in the transfer window, not taken by another payout nor lettered apart from this one. */
   inWindow: Credit[]
   /** Those of the amount of the payout. */
@@ -298,7 +315,7 @@ async function loadPayouts(companyId: string): Promise<Payout[]> {
       candidates: inWindow.filter((credit) => credit.cents === amount),
     }
   })
-  return payouts.map(({ arrived, ...payout }) => ({ ...payout, ...handLettered(payout, arrived, payouts) }))
+  return payouts.map((payout) => ({ ...payout, ...handLettered(payout, payouts) }))
 }
 
 /** Lettered already: by Kledg, or one code holds its whole group and a transfer. */
@@ -314,8 +331,7 @@ const isLettered = (payout: Pick<Payout, 'letteredAt' | 'carrier'>) => payout.le
  * such credit of its amount may be its transfer.
  */
 function handLettered(
-  payout: Pick<Payout, 'group' | 'cents' | 'candidates' | 'letteredAt' | 'carrier'>,
-  arrived: Credit[],
+  payout: Pick<Payout, 'group' | 'cents' | 'arrived' | 'candidates' | 'letteredAt' | 'carrier'>,
   payouts: Array<Pick<Payout, 'group'>>,
 ): Pick<Payout, 'claimed' | 'carried'> {
   const { group, candidates } = payout
@@ -323,17 +339,16 @@ function handLettered(
   const otherCodes = new Set(
     payouts.filter((other) => other.group !== group).flatMap((other) => other.group.lines.map((line) => line.lettering)),
   )
-  const claimed = arrived.filter((credit) => {
+  const claimed = payout.arrived.filter((credit) => {
     const code = commonLettering(credit.lines)
     if (credit.cents !== payout.cents || !code || otherCodes.has(code)) return false
     if (!group.complete) return true
     // A code means a line, and the lines of one entry are of one fiscal year
-    const [{ fiscalYear, fiscalYearId }] = credit.lines
-    if (!fiscalYear) return false
+    const [creditLine] = credit.lines
     return (
-      group.lines.some((line) => line.fiscalYear && line.fiscalYear.end < fiscalYear.start) &&
+      followsAYearOf(creditLine, group.lines) &&
       // A line of its year still open may join the code later; one under another code belongs to another transfer
-      group.lines.every((line) => line.fiscalYearId !== fiscalYearId || line.lettering === null || line.lettering === code)
+      group.lines.every((line) => line.fiscalYearId !== creditLine.fiscalYearId || line.lettering === null || line.lettering === code)
     )
   })
   // A credit still open in the one year of the group can be lettered with it as usual
@@ -392,12 +407,32 @@ function assess(payout: Payout, payouts: Payout[]): Assessment {
   if (payout.letteredAt || !group.complete || group.lines.some((line) => line.lettering)) return found('to_check')
   const lines = [...group.lines, ...(transfer?.lines ?? [])]
   if (new Set(lines.map((line) => line.fiscalYearId)).size > 1) return found('cross_year')
-  if (candidates.length === 0) return found(unexplainedCredits(payout, payouts).length > 0 ? 'to_check' : 'waiting_transfer')
+  if (candidates.length === 0) {
+    if (unexplainedCredits(payout, payouts).length > 0) return found('to_check')
+    return found(mayBeLetteredByHand(payout, payouts) ? 'cross_year' : 'waiting_transfer')
+  }
   if (!transfer) return found('to_check')
   if (!transfer.reconciled) return found('waiting_validation')
   // Booked elsewhere than the HelloAsso account, or a year closed with the group left open
   if (-netCents(transfer.lines) !== payout.cents || lines.some((line) => line.closedYear)) return found('to_check')
   return found(lines.every((line) => line.validated) ? 'ready' : 'waiting_validation')
+}
+
+/**
+ * Whether a credit of the amount of the payout, in its window, is lettered in a
+ * fiscal year after a line of its group: the opening entry may carry it, with
+ * another payout under one code. A credit another payout reads as its transfer,
+ * the only one under its code, is not this one's.
+ */
+function mayBeLetteredByHand(payout: Payout, payouts: Payout[]): boolean {
+  const isAnothers = (credit: Credit) =>
+    !credit.sharesCode && payouts.some((other) => other !== payout && (other.carrier ?? carriedBy(other, payouts)) === credit)
+  return payout.arrived.some(
+    (credit) =>
+      credit.cents === payout.cents &&
+      credit.lines.some((line) => line.lettering && followsAYearOf(line, payout.group.lines)) &&
+      !isAnothers(credit),
+  )
 }
 
 /** What reached the bank: the transfer, else the only credit of another amount, null when in doubt. */

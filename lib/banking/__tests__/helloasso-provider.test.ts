@@ -213,6 +213,28 @@ describe('helloasso payments as account lines', () => {
     expect(lines.map((l) => l.externalId)).toEqual(['2:11', '3:11', '4:11'])
   })
 
+  it('keeps the refunds made from the cutover on of a payment paid out before it, without its payment lines', async () => {
+    const paidOut = (createdAt: string) =>
+      payment({ state: 'Refunded', date: '2026-03-20T12:00:00Z', cashOutDate: '2026-03-25T12:00:00Z', refundOperations: [refund(501, 3000, { meta: { createdAt } })] })
+
+    // 22:30 UTC on 31 March is 00:30 on 1 April in Paris: the cutover day
+    const lines = await linesOf([paidOut('2026-03-31T22:30:00Z')], '2026-04-01')
+
+    expect(lines.map((l) => [l.externalId, l.amount, l.side, l.operationType])).toEqual([['refund:501:11', 30, 'debit', 'helloasso.refund']])
+  })
+
+  it('gives no line for a payment paid out and refunded before the cutover', async () => {
+    const refunded = payment({
+      state: 'Refunded',
+      date: '2026-03-20T12:00:00Z',
+      cashOutDate: '2026-03-25T12:00:00Z',
+      // 23:30 on 31 March in Paris
+      refundOperations: [refund(501, 3000, { meta: { createdAt: '2026-03-31T21:30:00Z' } })],
+    })
+
+    expect(await linesOf([refunded], '2026-04-01')).toEqual([])
+  })
+
   it('has one euro account, whose balance is what HelloAsso has not paid out yet', async () => {
     const api = fakeHelloAsso([
       {

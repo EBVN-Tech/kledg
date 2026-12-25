@@ -194,6 +194,20 @@ describe.skipIf(!available)('HelloAsso refunds', () => {
     expect(await refundEntry(801)).toEqual(reversal(original, 2027, '2027-05-05'))
   })
 
+  it('shows the refund of a donation paid out before the cutover, and books nothing for it', async () => {
+    await connect()
+
+    // Cutover on 1 March: the donation was paid out and booked before it
+    await refreshWith({ ...refunded(801), date: '2026-02-10T12:00:00+01:00', cashOutDate: '2026-02-20T10:00:00+01:00' })
+
+    const lines = await prisma.bankTransaction.findMany({
+      where: { bankAccount: { bankConnection: { companyId: association.company, provider: 'HELLOASSO' } } },
+      select: { externalTransactionId: true, reconciled: true },
+    })
+    expect(lines).toEqual([{ externalTransactionId: 'refund:5801:8010', reconciled: false }])
+    expect(await entryCount()).toBe(0)
+  })
+
   it('adds neither a line nor an entry at a second refresh', async () => {
     await connect()
     await bookedDonations(801)

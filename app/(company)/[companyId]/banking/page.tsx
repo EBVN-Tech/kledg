@@ -182,6 +182,7 @@ export default function BankingPage() {
   }
 
   const hasApiConnection = connections.some((c) => c.provider !== 'MANUAL' && c.integration)
+  const hasHelloAssoAccount = accounts.some((a) => a.bankConnection.provider === 'HELLOASSO')
 
   const syncCell = (account: BankAccountRow) => {
     const status = syncStatus(account)
@@ -251,7 +252,7 @@ export default function BankingPage() {
     <div className="space-y-6">
       <PageHeader
         title="Comptes bancaires"
-        description="Vos comptes bancaires, leur connexion à la banque et le compte comptable 512 de chacun."
+        description="Vos comptes bancaires, leur connexion à la banque et le compte comptable de chacun."
         actions={
           <>
             {hasApiConnection ? (
@@ -286,7 +287,7 @@ export default function BankingPage() {
         <AccessNotice>
           Votre rôle{roleLabel ? ` (${roleLabel})` : ''} permet de consulter les comptes
           {canReconcile ? ", d'importer des relevés et de synchroniser les banques connectées" : ''}. Connecter une banque,
-          ajouter un compte ou modifier un compte (nom, compte 512, synchronisation, clé d&apos;accès) est réservé aux
+          ajouter un compte ou modifier un compte (nom, compte comptable, synchronisation, clé d&apos;accès) est réservé aux
           administrateurs de la société.
         </AccessNotice>
       ) : null}
@@ -336,7 +337,8 @@ export default function BankingPage() {
           <CardHeader>
             <CardTitle>Comptes</CardTitle>
             <CardDescription>
-              Associez chaque compte à son compte comptable de banque (512)&nbsp;: ses opérations y seront enregistrées.
+              Associez chaque compte à son compte comptable (512 pour une banque)&nbsp;: ses opérations y seront enregistrées.{' '}
+              {hasHelloAssoAccount ? 'Celui de HelloAsso est choisi par Kledg et ne se change pas. ' : null}
               Suspendez la synchronisation d&apos;un compte dont vous ne voulez pas recevoir les opérations.
             </CardDescription>
           </CardHeader>

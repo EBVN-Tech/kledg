@@ -1,0 +1,197 @@
+/**
+ * The connect dialog of HelloAsso (UX spec of KL-241): credentials, cutover
+ * date and one account per type of payment. Donations are always booked on
+ * 75411 "Dons manuels" (ANC 2018-06, art. 320-2).
+ */
+
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }))
+
+import { HelloAssoConnectDialog } from '../helloasso-connect-dialog'
+
+/** Testing Library normalises DOM text, not attributes or toast arguments: compare without NBSP. */
+const norm = (text: string | null | undefined) => (text ?? '').replace(/[\u202f\u00a0]/g, ' ')
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const ACCOUNTS = [
+  { id: 'a-512', code: '512100', label: 'Banque' },
+  { id: 'a-7561', code: '7561', label: 'Cotisations sans contrepartie' },
+  { id: 'a-7562', code: '7562', label: 'Cotisations avec contrepartie' },
+  { id: 'a-707', code: '707000', label: 'Ventes de marchandises' },
+]
+
+/** What each route answers; a test replaces the ones it is about. */
+const server = {
+  accounts: () => json(200, ACCOUNTS),
+  verify: () => json(200, { valid: true, organization: { bankAccountsCount: 1 } }),
+  create: () => json(200, { integration: { id: 'int-1' }, helloasso: { ledgerAccountCode: '467100', rules: { added: [], kept: [] } } }),
+  sync: () => json(200, { success: true, itemsSynced: 4, errors: [] }),
+}
+const defaults = { ...server }
+
+const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+  void init
+  if (url.startsWith('/api/accounts')) return server.accounts()
+  if (url === '/api/integrations/verify') return server.verify()
+  if (url === '/api/integrations') return server.create()
+  if (url === '/api/integrations/int-1/sync') return server.sync()
+  throw new Error(`Unexpected call: ${url}`)
+})
+
+/** The calls that send something: the credentials, the connection, the sync. */
+const posts = () =>
+  fetchMock.mock.calls
+    .filter(([, init]) => init?.method === 'POST')
+    .map(([url, init]) => ({ url, body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : undefined }))
+
+beforeEach(() => {
+  Object.assign(server, defaults)
+  vi.stubGlobal('fetch', fetchMock)
+  vi.mocked(toast.success).mockClear()
+  vi.mocked(toast.warning).mockClear()
+  vi.mocked(toast.error).mockClear()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  fetchMock.mockClear()
+})
+
+function renderDialog(props: Partial<React.ComponentProps<typeof HelloAssoConnectDialog>> = {}) {
+  const onConnected = vi.fn()
+  const onOpenChange = vi.fn()
+  const dialog = (open: boolean) => (
+    <HelloAssoConnectDialog companyId="co-1" open={open} onOpenChange={onOpenChange} onConnected={onConnected} {...props} />
+  )
+  const view = render(dialog(true))
+  return { onConnected, onOpenChange, setOpen: (open: boolean) => view.rerender(dialog(open)) }
+}
+
+const field = {
+  clientId: () => screen.getByRole('textbox', { name: "Identifiant de l'API (clientId)" }),
+  clientSecret: () => screen.getByLabelText(/^Secret de l'API \(clientSecret\)/),
+  slug: () => screen.getByRole('textbox', { name: "Identifiant de l'association" }),
+  date: () => screen.getByRole('textbox', { name: 'Date de bascule' }),
+}
+const submit = (user: UserEvent) => user.click(screen.getByRole('button', { name: 'Connecter HelloAsso' }))
+
+async function fill(user: UserEvent, values: Partial<{ slug: string; date: string }> = {}) {
+  await user.type(field.clientId(), ' the-client-id ')
+  await user.type(field.clientSecret(), 'the-client-secret')
+  await user.type(field.slug(), values.slug ?? 'les-amis-du-parc')
+  await user.type(field.date(), values.date ?? '01/03/2026')
+}
+
+const connectionConfig = { organizationSlug: 'les-amis-du-parc', cutoverDate: '2026-03-01' }
+const credentials = { clientId: 'the-client-id', clientSecret: 'the-client-secret' }
+
+describe('HelloAssoConnectDialog: what is typed', () => {
+  it('opens with no date and no account, and asks for the four values before calling anything', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+    expect(screen.getByRole('heading', { name: /Connecter/ })).toBeInTheDocument()
+    expect(field.date()).toHaveValue('')
+
+    await submit(user)
+
+    expect(await screen.findByText("Collez l'identifiant de l'API (clientId).")).toBeInTheDocument()
+    expect(screen.getByText("Collez le secret de l'API (clientSecret).")).toBeInTheDocument()
+    expect(screen.getByText(/^Saisissez l'identifiant de l'association dans HelloAsso/)).toBeInTheDocument()
+    expect(screen.getByText('Saisissez la date de bascule.')).toBeInTheDocument()
+    expect(field.clientId()).toHaveFocus()
+    expect(posts()).toEqual([])
+  })
+
+  it('says the cutover date cannot be changed afterwards', () => {
+    renderDialog()
+
+    expect(field.date()).toHaveAccessibleDescription(/Cette date ne pourra plus être changée\./)
+  })
+
+  it('sends the slug of a pasted page address', async () => {
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+
+    await fill(user, { slug: 'https://www.helloasso.com/associations/les-amis-du-parc/formulaires/1' })
+    await submit(user)
+
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+    expect(posts()[0]).toEqual({
+      url: '/api/integrations/verify',
+      body: { companyId: 'co-1', provider: 'HELLOASSO', credentials, config: connectionConfig },
+    })
+  })
+
+  it('refuses a date after today in Paris under the date field, without a call', async () => {
+    // 30 June, 23:30 UTC: already 1 July in Paris
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-30T23:30:00Z') })
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+
+    await fill(user, { date: '02/07/2026' })
+    await submit(user)
+
+    await waitFor(() => expect(norm(field.date().closest('[data-slot=field]')?.textContent)).toContain(
+      "La date de bascule ne peut pas être après aujourd'hui : choisissez aujourd'hui ou une date passée.",
+    ))
+    expect(posts()).toEqual([])
+
+    await user.clear(field.date())
+    await user.type(field.date(), '01/07/2026')
+    await submit(user)
+    await waitFor(() => expect(onConnected).toHaveBeenCalled())
+  })
+
+  it('says an unreadable date is unreadable, without a call', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+
+    await fill(user, { date: '31/02/2026' })
+    await submit(user)
+
+    expect(await screen.findByText(/^Date invalide/)).toBeInTheDocument()
+    expect(posts()).toEqual([])
+  })
+})
+
+describe('HelloAssoConnectDialog: connecting', () => {
+  it('checks the key, creates the connection with no account, reads the payments and says so', async () => {
+    const user = userEvent.setup()
+    const { onConnected } = renderDialog()
+    // Without an account, the payments of a type wait: the dialog says so
+    expect(screen.getByText(/Sans compte, les paiements de ce type attendent dans Rapprochement/)).toBeInTheDocument()
+
+    await fill(user)
+    await submit(user)
+
+    await waitFor(() => expect(onConnected).toHaveBeenCalledTimes(1))
+    expect(posts()).toEqual([
+      { url: '/api/integrations/verify', body: { companyId: 'co-1', provider: 'HELLOASSO', credentials, config: connectionConfig } },
+      {
+        url: '/api/integrations',
+        body: {
+          companyId: 'co-1',
+          provider: 'HELLOASSO',
+          type: 'BANKING',
+          name: 'HelloAsso',
+          credentials,
+          features: ['BANKING_ACCOUNTS', 'BANKING_TRANSACTIONS'],
+          config: { ...connectionConfig, accounts: {} },
+        },
+      },
+      { url: '/api/integrations/int-1/sync', body: undefined },
+    ])
+    expect(norm(vi.mocked(toast.success).mock.calls[0]?.[0] as string)).toBe(
+      'HelloAsso connecté : vos paiements sont lus. « Actualiser », en haut de l\'écran, crée leurs écritures.',
+    )
+    // A success clears the form, the secret included
+    expect(field.clientSecret()).toHaveValue('')
+  })
+})

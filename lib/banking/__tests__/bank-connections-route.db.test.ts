@@ -685,7 +685,7 @@ describe.skipIf(!available)('bank connection routes', () => {
       ])
       expect(await refreshed(ids.aQontoConnection)).toEqual([
         400,
-        "Ce compte n'est relié à aucune banque : importez un relevé pour le mettre à jour.",
+        "Ce compte n'est relié à aucune banque\u00a0: importez un relevé pour le mettre à jour.",
       ])
     })
   })

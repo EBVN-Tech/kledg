@@ -104,7 +104,7 @@ describe('Ressources étrangères entry', () => {
     const link = screen.getByRole('link', { name: 'Ressources étrangères' })
     expect(link).toHaveAttribute('aria-current', 'page')
     expect(link).toHaveAttribute('href', '/alpha/ressources-etrangeres')
-    expect(link.querySelector('svg.lucide-globe')).not.toBeNull()
+    expect(link.querySelector('svg.lucide-earth')).not.toBeNull()
   })
 })
 

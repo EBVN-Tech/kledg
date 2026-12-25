@@ -11,10 +11,13 @@
  * - nothing is settled before the connection has read HelloAsso once
  *   (BankAccount.lastSyncedAt of the HelloAsso account): the payout waits,
  *   unreconciled, and the refresh keeps its automatic rules off it;
+ * - no rule books a payout, with or without donation source: applying one is
+ *   refused (rule-executor.ts) and the reconciliation dialog suggests neither
+ *   a rule nor an earlier entry (reconciliation/prefill.ts). Lines typed by
+ *   hand are the treasurer's, unless they keep a donation rule
+ *   (reconciliation/service.ts);
  * - once payments were read, the cutover outlives a disconnection
- *   (BankAccount.providerData), so a payout stays refused to donation rules,
- *   applied (rule-executor.ts) or kept from the reconciliation dialog
- *   (reconciliation/service.ts).
+ *   (BankAccount.providerData), and so does that refusal.
  */
 
 import type { Prisma } from '@prisma/client'
@@ -23,6 +26,7 @@ import { logger } from '@/lib/logger'
 import { ConflictError, handleError, ValidationError } from '@/lib/accounting/errors'
 import { journalByCode } from '@/lib/accounting/journal-by-code'
 import { resolveBankAccountLedger } from '@/lib/banking/ledger-account'
+import { normalizeBankSide } from '@/lib/banking/side'
 import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
 import { ensureHelloAssoLedgerAccount } from '@/lib/banking/helloasso-setup.service'
 import { cutoverDateIn } from '@/lib/banking/providers/helloasso/provider'
@@ -44,9 +48,9 @@ export interface HelloAssoPayoutsOutcome {
 
 const PAYOUT_FAILED = 'Impossible de comptabiliser ce versement HelloAsso\u00a0: une erreur inattendue est survenue.'
 
-/** Why a donation rule is refused on a HelloAsso payout. */
-export const payoutDonationRuleMessage = (ruleName: string) =>
-  `La règle « ${ruleName} » est une règle de don\u00a0: depuis la date de bascule, un versement HelloAsso solde le compte HelloAsso (467), ses dons sont déjà comptabilisés un par un. «\u00a0Actualiser\u00a0» comptabilise ce versement, une fois les paiements HelloAsso lus.`
+/** Why a rule is refused on a HelloAsso payout. */
+export const payoutRuleMessage = (ruleName: string) =>
+  `La règle « ${ruleName} » ne s'applique pas à ce versement HelloAsso\u00a0: depuis la date de bascule, il solde le compte HelloAsso (467), ses paiements sont comptabilisés un par un. «\u00a0Actualiser\u00a0» le comptabilise, une fois les paiements HelloAsso lus.`
 
 /**
  * The cutover date of the company: the one of the connection, else the one its
@@ -86,10 +90,12 @@ function payoutWhere(companyId: string, cutover: string): Prisma.BankTransaction
 }
 
 /** Whether a bank transaction of the company is a HelloAsso payout from the cutover on. */
-export async function isHelloAssoPayout(companyId: string, transactionId: string): Promise<boolean> {
+export async function isHelloAssoPayout(companyId: string, { id, side, label }: { id: string; side: string; label: string | null }): Promise<boolean> {
+  // Only a credit naming HelloAsso can be one: the other transactions cost no query
+  if (normalizeBankSide(side) !== 'credit' || !label?.toLowerCase().includes(HELLOASSO_LABEL_KEYWORD)) return false
   const cutover = await helloAssoCutover(companyId)
   if (!cutover) return false
-  return (await prisma.bankTransaction.count({ where: { id: transactionId, ...payoutWhere(companyId, cutover) } })) > 0
+  return (await prisma.bankTransaction.count({ where: { id, ...payoutWhere(companyId, cutover) } })) > 0
 }
 
 /**

@@ -32,6 +32,8 @@ let prisma: Prisma
 let connectRoute: Handler
 let applyRuleRoute: Handler
 let reconcileRoute: Handler
+let reconcileContextRoute: Handler
+let processTransactions: typeof import('@/lib/services/transactions/transaction-processing-service').processTransactions
 let bookHelloAssoPayouts: typeof import('@/lib/banking/helloasso-payouts.service').bookHelloAssoPayouts
 let refreshCompany: typeof import('@/lib/tasks/refresh-company').refreshCompany
 let disconnectConnection: typeof import('@/lib/banking/connections.service').disconnectConnection
@@ -40,8 +42,11 @@ let association: SeededAssociation
 
 const NOW = new Date('2026-06-30T08:00:00Z')
 const PAYOUT_LABEL = 'VIREMENT DE HELLOASSOPAY HELLOASSO'
-const REFUSAL =
-  'La règle « Versements HelloAsso » est une règle de don\u00a0: depuis la date de bascule, un versement HelloAsso solde le compte HelloAsso (467), ses dons sont déjà comptabilisés un par un. «\u00a0Actualiser\u00a0» comptabilise ce versement, une fois les paiements HelloAsso lus.'
+const refusalOf = (ruleName: string) =>
+  `La règle « ${ruleName} » ne s'applique pas à ce versement HelloAsso\u00a0: depuis la date de bascule, il solde le compte HelloAsso (467), ses paiements sont comptabilisés un par un. «\u00a0Actualiser\u00a0» le comptabilise, une fois les paiements HelloAsso lus.`
+const REFUSAL = refusalOf('Versements HelloAsso')
+/** A rule of the treasurer, without donation source, that would count the donations of a payout a second time. */
+const PLAIN_RULE = 'Virements HelloAsso en dons'
 
 async function post(handler: Handler, path: string, body: unknown, params: Record<string, string> = {}) {
   const request = new NextRequest(`https://kledg.example.com${path}`, {
@@ -80,6 +85,41 @@ async function reconcileFromDialog(transactionId: string, counterpartCode: strin
   const body = { journalId: journal.id, date: '2026-06-15', lines: [{ accountId: account.id, credit: '320.00' }], ...(ruleId && { ruleId }) }
   return post(reconcileRoute, `/api/transactions/${transactionId}/reconcile`, body, { id: transactionId })
 }
+
+/** What the reconciliation dialog suggests for a transaction. */
+async function suggestionFor(transactionId: string) {
+  const request = new NextRequest(`https://kledg.example.com/api/transactions/${transactionId}/reconcile`)
+  const response = await reconcileContextRoute(request, { params: Promise.resolve({ id: transactionId }) })
+  expect(response.status).toBe(200)
+  return (await response.json()).suggestion
+}
+
+/** PLAIN_RULE as the only rule: automatic, on every label naming HelloAsso, credit 75411. */
+async function keepOnlyPlainRule() {
+  await prisma.transactionRule.deleteMany({ where: { companyId: association.company } })
+  await prisma.transactionRule.create({
+    data: {
+      companyId: association.company,
+      name: PLAIN_RULE,
+      autoCreate: true,
+      journalCode: 'BQ',
+      conditions: { create: [{ conditionType: 'label', operator: 'contains', value: 'helloasso' }] },
+      entryLines: { create: [{ accountCode: '75411', lineType: 'auto', amountType: 'full', order: 0 }] },
+    },
+  })
+}
+
+/** « Appliquer les règles » and the MCP tool run_rules. */
+const applyRules = () => processTransactions({ companyId: association.company, autoApply: true })
+
+const bookedByPlainRule = (amount: number) => ({
+  status: 'draft',
+  donationSource: null,
+  lines: [
+    ['512000', amount, 0],
+    ['75411', 0, amount],
+  ],
+})
 
 const isReconciled = async (transactionId: string) =>
   (await prisma.bankTransaction.findUniqueOrThrow({ where: { id: transactionId }, select: { reconciled: true } })).reconciled
@@ -159,7 +199,10 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
     ;({ prisma } = await import('@/lib/prisma'))
     connectRoute = (await import('@/app/api/integrations/route')).POST as Handler
     applyRuleRoute = (await import('@/app/api/transactions/[id]/apply-rule/route')).POST as Handler
-    reconcileRoute = (await import('@/app/api/transactions/[id]/reconcile/route')).POST as Handler
+    const reconcile = await import('@/app/api/transactions/[id]/reconcile/route')
+    reconcileRoute = reconcile.POST as Handler
+    reconcileContextRoute = reconcile.GET as Handler
+    ;({ processTransactions } = await import('@/lib/services/transactions/transaction-processing-service'))
     ;({ bookHelloAssoPayouts } = await import('@/lib/banking/helloasso-payouts.service'))
     ;({ refreshCompany } = await import('@/lib/tasks/refresh-company'))
     ;({ disconnectConnection } = await import('@/lib/banking/connections.service'))
@@ -275,18 +318,7 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
   })
 
   it('keeps a waiting payout away from an automatic rule without donation source, and counts the donation once', async () => {
-    // The treasurer's own rule, for a company that has no default donation rule
-    await prisma.transactionRule.deleteMany({ where: { companyId: association.company } })
-    await prisma.transactionRule.create({
-      data: {
-        companyId: association.company,
-        name: 'Virements HelloAsso en dons',
-        autoCreate: true,
-        journalCode: 'BQ',
-        conditions: { create: [{ conditionType: 'label', operator: 'contains', value: 'helloasso' }] },
-        entryLines: { create: [{ accountCode: '75411', lineType: 'auto', amountType: 'full', order: 0 }] },
-      },
-    })
+    await keepOnlyPlainRule()
     await connect()
     helloAssoDown()
     const payout = await credit('2026-06-15', PAYOUT_LABEL, 30)
@@ -303,6 +335,84 @@ describe.skipIf(!available)('HelloAsso payouts', () => {
     expect(await entryOf(prisma, payout.id)).toEqual(settled(30))
     expect(await ledger('75411')).toEqual([1, -30])
     expect(await ledger('467100')).toEqual([2, 0])
+  })
+
+  it('leaves a payout unreconciled and skipped when the rules are applied before the first read, then books the donation once', async () => {
+    await keepOnlyPlainRule()
+    await connect()
+    const payout = await credit('2026-06-15', PAYOUT_LABEL, 30)
+
+    expect(await applyRules()).toMatchObject({ applied: 0, skipped: 1, errors: [] })
+    expect(await isReconciled(payout.id)).toBe(false)
+    expect(await ledger('75411')).toEqual([0, 0])
+
+    stubHelloAsso(() => [donationPayment(801, '2026-06-05', '2026-06-12')])
+    await refreshCompany(association.company)
+
+    expect(await entryOf(prisma, payout.id)).toEqual(settled(30))
+    expect(await ledger('75411')).toEqual([1, -30])
+  })
+
+  it('refuses a rule without donation source applied by hand to a payout, before and after the first read', async () => {
+    await keepOnlyPlainRule()
+    await connect()
+    const early = await credit('2026-06-14', PAYOUT_LABEL, 30)
+
+    expect(await applyByHand(early.id, PLAIN_RULE)).toEqual({ status: 409, body: { error: refusalOf(PLAIN_RULE) } })
+
+    await refreshCompany(association.company)
+    const later = await credit('2026-06-15', 'Versement HelloAsso', 30)
+
+    expect(await applyByHand(later.id, PLAIN_RULE)).toEqual({ status: 409, body: { error: refusalOf(PLAIN_RULE) } })
+    expect(await isReconciled(later.id)).toBe(false)
+    expect(await ledger('75411')).toEqual([0, 0])
+  })
+
+  it('suggests neither a rule nor the entry of an earlier payout in the reconciliation dialog, only before the cutover', async () => {
+    await connect()
+    await refreshCompany(association.company)
+    const earlier = await credit('2026-02-10', `${PAYOUT_LABEL} FEVRIER`)
+    await prisma.bankTransaction.update({ where: { id: earlier.id }, data: { counterpartyName: 'HelloAsso' } })
+    await refreshCompany(association.company)
+    expect(await entryOf(prisma, earlier.id)).toEqual(bookedAsDonation)
+    const payout = await credit('2026-06-15')
+    const beforeCutover = await credit('2026-02-28')
+    await prisma.bankTransaction.updateMany({ where: { id: { in: [payout.id, beforeCutover.id] } }, data: { counterpartyName: 'HelloAsso' } })
+
+    // With the donation rules, then with a rule without donation source, then with the history alone
+    expect(await suggestionFor(payout.id)).toBeNull()
+    expect(await suggestionFor(beforeCutover.id)).toMatchObject({ source: 'rule' })
+    await keepOnlyPlainRule()
+    expect(await suggestionFor(payout.id)).toBeNull()
+    expect(await suggestionFor(beforeCutover.id)).toMatchObject({ source: 'rule' })
+    await prisma.transactionRule.deleteMany({ where: { companyId: association.company } })
+    expect(await suggestionFor(payout.id)).toBeNull()
+    expect(await suggestionFor(beforeCutover.id)).toMatchObject({ source: 'history', fromTransactionId: earlier.id })
+  })
+
+  it('still applies a rule without donation source to a payout before the cutover and to another transfer', async () => {
+    await keepOnlyPlainRule()
+    await connect()
+    await refreshCompany(association.company)
+    const beforeCutover = await credit('2026-02-28', PAYOUT_LABEL, 30)
+    const transfer = await credit('2026-06-15', 'VIREMENT DE M DUPONT', 40)
+    await prisma.transactionRule.updateMany({ where: { companyId: association.company }, data: { autoCreate: false } })
+    const rule = await ruleNamed(PLAIN_RULE)
+
+    expect(await applyRules()).toMatchObject({ applied: 1, skipped: 0, errors: [] })
+    expect((await post(applyRuleRoute, `/api/transactions/${transfer.id}/apply-rule`, { ruleId: rule.id }, { id: transfer.id })).status).toBe(200)
+
+    expect(await entryOf(prisma, beforeCutover.id)).toEqual(bookedByPlainRule(30))
+    expect(await entryOf(prisma, transfer.id)).toEqual(bookedByPlainRule(40))
+  })
+
+  it('still applies a rule without donation source to a payout of a company that never connected HelloAsso', async () => {
+    await keepOnlyPlainRule()
+    const payout = await credit('2026-06-15', PAYOUT_LABEL, 30)
+
+    expect(await applyRules()).toMatchObject({ applied: 1, skipped: 0, errors: [] })
+
+    expect(await entryOf(prisma, payout.id)).toEqual(bookedByPlainRule(30))
   })
 
   it('counts each donation once after a reconnection, when HelloAsso could not be read before the disconnection', async () => {

@@ -381,7 +381,7 @@ describe('StatementImportDialog', () => {
 
       await openWithFile(user)
 
-      const full = `${LEFT_OUT} Pour importer un relevé, ajoutez d’abord le compte de votre banque avec «\u00a0Ajouter un compte bancaire\u00a0».`
+      const full = `${LEFT_OUT} Pour importer un relevé, ajoutez d’abord le compte de votre banque avec «\u00a0Ajouter un compte bancaire\u00a0», depuis la page Banque.`
       expect(screen.getByText(full, { normalizer: (text) => text })).toBeInTheDocument()
       expect(screen.getByRole('dialog')).not.toHaveTextContent('Aucun compte bancaire')
       expect(screen.getByRole('button', { name: 'Analyser le fichier' })).toBeDisabled()
@@ -392,7 +392,7 @@ describe('StatementImportDialog', () => {
       {
         name: 'the no-account message without any',
         accounts: [],
-        expected: 'Aucun compte bancaire pour l’instant : ajoutez d’abord le compte avec « Ajouter un compte bancaire », puis importez son relevé.',
+        expected: 'Aucun compte bancaire pour l’instant\u00a0: ajoutez d’abord le compte avec «\u00a0Ajouter un compte bancaire\u00a0», depuis la page Banque, puis importez son relevé.',
       },
     ])('without a HelloAsso account keeps $name', async ({ accounts, expected }) => {
       const user = userEvent.setup()
@@ -402,7 +402,7 @@ describe('StatementImportDialog', () => {
 
       expect(screen.getByRole('combobox', { name: 'Compte bancaire' })).toBeInTheDocument()
       const hint = document.getElementById('statement-account-hint')
-      expect(hint ? norm(hint.textContent) : undefined).toBe(expected)
+      expect(hint?.textContent).toBe(expected)
     })
   })
 

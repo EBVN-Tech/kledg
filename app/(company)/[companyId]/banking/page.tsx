@@ -29,6 +29,7 @@ import { BANK_PROVIDER_LABELS, BankProviderLogo } from '@/components/features/ba
 import { AccountSyncSwitch, canToggleSync } from '@/components/features/banking/account-sync-switch'
 import { ConnectionsPanel } from '@/components/features/banking/connections-panel'
 import { ConsentBanners } from '@/components/features/banking/consent-banners'
+import { HelloAssoPayouts } from '@/components/features/banking/helloasso-payouts'
 import { LedgerAccountSelect } from '@/components/features/banking/ledger-account-select'
 import { ManualAccountDialog } from '@/components/features/banking/manual-account-dialog'
 import { useLedgerBankAccounts } from '@/components/features/banking/use-ledger-bank-accounts'
@@ -185,7 +186,8 @@ export default function BankingPage() {
   }
 
   const hasApiConnection = connections.some((c) => c.provider !== 'MANUAL' && c.integration)
-  const hasHelloAssoAccount = accounts.some((a) => a.bankConnection.provider === 'HELLOASSO')
+  const helloAssoAccount = accounts.find((a) => a.bankConnection.provider === 'HELLOASSO')
+  const helloAsso = connections.find((c) => c.provider === 'HELLOASSO')
 
   const syncCell = (account: BankAccountRow) => {
     const status = syncStatus(account)
@@ -341,7 +343,7 @@ export default function BankingPage() {
             <CardTitle>Comptes</CardTitle>
             <CardDescription>
               Associez chaque compte à son compte comptable ({BANK_ACCOUNT} pour une banque)&nbsp;: ses opérations y seront enregistrées.{' '}
-              {hasHelloAssoAccount ? 'Celui de HelloAsso est choisi par Kledg et ne se change pas. ' : null}
+              {helloAssoAccount ? 'Celui de HelloAsso est choisi par Kledg et ne se change pas. ' : null}
               Suspendez la synchronisation d&apos;un compte dont vous ne voulez pas recevoir les opérations.
             </CardDescription>
           </CardHeader>
@@ -464,6 +466,17 @@ export default function BankingPage() {
           canRefresh={canReconcile}
           onChanged={load}
         />
+
+        {helloAsso ? (
+          <HelloAssoPayouts
+            key={companyId}
+            companyId={companyId}
+            connected={helloAsso.status !== 'inactive' && helloAsso.integration !== null}
+            ledgerAccountCode={helloAssoAccount?.ledgerAccountCode ?? '467100'}
+            // A new array each time the accounts are read again (sync, refresh, new key)
+            reloadOn={accounts}
+          />
+        ) : null}
         </>
       )}
 

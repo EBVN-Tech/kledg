@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest'
 import type { Block } from '@/lib/approval/documents/model'
 import { renderMarkdown } from '@/lib/approval/documents/markdown'
 import type { DedicatedFund, NatureAmounts } from '@/lib/dedicated-funds/compute'
+import { countryName } from '@/lib/foreign-resources/countries'
 import { buildStatement, type StatementResource } from '@/lib/foreign-resources/statement'
 import { buildVolunteerContributions } from '@/lib/reports/statements/volunteer-contributions'
 import { annexeDocument } from '../annexe-document'
@@ -410,8 +411,10 @@ describe('note "État séparé des avantages et des ressources provenant de l\'�
 
   it('writes the longest nature, a period and a long State name in full in the Markdown', () => {
     const annexe = buildAnnexe(data(withStatement(resource('a', { country: 'VC', nature: 'kind_goods', paymentMethod: null, date: '2026-01-01', periodEnd: '2026-12-31' }))), answered())
+    // The State name is the CLDR one, which the ICU version of the runtime spells
+    expect(countryName('VC')).toMatch(/^Saint-Vincent-et-les.Grenadines$/)
     expect(plain(exported(annexe))).toContain(
-      '| Saint-Vincent-et-les-Grenadines | Du 01/01/2026 au 31/12/2026 | Personne physique | Don, libéralité ou mise à disposition de biens mobiliers | Direct |  | 50,00 € |',
+      `| ${countryName('VC')} | Du 01/01/2026 au 31/12/2026 | Personne physique | Don, libéralité ou mise à disposition de biens mobiliers | Direct |  | 50,00 € |`,
     )
   })
 

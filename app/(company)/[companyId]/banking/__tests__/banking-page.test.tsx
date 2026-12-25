@@ -31,8 +31,21 @@ vi.mock('@/components/features/banking/manual-account-dialog', () => ({ ManualAc
 vi.mock('@/components/features/banking/connect-bank-button', () => ({ ConnectBankButton: () => null }))
 vi.mock('@/components/features/banking/connections-panel', () => ({ ConnectionsPanel: () => null }))
 vi.mock('@/components/features/banking/consent-banners', () => ({ ConsentBanners: () => null }))
-vi.mock('@/components/features/banking/ledger-account-select', () => ({ LedgerAccountSelect: () => null }))
-vi.mock('@/components/features/banking/use-ledger-bank-accounts', () => ({ useLedgerBankAccounts: () => ({ accounts: [] }) }))
+vi.mock('@/components/features/banking/ledger-account-select', () => ({
+  LedgerAccountSelect: ({ label, value, options }: { label: string; value: string | null; options: { code: string }[] }) => (
+    <select aria-label={label} defaultValue={value ?? ''}>
+      {options.map((option) => (
+        <option key={option.code}>{option.code}</option>
+      ))}
+    </select>
+  ),
+}))
+vi.mock('@/components/features/banking/use-ledger-bank-accounts', () => ({
+  useLedgerBankAccounts: () => ({
+    accounts: [{ id: 'l1', code: '512000', label: 'Banque' }],
+    stripeAccounts: [{ id: 'l2', code: '467200', label: 'Stripe' }],
+  }),
+}))
 vi.mock('@/components/features/banking/account-sync-switch', () => ({ AccountSyncSwitch: () => null, canToggleSync: () => false }))
 
 import { toast } from 'sonner'
@@ -67,6 +80,7 @@ const ACCOUNTS = [
   account('a6', 'Compte en pause', { shouldSync: false }),
 ]
 
+let accounts: ReturnType<typeof account>[]
 let syncReply: { status: number; body: unknown }
 let syncPause: { reason: string; link?: { label: string; href: string } } | null
 let fetchMock: ReturnType<typeof vi.fn>
@@ -78,10 +92,11 @@ beforeEach(() => {
   access.reconcile = true
   syncReply = { status: 200, body: { success: true, totalItemsSynced: 3, errors: [] } }
   syncPause = null
+  accounts = ACCOUNTS
   fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     const method = init?.method ?? 'GET'
-    if (url.pathname === '/api/banking/accounts') return respond(200, { accounts: ACCOUNTS })
+    if (url.pathname === '/api/banking/accounts') return respond(200, { accounts })
     if (url.pathname === '/api/banking/connections') return respond(200, { connections: [{ id: 'bc-a1', provider: 'QONTO', status: 'active', integration: { id: 'i1', provider: 'QONTO', status: 'active', name: 'Qonto' }, bankAccounts: [] }], syncPause })
     if (method === 'POST' && url.pathname === '/api/integrations/sync') return respond(syncReply.status, syncReply.body)
     if (method === 'PUT' && url.pathname === '/api/banking/accounts/a1') return respond(200, { ok: true })
@@ -155,6 +170,53 @@ describe('banking page', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Nom d'affichage mis à jour"))
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ displayName: null })
+  })
+
+  const helloAsso = (id: string, name: string, ledgerAccountCode: string | null) =>
+    account(id, name, { ledgerAccountCode, bankConnection: { id: `bc-${id}`, provider: 'HELLOASSO', status: 'active' } })
+
+  /** The account as the phone list and the desktop table show it. */
+  const shownTwice = async (name: string) => {
+    const list = await screen.findByRole('list', { name: 'Comptes bancaires' })
+    return [
+      within(list).getByText(name).closest('li') as HTMLElement,
+      within(screen.getByRole('table')).getByText(name).closest('tr') as HTMLElement,
+    ]
+  }
+
+  it('shows the ledger account of HelloAsso as text, without a select', async () => {
+    accounts = [helloAsso('h1', 'Les Amis du quartier', '467100')]
+    render(<BankingPage />)
+    for (const row of await shownTwice('Les Amis du quartier')) {
+      expect(within(row).queryByRole('combobox')).not.toBeInTheDocument()
+      const code = within(row).getByText('467100')
+      expect(code).toHaveClass('font-mono', 'text-xs')
+      expect(code.parentElement).toHaveTextContent('Compte comptable de Les Amis du quartier : 467100')
+    }
+  })
+
+  it('says « Non associé » for a HelloAsso account without a ledger account', async () => {
+    accounts = [helloAsso('h1', 'Les Amis du quartier', null)]
+    render(<BankingPage />)
+    for (const row of await shownTwice('Les Amis du quartier')) {
+      expect(within(row).queryByRole('combobox')).not.toBeInTheDocument()
+      expect(row).toHaveTextContent('Non associé')
+    }
+  })
+
+  it('keeps the select of the other accounts, with their choices', async () => {
+    accounts = [
+      account('a1', 'Compte courant', {}),
+      account('s1', 'Solde Stripe', { ledgerAccountCode: '467200', bankConnection: { id: 'bc-s', provider: 'STRIPE', status: 'active' } }),
+      helloAsso('h1', 'Les Amis du quartier', '467100'),
+    ]
+    render(<BankingPage />)
+    for (const [name, choice] of [['Compte courant', '512000'], ['Solde Stripe', '467200']]) {
+      for (const row of await shownTwice(name)) {
+        const select = within(row).getByRole('combobox', { name: `Compte comptable de ${name}` })
+        expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([choice])
+      }
+    }
   })
 
   it('lets a role that may not manage the bank consult and sync, not rename', async () => {

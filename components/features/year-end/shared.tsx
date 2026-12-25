@@ -21,6 +21,13 @@ export function AdjustmentBadge({ status }: { status: AdjustmentStatus }) {
 }
 
 /**
+ * The message of a failed call: the API's own French message, else the
+ * fallback (fetch throws a TypeError, in the words of the browser, when the
+ * server cannot be reached).
+ */
+export const failureMessage = (error: unknown, fallback: string): string => (error instanceof Error && !(error instanceof TypeError) ? error.message : fallback)
+
+/**
  * Loads JSON from `url` (nothing while it is null), with the three states of
  * a client fetch: loading, error (French message from the API) and data.
  * `reload` fetches again; the previous data stays shown meanwhile.
@@ -45,7 +52,7 @@ export function useJson<T>(url: string | null, fallback: string) {
         setData(value)
         setError(null)
       })
-      .catch((e: Error) => !cancelled && setError(e.message))
+      .catch((e: unknown) => !cancelled && setError(failureMessage(e, fallback)))
       .finally(() => !cancelled && setAnswered(key))
     return () => {
       cancelled = true

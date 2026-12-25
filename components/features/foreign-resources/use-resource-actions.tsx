@@ -5,11 +5,11 @@ import { toast } from 'sonner'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ConfirmDialog } from '@/components/shared'
-import { sendJson } from '@/components/features/year-end/shared'
+import { failureMessage, sendJson } from '@/components/features/year-end/shared'
 import type { CountedResource } from '@/lib/foreign-resources/statement'
 import { resourceName } from './resource-labels'
 import { ResourceDialog, type DialogRequest } from './resource-dialog'
-import { failureMessage, type YearBounds } from './resource-form'
+import type { YearBounds } from './resource-form'
 import type { ResourceRowActions } from './resources-table'
 
 const REMOVE_FALLBACK = "La ressource n'a pas été supprimée. Réessayez dans un instant."

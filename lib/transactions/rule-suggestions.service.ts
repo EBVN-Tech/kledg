@@ -17,6 +17,7 @@ import { getActiveFiscalYear } from '@/lib/accounting/fiscal-year-utils'
 import { extractConditionsFromTransaction, suggestRuleName } from './rule-builder'
 import { findMatchingRules } from './rule-service'
 import { RULE_INCLUDE } from './manage-rules.service'
+import { enrichTransaction } from '@/lib/reconciliation/prefill'
 import type { EnrichedTransaction } from './types'
 
 export const TRANSACTION_NOT_FOUND_MESSAGE = 'Transaction introuvable'
@@ -30,10 +31,6 @@ interface ProviderFields {
   cashflowSubcategory?: string
   operationType?: string
   logo?: { small?: string; medium?: string }
-  clean_counterparty_name?: string
-  cashflow_category?: { name?: string }
-  cashflow_subcategory?: { name?: string }
-  operation_type?: string
 }
 
 const providerFields = (value: unknown): ProviderFields =>
@@ -126,14 +123,12 @@ export async function getTransactionRuleSuggestions(companyId: string, transacti
   if (!transaction) throw new NotFoundError(TRANSACTION_NOT_FOUND_MESSAGE)
 
   const provider = providerFields(transaction.providerData)
+  // Read as the rules read it: the stored columns first, the provider payload else
   const enriched = {
     ...transaction,
-    logoUrl: provider.logo?.small || provider.logo?.medium || null,
-    counterpartyName: provider.clean_counterparty_name || null,
-    category: provider.category || null,
-    cashflowCategory: provider.cashflow_category?.name || null,
-    cashflowSubcategory: provider.cashflow_subcategory?.name || null,
-    operationType: provider.operation_type || null,
+    ...enrichTransaction(transaction),
+    logoUrl: transaction.logoUrl || provider.logo?.small || provider.logo?.medium || null,
+    bankAccount: transaction.bankAccount,
   }
   const matchingRules = await findMatchingRules(companyId, enriched)
 

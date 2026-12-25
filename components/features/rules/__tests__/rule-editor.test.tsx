@@ -74,6 +74,7 @@ const balanced = {
 const fetchMock = vi.fn()
 let simulateResponse: () => Response = () => Response.json(balanced)
 let saveResponse: () => Response = () => Response.json({ rule: { id: 'r-new' } })
+let companyResponse: () => Response | Promise<Response> = () => Response.json({})
 
 function calls(fragment: string) {
   return fetchMock.mock.calls.filter(([url]) => String(url).startsWith(fragment))
@@ -89,7 +90,9 @@ beforeEach(() => {
   search = new URLSearchParams()
   simulateResponse = () => Response.json(balanced)
   saveResponse = () => Response.json({ rule: { id: 'r-new' } })
+  companyResponse = () => Response.json({})
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/api/companies/c1') return companyResponse()
     if (url.startsWith('/api/transactions?')) return Response.json({ transactions })
     if (url === '/api/transaction-rules/simulate') return simulateResponse()
     if (url.startsWith('/api/transaction-rules') && (init?.method === 'POST' || init?.method === 'PUT')) return saveResponse()
@@ -232,6 +235,91 @@ describe('rule editor page, conditions', () => {
     await pickIn(user, conditionRows()[0], 'Valeur de la condition 1', 'Crédit')
     expect(screen.getByRole('group', { name: /^Condition 1\s:\sSens égal à\s«\sCrédit\s»$/ })).toBeInTheDocument()
   })
+})
+
+describe('rule editor page, operation types', () => {
+  const USUAL = ['Carte', 'Virement', 'Prélèvement', 'SEPA', 'Chèque']
+  const HELLOASSO = ['Don HelloAsso', 'Adhésion HelloAsso', 'Billetterie HelloAsso', 'Boutique HelloAsso', 'Autre paiement HelloAsso']
+  const association = () => Response.json({ legalType: 'ASSOCIATION' })
+
+  const operationRule = (value: string) =>
+    newRuleState({
+      name: 'R',
+      conditions: [{ id: 'c', conditionType: 'operationType', operator: 'equals', value }],
+      entryLines: [{ id: 'l', accountId: 'a-706000', lineType: 'credit', amountType: 'full', order: 0 }],
+    })
+  const valueSelect = () => screen.getByRole('combobox', { name: 'Valeur de la condition 1' })
+  const legalTypeRead = () => waitFor(() => expect(calls('/api/companies/c1')).toHaveLength(1))
+
+  async function openValues(user: UserEvent) {
+    await legalTypeRead()
+    await user.click(valueSelect())
+    return (await screen.findAllByRole('option')).map((option) => option.textContent)
+  }
+
+  it('reads a HelloAsso condition by its name, in the sentence and in the list', () => {
+    renderEditor({ initial: operationRule('helloasso.donation') })
+    expect(screen.getByRole('group', { name: /^Condition 1\s:\sType d'opération égal à\s«\sDon HelloAsso\s»$/ })).toBeInTheDocument()
+    expect(valueSelect()).toHaveTextContent('Don HelloAsso')
+  })
+
+  it('offers an association the HelloAsso types after the usual choices, without the refunds', async () => {
+    companyResponse = association
+    const user = userEvent.setup()
+    renderEditor({ initial: operationRule('') })
+    expect(await openValues(user)).toEqual([...USUAL, ...HELLOASSO])
+  })
+
+  it.each([
+    ['another legal form', () => Response.json({ legalType: 'SAS' })],
+    ['while the legal form is loading', () => new Promise<Response>(() => {})],
+    ['when the legal form could not be loaded', () => Response.json({ error: 'x' }, { status: 500 })],
+  ])('offers the usual choices only for %s, without a message', async (_case, response) => {
+    companyResponse = response
+    const user = userEvent.setup()
+    renderEditor({ initial: operationRule('') })
+    expect(await openValues(user)).toEqual(USUAL)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['helloasso.donation', 'Don HelloAsso'],
+    ['helloasso.refund', 'Remboursement HelloAsso'],
+    ['qonto_fee', 'Frais bancaires'],
+    ['mystery_code', 'mystery_code'],
+  ])('keeps the saved value %s listed and selected', async (value, label) => {
+    const user = userEvent.setup()
+    renderEditor({ initial: operationRule(value) })
+    expect(valueSelect()).toHaveTextContent(label)
+    expect(await openValues(user)).toEqual([...USUAL, label])
+    expect(screen.getByRole('option', { name: label })).toHaveAttribute('data-state', 'checked')
+  })
+
+  it('lists a refund type saved by an association once, after its HelloAsso types', async () => {
+    companyResponse = association
+    const user = userEvent.setup()
+    renderEditor({ initial: operationRule('helloasso.partial_refund') })
+    expect(await openValues(user)).toEqual([...USUAL, ...HELLOASSO, 'Remboursement partiel HelloAsso'])
+    expect(screen.getByRole('option', { name: 'Remboursement partiel HelloAsso' })).toHaveAttribute('data-state', 'checked')
+  })
+
+  it.each(['helloasso.donation', 'helloasso.refund', 'mystery_code'])(
+    'sends the same value %s when only the name changes',
+    async (value) => {
+      companyResponse = association
+      const user = userEvent.setup()
+      renderEditor({ ruleId: 'r1', initial: operationRule(value) })
+      await legalTypeRead()
+      await user.type(screen.getByRole('textbox', { name: /^Nom/ }), ' bis')
+      await save(user)
+      await waitFor(() => expect(saveCalls()).toHaveLength(1))
+      expect(bodyOf(saveCalls()[0])).toMatchObject({
+        name: 'R bis',
+        conditions: [{ conditionType: 'operationType', operator: 'equals', value, value2: null }],
+      })
+    },
+  )
 })
 
 describe('rule editor page, preview', () => {

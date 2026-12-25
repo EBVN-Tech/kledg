@@ -1,12 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DateInput } from '@/components/ui/date-input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -27,8 +28,21 @@ const formSchema = z.object({
 })
 type FormValues = z.infer<typeof formSchema>
 
-const post = (url: string, body: unknown) =>
-  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const NOT_CHECKED = "La vérification n'a pas abouti. Réessayez."
+
+/** What `verify` (`{ valid, error, field? }`) and the creation (`{ error, field? }`) answer when they refuse. */
+const refusalSchema = z.object({ error: z.string().optional(), field: z.string().optional() })
+type Refusal = z.infer<typeof refusalSchema>
+
+const createdSchema = z.object({ integration: z.object({ id: z.string() }) })
+
+/** Posts and reads the answer: `{}` for a body that is not JSON (a gateway page). */
+async function post(url: string, body: unknown): Promise<{ ok: boolean; body: unknown }> {
+  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  return { ok: response.ok, body: await response.json().catch(() => ({})) }
+}
+
+const refusalOf = (body: unknown): Refusal => refusalSchema.safeParse(body).data ?? {}
 
 export interface HelloAssoConnectDialogProps {
   companyId: string
@@ -51,12 +65,24 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
   })
   const { errors, isSubmitting } = form.formState
   const [dateInputError, setDateInputError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const failureRef = useRef<HTMLDivElement>(null)
 
-  const connect = async (values: FormValues) => {
+  useEffect(() => {
+    if (failure) failureRef.current?.focus()
+  }, [failure])
+
+  /** A refused date goes under its field, any other reason at the end of the form; every value stays. */
+  const refuse = ({ error, field }: Refusal) => {
+    if (field === 'cutoverDate' && error) form.setError('cutoverDate', { message: error }, { shouldFocus: true })
+    else setFailure(error ?? NOT_CHECKED)
+  }
+
+  const create = async (values: FormValues) => {
     const credentials = { clientId: values.clientId, clientSecret: values.clientSecret }
     const config = { organizationSlug: values.organizationSlug, cutoverDate: values.cutoverDate }
     const verify = await post('/api/integrations/verify', { companyId, provider: 'HELLOASSO', credentials, config })
-    if (!verify.ok) return
+    if (!verify.ok) return refuse(refusalOf(verify.body))
     const created = await post('/api/integrations', {
       companyId,
       provider: 'HELLOASSO',
@@ -66,13 +92,19 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
       features: ['BANKING_ACCOUNTS', 'BANKING_TRANSACTIONS'],
       config: { ...config, accounts: {} },
     })
-    if (!created.ok) return
-    const { integration } = (await created.json()) as { integration: { id: string } }
+    if (!created.ok) return refuse(refusalOf(created.body))
+    const { integration } = createdSchema.parse(created.body)
     if (await requestSync(integration.id)) {
       toast.success('HelloAsso connecté\u00a0: vos paiements sont lus. « Actualiser », en haut de l\'écran, crée leurs écritures.')
     }
     form.reset()
     onConnected()
+  }
+
+  const connect = async (values: FormValues) => {
+    setFailure(null)
+    // An unreachable server or an answer that cannot be read: the same sentence, nothing is lost
+    await create(values).catch(() => setFailure(NOT_CHECKED))
   }
 
   return (
@@ -146,6 +178,12 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
               d&apos;affectation.
             </p>
           </fieldset>
+          {failure ? (
+            <Alert ref={failureRef} tabIndex={-1} variant="destructive">
+              <AlertTitle>HelloAsso n&apos;est pas connecté</AlertTitle>
+              <AlertDescription>{failure}</AlertDescription>
+            </Alert>
+          ) : null}
         </form>
         <p className="text-muted-foreground text-xs">{BANK_TRADEMARKS_NOTICE}</p>
         <DialogFooter>

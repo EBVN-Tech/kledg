@@ -157,7 +157,11 @@ const NOT_CHECKED = "La vérification n'a pas abouti. Réessayez."
 const refusalSchema = z.object({ error: z.string().optional(), field: z.string().optional() })
 type Refusal = z.infer<typeof refusalSchema>
 
-const createdSchema = z.object({ integration: z.object({ id: z.string() }) })
+const createdSchema = z.object({
+  integration: z.object({ id: z.string() }),
+  /** `kept`: the rules of the treasurer the chosen account was not applied to. */
+  helloasso: z.object({ rules: z.object({ kept: z.array(z.string()) }) }).optional(),
+})
 
 /** Posts and reads the answer: `{}` for a body that is not JSON (a gateway page). */
 async function post(url: string, body: unknown): Promise<{ ok: boolean; body: unknown }> {
@@ -217,9 +221,18 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
       config: { ...config, accounts: chosenAccounts(values.accounts) },
     })
     if (!created.ok) return refuse(refusalOf(created.body))
-    const { integration } = createdSchema.parse(created.body)
+    const { integration, helloasso } = createdSchema.parse(created.body)
     if (await requestSync(integration.id)) {
       toast.success('HelloAsso connecté\u00a0: vos paiements sont lus. « Actualiser », en haut de l\'écran, crée leurs écritures.')
+    } else {
+      toast.warning('HelloAsso connecté. La première synchronisation a échoué\u00a0: relancez-la depuis la page des comptes.')
+    }
+    const kept = helloasso?.rules.kept ?? []
+    if (kept.length > 0) {
+      toast.warning(
+        `Le compte choisi n'a pas été appliqué à ces règles\u00a0: ${kept.join(', ')}. Modifiez-les dans Règles d'affectation.`,
+        { duration: Infinity },
+      )
     }
     form.reset()
     onConnected()
@@ -231,8 +244,19 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
     await create(values).catch(() => setFailure(NOT_CHECKED))
   }
 
+  // What was typed stays for the next opening; nothing closes a connection being made
+  const changeOpen = (next: boolean) => {
+    if (isSubmitting) return
+    if (!next) {
+      setFailure(null)
+      // The date field starts again from its value: what could not be read is gone
+      setDateInputError(null)
+    }
+    onOpenChange(next)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -302,9 +326,12 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
             </Alert>
           ) : null}
         </form>
+        <p role="status" className="text-muted-foreground text-sm empty:hidden">
+          {isSubmitting ? 'Kledg lit vos paiements HelloAsso. Gardez cette fenêtre ouverte.' : null}
+        </p>
         <p className="text-muted-foreground text-xs">{BANK_TRADEMARKS_NOTICE}</p>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
+        <DialogFooter className="max-sm:bg-background max-sm:sticky max-sm:-bottom-6 max-sm:z-10 max-sm:-mx-6 max-sm:border-t max-sm:px-6 max-sm:py-3">
+          <Button variant="outline" onClick={() => changeOpen(false)} disabled={isSubmitting}>
             Annuler
           </Button>
           <Button type="submit" form="helloasso-connect-form" loading={isSubmitting}>

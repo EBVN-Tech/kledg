@@ -92,7 +92,7 @@ async function bookRefund(companyId: string, refund: Refund, periods: FiscalYear
   const byCode = new Map(accounts.map((account) => [account.code, account.id]))
   const missing = codes.filter((code) => !byCode.has(code))
   if (missing.length > 0) {
-    throw new ValidationError(`Comptes absents de l'exercice ${year}\u00a0: ${missing.join(', ')}. Créez-les avant d'actualiser.`)
+    throw new ValidationError(`Comptes absents de l'exercice ${year}\u00a0: ${missing.join(', ')}. Créez-les, puis relancez «\u00a0Synchroniser la banque\u00a0».`)
   }
   const accountByOriginal = new Map(original.lines.map((line) => [line.accountId, byCode.get(line.account.code)!]))
 

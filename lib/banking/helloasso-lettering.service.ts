@@ -22,9 +22,10 @@
  *   opening entry carrying the others (handLettered). Kledg writes nothing. A
  *   payout that may own such a transfer, lettered or not this way, keeps every
  *   other one in doubt;
- * - a transfer lettered in a later year than the group of a payout is never
- *   said to be awaited: the payout reads `cross_year` (mayBeLetteredByHand),
- *   since one opening line may carry it with another one under one code;
+ * - `waiting_transfer` gives way to `cross_year` when a credit of the amount of
+ *   the payout, in its window, is lettered in a later year than its group and
+ *   is not clearly another payout's transfer: one opening line may carry it
+ *   with another payout under one code (mayBeLetteredByHand);
  * - letteredAt is written with the code, in one transaction: Kledg letters a
  *   payout once, whatever is unlettered afterwards;
  * - statuses are computed when read, and reading writes nothing.

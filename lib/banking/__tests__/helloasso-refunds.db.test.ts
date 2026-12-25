@@ -379,7 +379,7 @@ describe.skipIf(!available)('HelloAsso refunds', () => {
     const line = await refundLine(801)
     expect(line.reconciled).toBe(false)
     expect(result.rulesExecution.failures).toEqual([
-      { transactionId: line.id, error: "Comptes absents de l'exercice 2027\u00a0: 75411. Créez-les avant d'actualiser." },
+      { transactionId: line.id, error: "Comptes absents de l'exercice 2027\u00a0: 75411. Créez-les, puis relancez «\u00a0Synchroniser la banque\u00a0»." },
     ])
   })
 

@@ -140,8 +140,8 @@ function PaymentAccounts({
             />
             {key === 'membership' ? (
               <p id={membershipHelpId} className="text-muted-foreground text-xs">
-                7561 « Cotisations sans contrepartie » : l&apos;adhérent ne reçoit rien en échange. 7562 « Cotisations avec
-                contrepartie » : la cotisation donne droit à un bien ou à un service.
+                7561 «&nbsp;Cotisations sans contrepartie&nbsp;»&nbsp;: l&apos;adhérent ne reçoit rien en échange. 7562 «&nbsp;Cotisations
+                avec contrepartie&nbsp;»&nbsp;: la cotisation donne droit à un bien ou à un service.
               </p>
             ) : null}
           </div>
@@ -223,7 +223,7 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
     if (!created.ok) return refuse(refusalOf(created.body))
     const { integration, helloasso } = createdSchema.parse(created.body)
     if (await requestSync(integration.id)) {
-      toast.success('HelloAsso connecté\u00a0: vos paiements sont lus. « Actualiser », en haut de l\'écran, crée leurs écritures.')
+      toast.success('HelloAsso connecté\u00a0: vos paiements sont lus. «\u00a0Actualiser\u00a0», en haut de l\'écran, crée leurs écritures.')
     } else {
       toast.warning('HelloAsso connecté. La première synchronisation a échoué\u00a0: relancez-la depuis la page des comptes.')
     }
@@ -326,7 +326,7 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
             </Alert>
           ) : null}
         </form>
-        <p role="status" className="text-muted-foreground text-sm empty:hidden">
+        <p role="status" className="text-muted-foreground text-sm empty:sr-only">
           {isSubmitting ? 'Kledg lit vos paiements HelloAsso. Gardez cette fenêtre ouverte.' : null}
         </p>
         <p className="text-muted-foreground text-xs">{BANK_TRADEMARKS_NOTICE}</p>

@@ -21,7 +21,7 @@ await vi.hoisted(async () => {
 vi.mock('@/lib/session', async () => ({ getCurrentUser: async () => (await import('./fixtures/helloasso')).ADMIN }))
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
-import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import { prepareTestDatabase, queryAsOwner, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { addFiscalYear, bankCredit, exportRow, helloAssoPayment, HELLOASSO_SLUG, seedAssociation, stubHelloAsso, type SeededAssociation } from './fixtures/helloasso'
 
 const available = await testDatabaseAvailable()
@@ -35,6 +35,8 @@ let validateEntries: typeof import('@/lib/accounting/services/entry-lifecycle.se
 let letterLines: typeof import('@/lib/lettering/lettering.service').letterLines
 let unletterCode: typeof import('@/lib/lettering/lettering.service').unletterCode
 let payoutsRoute: Handler
+let reconcileRoute: (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
+let registerBankingReadTools: typeof import('@/lib/mcp/banking-tools').registerBankingReadTools
 let association: SeededAssociation
 
 const NOW = new Date('2026-06-30T08:00:00Z')
@@ -63,6 +65,11 @@ async function connect() {
 const refund = (id: number, euros: number, day = '2026-06-08') => ({
   state: 'Refunded',
   refundOperations: [{ id: id + 5000, amount: euros * 100, amountTip: 0, status: 'Processed', meta: { createdAt: `${day}T10:00:00+02:00` } }],
+})
+
+/** A donation of `euros`, refunded in part by each operation as [id, euros, day]. */
+const partiallyRefunded = (...operations: Array<[number, number, string]>) => ({
+  refundOperations: operations.map(([id, euros, day]) => ({ id, amount: euros * 100, amountTip: 0, status: 'Processed', meta: { createdAt: `${day}T10:00:00+02:00` } })),
 })
 
 /** A donation of `euros` paid on 5 June, part of the payout `payoutId` made on `paidOutOn`. */
@@ -103,6 +110,84 @@ async function listed() {
   expect(response.status).toBe(200)
   const { payouts } = (await response.json()) as { payouts: Array<Record<string, unknown>> }
   return payouts.map(({ id, ...payout }) => (expect(id).toEqual(expect.any(String)), payout))
+}
+
+/** What the MCP tool list_helloasso_payouts answers, without the ids. Its access check: closing-read-tools.test.ts. */
+async function listedByMcp() {
+  type Tool = (args: { companyId: string }) => Promise<{ isError?: boolean; content: Array<{ text: string }> }>
+  const tools = new Map<string, Tool>()
+  registerBankingReadTools(
+    { registerTool: (name: string, _config: unknown, handler: Tool) => tools.set(name, handler) } as never,
+    { require: async () => {} } as never,
+  )
+  const result = await tools.get('list_helloasso_payouts')!({ companyId: association.company })
+  expect(result.isError, result.content[0].text).toBeFalsy()
+  const { payouts } = JSON.parse(result.content[0].text) as { payouts: Array<Record<string, unknown>> }
+  return payouts.map(({ id, ...payout }) => (expect(id).toEqual(expect.any(String)), payout))
+}
+
+/** A stored payout of a HelloAsso account mapped to no ledger account, in books without a 467100 account. */
+async function storedPayoutWithoutLedgerAccount() {
+  const connection = await prisma.bankConnection.create({ data: { companyId: association.company, provider: 'HELLOASSO' } })
+  const account = await prisma.bankAccount.create({ data: { bankConnectionId: connection.id, externalAccountId: HELLOASSO_SLUG, name: 'HelloAsso' } })
+  await prisma.helloAssoPayout.create({
+    data: { bankAccountId: account.id, externalId: '9001', paidOn: new Date('2026-06-10T00:00:00Z'), amount: 320, lines: [{ paymentId: 801, credit: 320, debit: 0 }] },
+  })
+}
+
+/** The number of rows of every table, by name. */
+async function rowCounts() {
+  const tables = await queryAsOwner<{ name: string; rows: string }>(
+    'helloasso_lettering',
+    `SELECT tablename AS name, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM public.%I', tablename), false, true, '')))[1]::text AS rows
+     FROM pg_tables WHERE schemaname = 'public'`,
+  )
+  return Object.fromEntries(tables.map((table) => [table.name, Number(table.rows)]))
+}
+
+/** The treasurer types the entry of each partial refund line still to reconcile: debit 75411, then validates it. */
+async function bookPartialRefunds() {
+  const journal = await prisma.journal.findFirstOrThrow({ where: { companyId: association.company, code: 'BQ' } })
+  const donations = await prisma.account.findFirstOrThrow({ where: { fiscalYearId: association.years[2026], code: '75411' } })
+  const refunds = await prisma.bankTransaction.findMany({
+    where: { operationType: 'helloasso.partial_refund', reconciled: false, bankAccount: { bankConnection: { companyId: association.company } } },
+    select: { id: true, date: true, amount: true },
+  })
+  for (const { id, date, amount } of refunds) {
+    const request = new NextRequest(`https://kledg.example.com/api/transactions/${id}/reconcile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        journalId: journal.id,
+        date: date.toISOString().slice(0, 10),
+        lines: [{ accountId: donations.id, debit: Math.abs(Number(amount)).toFixed(2), credit: '0' }],
+      }),
+    })
+    expect((await reconcileRoute(request, { params: Promise.resolve({ id }) })).status).toBe(201)
+  }
+  await validateDrafts()
+}
+
+/**
+ * The 30 € donation 801, refunded 10 € before its payout of 20 €, lettered by
+ * Kledg; then refunded 5 € more, which the next payout keeps back.
+ */
+async function letteredThenRefundedAgain() {
+  const first: [number, number, string] = [7001, 10, '2026-06-08']
+  exports = { 9001: [exportRow(801, 30), exportRow(801, null, 10)] }
+  await transfer(20)
+  await booked([donation(801, 30, 9001, '2026-06-10', partiallyRefunded(first))])
+  await bookPartialRefunds()
+  await refresh()
+  expect(await letteredGroups()).toEqual([[-20, -10, 30]])
+
+  exports = { ...exports, 9002: [exportRow(802, 200), exportRow(801, null, 5)] }
+  await transfer(195, '2026-06-24')
+  payments = [donation(801, 30, 9001, '2026-06-10', partiallyRefunded(first, [7002, 5, '2026-06-18'])), donation(802, 200, 9002, '2026-06-22')]
+  await refresh()
+  await bookPartialRefunds()
+  await refresh()
+  await validateDrafts()
 }
 
 /** A payout of 10 June as listed. */
@@ -176,6 +261,8 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
     ;({ validateEntries } = await import('@/lib/accounting/services/entry-lifecycle.service'))
     ;({ letterLines, unletterCode } = await import('@/lib/lettering/lettering.service'))
     payoutsRoute = (await import('@/app/api/banking/helloasso/payouts/route')).GET as Handler
+    reconcileRoute = (await import('@/app/api/transactions/[id]/reconcile/route')).POST
+    ;({ registerBankingReadTools } = await import('@/lib/mcp/banking-tools'))
   }, 60_000)
 
   beforeEach(async () => {
@@ -541,6 +628,40 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
 
     expect(await letteredGroups()).toEqual([])
     expect(await listed()).toEqual([payout('to_check', 320, 320, 320)])
+  })
+
+  it.each([
+    ['GET /api/banking/helloasso/payouts', listed],
+    ['list_helloasso_payouts', listedByMcp],
+  ])('answers to_check and writes no row when the HelloAsso account has no ledger account: %s', async (_name, read) => {
+    await storedPayoutWithoutLedgerAccount()
+    const before = await rowCounts()
+
+    const payouts = await read()
+
+    expect(payouts).toEqual([payout('to_check', 320, 0, null)])
+    expect(await rowCounts()).toEqual(before)
+  })
+
+  it('keeps a lettered payout lettered once a second partial refund of its payment is booked', async () => {
+    await letteredThenRefundedAgain()
+
+    await refresh()
+
+    // The second payout keeps the second refund back: left to letter by hand
+    expect(await listed()).toEqual([payout('to_check', 195, 185, 195, '9002', '2026-06-22'), payout('lettered', 20, 15, 20)])
+    expect(await letteredGroups()).toEqual([[-20, -10, 30]])
+  })
+
+  it('returns such a payout to_check once its code is removed by hand, and never letters it again', async () => {
+    await letteredThenRefundedAgain()
+    const line = await prisma.entryLine.findFirstOrThrow({ where: { letteringCode: 'AA', accountingEntry: { companyId: association.company } } })
+    await unletterCode(association.company, { accountId: line.accountId, code: 'AA' })
+
+    await refresh()
+
+    expect((await listed()).map((listedPayout) => listedPayout.status)).toEqual(['to_check', 'to_check'])
+    expect(await letteredGroups()).toEqual([])
   })
 
   it('lists the 100 most recent payouts at most', async () => {

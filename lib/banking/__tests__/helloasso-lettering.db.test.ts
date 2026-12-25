@@ -133,6 +133,32 @@ async function openLines() {
   return { accountId: lines[0].accountId, lineIds: lines.map((line) => line.id) }
 }
 
+/** The 467100 lines of the entries of these lines of the HelloAsso account, and their account. */
+async function claimLinesOf(...externalTransactionIds: string[]) {
+  const transactions = await prisma.bankTransaction.findMany({
+    where: { externalTransactionId: { in: externalTransactionIds }, bankAccount: { bankConnection: { companyId: association.company } } },
+    select: { reconciledWith: true },
+  })
+  const lines = await prisma.entryLine.findMany({
+    where: { account: { code: '467100' }, accountingEntryId: { in: transactions.map((t) => t.reconciledWith!) } },
+    select: { id: true, accountId: true },
+  })
+  expect(lines).toHaveLength(externalTransactionIds.length)
+  return { accountId: lines[0].accountId, lineIds: lines.map((line) => line.id) }
+}
+
+/**
+ * The 30 € donation 801, paid out on 10 June, then refunded: the treasurer
+ * letters it with its reversal before any transfer is on the bank account.
+ * `others` are read with it.
+ */
+async function letteredWithItsReversal(...others: unknown[]) {
+  await booked([donation(801, 30, 9001, '2026-06-10', refund(801, 30, '2026-06-18')), ...others])
+  await refresh()
+  await validateDrafts()
+  await letterLines(association.company, await claimLinesOf('801:8010', 'refund:5801:8010'))
+}
+
 /** Connected; the payments are read and booked, the transfer is booked, every entry validated. */
 async function booked(next: unknown[]) {
   await connect()
@@ -344,6 +370,65 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
       [-320, 320],
       [-320, 320],
     ])
+  })
+
+  it('does not take a payment lettered with its reversal for a lettered payout: its transfer is still open', async () => {
+    exports = { 9001: [exportRow(801, 30)] }
+    await letteredWithItsReversal()
+    await transfer(30)
+    await refresh()
+    await validateDrafts()
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('to_check', 30, 30, 30)])
+    expect(await claimLines()).toEqual([
+      [0, 30, null],
+      [0, 30, 'AA'],
+      [30, 0, 'AA'],
+    ])
+  })
+
+  it('never gives the transfer of a payout whose payment is lettered with its reversal to another payout', async () => {
+    exports = { 9001: [exportRow(801, 30)], 9002: [exportRow(802, 30)] }
+    await letteredWithItsReversal(donation(802, 30, 9002, '2026-06-11'))
+    await transfer(30)
+    await refresh()
+    await validateDrafts()
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('to_check', 30, 30, null, '9002', '2026-06-11'), payout('to_check', 30, 30, null)])
+    expect(await claimLines()).toEqual([
+      [0, 30, null],
+      [0, 30, 'AA'],
+      [30, 0, null],
+      [30, 0, 'AA'],
+    ])
+  })
+
+  it('returns as lettered a payout lettered by hand with a transfer received after the 10 days', async () => {
+    exports = { 9001: [exportRow(801, 320)] }
+    await transfer(320, '2026-06-25')
+    await booked([donation(801, 320, 9001)])
+    await letterLines(association.company, await openLines())
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320)])
+  })
+
+  it('returns cross_year and letters nothing when the transfer is of the year after the payments', async () => {
+    vi.setSystemTime(new Date('2027-01-15T08:00:00Z'))
+    await addFiscalYear(prisma, association, 2027)
+    exports = { 9001: [exportRow(801, 320)] }
+    await transfer(320, '2027-01-05')
+    await booked([donation(801, 320, undefined, undefined, { date: '2026-12-20T12:00:00+01:00', idCashOut: 9001, cashOutDate: '2026-12-30T10:00:00+01:00' })])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('cross_year', 320, 320, 320, '9001', '2026-12-30')])
   })
 
   it('letters no group over two fiscal years and returns it as cross_year', async () => {

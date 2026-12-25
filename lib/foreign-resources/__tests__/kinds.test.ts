@@ -79,6 +79,31 @@ describe('end of period', () => {
   })
 })
 
+// Décret art. 3: the State of the contributor is a foreign State
+describe('French territories', () => {
+  const kinds = ['public_body', 'legal_person', 'natural_person'] as const
+  const france = "Ce territoire fait partie de la France\u00a0: indiquez l'État étranger du contributeur."
+  const republic =
+    "Ce territoire relève de la République française\u00a0: une collectivité publique ou une personne morale qui y est établie n'est pas étrangère."
+
+  it('refuses the five overseas departments for every contributor', () => {
+    for (const country of ['GP', 'MQ', 'GF', 'RE', 'YT']) {
+      for (const contributorKind of kinds) {
+        expect(refusals({ ...gift, country, contributorKind }), `${country} ${contributorKind}`).toEqual({ country: france })
+      }
+    }
+  })
+
+  it('refuses the other overseas territories for a public body or a legal person, and accepts a person resident there', () => {
+    for (const country of ['PF', 'NC', 'WF', 'PM', 'BL', 'MF', 'TF']) {
+      for (const contributorKind of ['public_body', 'legal_person']) {
+        expect(refusals({ ...gift, country, contributorKind }), `${country} ${contributorKind}`).toEqual({ country: republic })
+      }
+      expect(ForeignResourceSchema.safeParse({ ...gift, country, contributorKind: 'natural_person' }).success, country).toBe(true)
+    }
+  })
+})
+
 describe('country, amount, dates and values', () => {
   it('refuses an unknown country code and France, in French', () => {
     expect(refusals({ ...gift, country: 'XX' })).toEqual({ country: 'Pays inconnu\u00a0: indiquez le code ISO à deux lettres.' })

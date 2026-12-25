@@ -221,6 +221,22 @@ describe.skipIf(!available)('foreign resources routes (PostgreSQL)', () => {
       expect(await refusal(post(gift({ country: 'FR' })))).toEqual([400, expect.stringContaining("n'est pas un État étranger")])
     })
 
+    it('answers 400 to a French territory, except a person resident outside France for income tax', async () => {
+      expect(await refusal(post(gift({ country: 'RE', contributorKind: 'natural_person' })))).toEqual([400, expect.stringContaining('fait partie de la France')])
+      expect(await refusal(post(gift({ country: 'PF', contributorKind: 'public_body' })))).toEqual([400, expect.stringContaining('République française')])
+      expect((await post(gift({ country: 'PF', contributorKind: 'natural_person' }))).status).toBe(201)
+    })
+
+    it('checks the resulting country and contributor when a change sends only one of them', async () => {
+      const resident = await created(gift({ country: 'NC', contributorKind: 'natural_person', amount: 100 }))
+      const company = await created(gift({ country: 'CH', contributorKind: 'legal_person', amount: 100 }))
+      for (const response of [patch(resident, { contributorKind: 'legal_person' }), patch(company, { country: 'NC' })]) {
+        expect(await refusal(response)).toEqual([400, expect.stringContaining('République française')])
+      }
+      expect(await prisma.foreignResource.findUnique({ where: { id: resident } })).toMatchObject({ country: 'NC', contributorKind: 'natural_person' })
+      expect(await prisma.foreignResource.findUnique({ where: { id: company } })).toMatchObject({ country: 'CH', contributorKind: 'legal_person' })
+    })
+
     it('answers 400 to an amount that is not above 0 with two decimals, and to a date outside the year', async () => {
       for (const amount of [0, -5, '10.005']) expect(await refusal(post(gift({ amount })))).toEqual([400, expect.stringContaining('supérieur à zéro')])
       for (const date of ['2025-12-31', '2027-01-01']) {

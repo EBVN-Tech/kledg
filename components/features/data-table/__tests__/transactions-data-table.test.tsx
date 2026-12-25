@@ -212,6 +212,90 @@ describe('TransactionsDataTable', () => {
       expect(toast.success).not.toHaveBeenCalled()
     })
 
+    const ticked = () =>
+      lines.map((t) => t.id).filter((id) => screen.getByRole('checkbox', { name: `Sélectionner la transaction Contrepartie ${id}` }).getAttribute('aria-checked') === 'true')
+
+    it('keeps exactly the refused lines ticked once the list is read again', async () => {
+      // h2 is refused, h1 and ok are reconciled, r1 is ticked but never sent
+      const fetchMock = answer({ reconciled: 2, failed: 1, errors: refused(['h2'], HELLOASSO) })
+      const user = userEvent.setup()
+      const onRefresh = vi.fn()
+      const { rerender } = render(<TransactionsDataTable data={lines} companyId="c1" onRefresh={onRefresh} />)
+
+      await tick(user, 'h1', 'h2', 'r1', 'ok')
+      await user.click(screen.getByRole('button', { name: 'Rapprocher (3)' }))
+      await waitFor(() => expect(onRefresh).toHaveBeenCalled())
+      expect(fetchMock).toHaveBeenCalledOnce()
+
+      rerender(<TransactionsDataTable data={[]} loading companyId="c1" onRefresh={onRefresh} />)
+      rerender(<TransactionsDataTable data={lines} companyId="c1" onRefresh={onRefresh} />)
+
+      expect(ticked()).toEqual(['h2'])
+      expect(screen.getByRole('button', { name: 'Rapprocher (1)' })).toBeEnabled()
+    })
+
+    it('keeps the message while the list loads, ends empty or fails', async () => {
+      answer({ deleted: 0, failed: 1, errors: refused(['h1'], HELLOASSO) })
+      const user = userEvent.setup()
+      const { rerender } = render(<TransactionsDataTable data={lines} companyId="c1" />)
+      await tick(user, 'h1')
+      await remove(user)
+      await screen.findByText(HELLOASSO)
+
+      rerender(<TransactionsDataTable data={[]} loading companyId="c1" />)
+      expect(screen.getByRole('alert')).toHaveTextContent(HELLOASSO)
+      rerender(<TransactionsDataTable data={[]} empty="Aucune transaction." companyId="c1" />)
+      expect(screen.getByRole('alert')).toHaveTextContent(HELLOASSO)
+      rerender(<TransactionsDataTable data={[]} error="Exercice introuvable" companyId="c1" />)
+      expect(screen.getByText('Exercice introuvable')).toBeInTheDocument()
+      expect(screen.getByText(HELLOASSO)).toBeInTheDocument()
+    })
+
+    it('removes the previous message as soon as another bulk action starts', async () => {
+      answer({ deleted: 0, failed: 1, errors: refused(['h1'], HELLOASSO) })
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+      await tick(user, 'h1')
+      await remove(user)
+      await screen.findByText(HELLOASSO)
+
+      // The next request never answers: the message is gone while it runs
+      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+      await user.click(screen.getByRole('button', { name: 'Rapprocher (1)' }))
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('warns that an unreadable answer is unknown, reads the list again and keeps the selection', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>proxy</html>', { status: 200 })))
+      const user = userEvent.setup()
+      const onRefresh = vi.fn()
+      render(<TransactionsDataTable data={lines} companyId="c1" onRefresh={onRefresh} />)
+
+      await tick(user, 'h1', 'ok')
+      await remove(user)
+
+      await waitFor(() => expect(onRefresh).toHaveBeenCalled())
+      expect(toast.warning).toHaveBeenCalledWith("Kledg n'a pas pu lire la réponse du serveur. Vérifiez la liste avant de recommencer.")
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(ticked()).toEqual(['h1', 'ok'])
+    })
+
+    it('keeps the dialog and the selection when the request is refused', async () => {
+      answer({ error: 'Accès refusé' }, { status: 403 })
+      const user = userEvent.setup()
+      render(<TransactionsDataTable data={lines} companyId="c1" />)
+
+      await tick(user, 'h1')
+      await remove(user)
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Accès refusé'))
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+      expect(screen.queryByText('1 transaction n\'a pas été supprimée')).not.toBeInTheDocument()
+    })
+
     it('behaves as a full success when the answer carries no error', async () => {
       answer({ deleted: 2, failed: 0 })
       const user = userEvent.setup()

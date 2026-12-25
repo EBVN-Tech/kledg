@@ -464,9 +464,9 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 
 | | Gestionnaires | Couverts par un outil | Exclus |
 | --- | --- | --- | --- |
-| Qui modifient des données (POST, PUT, PATCH, DELETE) | 252 | 202 | 50 |
-| Lectures (GET) | 193 | 159 | 34 |
-| Total | 445 | 361 | 84 |
+| Qui modifient des données (POST, PUT, PATCH, DELETE) | 255 | 202 | 53 |
+| Lectures (GET) | 194 | 159 | 35 |
+| Total | 449 | 361 | 88 |
 
 ### Exclusions
 
@@ -491,6 +491,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | Adresse des justificatifs | Adresse e-mail des justificatifs de la société : qui la connaît peut envoyer des justificatifs, elle reste dans l'interface. | 2 (1) |
 | Fonds dédiés d'une association | Fonds dédiés d'une association (lot 2.1 de l'epic associations) : l'axe, les soldes et la préparation des écritures de report et d'utilisation se font dans Kledg : le trésorier corrige le montant proposé et vérifie le brouillon avant de le valider. | 3 (1) |
 | Contributions volontaires en nature | Contributions volontaires en nature d'une association (lot 2.1 de l'epic associations) : la valorisation se fait dans Kledg depuis la page Contributions en nature, l'écriture en brouillon se valide ensuite comme toute écriture. | 2 (1) |
+| Ressources de l'étranger d'une association | Ressources reçues de l'étranger par une association qui exerce un culte : la saisie des mentions exigées (décret n° 2021-1812) se fait dans Kledg par le trésorier, sur l'écriture du don. | 4 (3) |
 | Aides de l'interface | Préférence ou aide de l'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu'un autre outil ne donne pas. | 11 (4) |
 
 ### Table des routes
@@ -734,6 +735,10 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `POST /api/dedicated-funds/entries` | entries:create | Exclu : fonds dédiés d'une association |
 | `GET /api/volunteer-contributions` | entries:read | Exclu : contributions volontaires en nature d'une association |
 | `POST /api/volunteer-contributions` | entries:create | Exclu : contributions volontaires en nature d'une association |
+| `GET /api/foreign-resources` | entries:read | Exclu : ressources de l'étranger d'une association |
+| `POST /api/foreign-resources` | entries:create | Exclu : ressources de l'étranger d'une association |
+| `PATCH /api/foreign-resources/[id]` | entries:create | Exclu : ressources de l'étranger d'une association |
+| `DELETE /api/foreign-resources/[id]` | entries:create | Exclu : ressources de l'étranger d'une association |
 | `POST /api/entries/[id]/duplicate` | entries:create | `duplicate_entry` (B) |
 | `POST /api/entries/[id]/reverse` | entries:create, entries:validate | `reverse_entry` (CT) |
 | `GET /api/entries/[id]` | entries:read | `get_entry` (L) |

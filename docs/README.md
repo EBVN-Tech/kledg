@@ -50,6 +50,7 @@ Chaque page renvoie à son guide sur le site.
 - [Rémunération et dividendes](remuneration-dividendes.md) : simulation indicative rémunération, dividendes ou mixte, scénarios enregistrés
 - [Associations (loi 1901)](associations.md) : forme juridique, RNA, TVA par défaut, menu masqué, IS non soumise, refus, vocabulaire, limites
 - [Contributions volontaires en nature](contributions-volontaires.md) : bloc au pied du compte de résultat d'une association, saisie, contrôle de clôture, comptes 86 et 87, limites
+- [Ressources reçues de l'étranger](ressources-etrangeres.md) : association qui exerce un culte, mentions enregistrées, règles, état par pays, API, limites
 - [Organisme de formation](organisme-de-formation.md) : exonération de TVA, coefficient de déduction, bilan pédagogique et financier, taxe sur les salaires
 - [Déclarations de TVA](declarations-tva.md) : CA3 et CA12, lignes et cases, liquidation
 - [Impôt sur les sociétés](impot-societes.md) : résultat fiscal, taux, acomptes, écritures

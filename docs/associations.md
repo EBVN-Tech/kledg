@@ -27,7 +27,7 @@ Limite : un RNA déjà enregistré n'est pas effacé quand la forme quitte `ASSO
 
 Les deux régimes tiennent l'état séparé des avantages et ressources provenant de l'étranger (loi de 1905 art. 21, loi de 1907 art. 4 et 4-1, règlement ANC 2018-06 art. 434-1, ajouté par le règlement ANC 2022-04). Seul le régime de 1907 présente séparément les activités cultuelles (ANC 2018-06 art. 531-1 et 531-2).
 
-Limites : Kledg ne construit pas encore l'état séparé des ressources de l'étranger. Il ne présente pas séparément les activités cultuelles d'une association du régime de 1907 (la page Informations le dit). Le régime d'Alsace-Moselle (code civil local art. 79-V) n'est pas géré.
+Les ressources reçues de l'étranger s'enregistrent par l'API ([ressources-etrangeres.md](ressources-etrangeres.md)). Limites : l'interface ne les saisit pas encore et l'annexe ne porte pas encore l'état séparé. Kledg ne présente pas séparément les activités cultuelles d'une association du régime de 1907 (la page Informations le dit). Le régime d'Alsace-Moselle (code civil local art. 79-V) n'est pas géré.
 
 ## Assujettissement à la TVA
 
@@ -152,7 +152,7 @@ Limites : une association créée avant ces règles n'en reçoit pas (pas de mig
 - Les indicateurs financiers du tableau de bord lisent encore les codes de formulaire du PCG : ils ne sont pas adaptés au modèle associatif ([indicateurs-financiers.md](indicateurs-financiers.md)).
 - Un plan d'association qui existe déjà n'est pas renommé, sauf trois comptes : `completePcgChart` (vérification de conformité du plan, route et outil MCP `complete_pcg`) ajoute les comptes manquants, rattache les parents et donne à 120, 129 et 1068 leur libellé du règlement (« Résultat de l'exercice - excédent », « - déficit », « Réserves pour projet de l'entité », art. 131-3 pour 120 et 129, art. 320-2 pour 1068) quand ils portent encore celui du PCG (« - bénéfice », « - perte », « Autres réserves »). Un libellé modifié par l'utilisateur est gardé, et le plan d'une société ne change pas. Le nombre de comptes renommés est rendu dans `relabeledCount`.
 - Approbation des comptes et rémunération : refusées (voir plus haut), prévues dans une epic ultérieure.
-- Association qui exerce un culte : le réglage existe (voir « Régime de culte »), pas l'état séparé des ressources de l'étranger ni la présentation séparée des activités cultuelles (ANC 2018-06 art. 531-1 et 531-2). Alsace-Moselle : non gérée.
+- Association qui exerce un culte : le réglage existe (voir « Régime de culte ») et les ressources de l'étranger s'enregistrent par l'API, sans page ni état dans l'annexe ; pas de présentation séparée des activités cultuelles (ANC 2018-06 art. 531-1 et 531-2). Alsace-Moselle : non gérée.
 - Le menu dépend de la liste des sociétés chargée par la mise en page (`MAX_COMPANIES = 500` dans `lib/companies/nav-features.ts`).
 
 ## Sources

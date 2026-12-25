@@ -40,6 +40,7 @@ export const EXCLUSIONS = {
   receiptInbox: 'Adresse e-mail des justificatifs de la société\u00a0: qui la connaît peut envoyer des justificatifs, elle reste dans l\'interface.',
   dedicatedFunds: 'Fonds dédiés d\'une association (lot 2.1 de l\'epic associations)\u00a0: l\'axe, les soldes et la préparation des écritures de report et d\'utilisation se font dans Kledg\u00a0: le trésorier corrige le montant proposé et vérifie le brouillon avant de le valider.',
   volunteerContributions: 'Contributions volontaires en nature d\'une association (lot 2.1 de l\'epic associations)\u00a0: la valorisation se fait dans Kledg depuis la page Contributions en nature, l\'écriture en brouillon se valide ensuite comme toute écriture.',
+  foreignResources: 'Ressources reçues de l\'étranger par une association qui exerce un culte\u00a0: la saisie des mentions exigées (décret n° 2021-1812) se fait dans Kledg par le trésorier, sur l\'écriture du don.',
   ui: 'Préférence ou aide de l\'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu\'un autre outil ne donne pas.',
 } as const
 
@@ -282,6 +283,10 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'GET /api/deadlines': { tools: ['list_tax_deadlines'] },
   'GET /api/volunteer-contributions': { excluded: 'volunteerContributions' },
   'POST /api/volunteer-contributions': { excluded: 'volunteerContributions' },
+  'GET /api/foreign-resources': { excluded: 'foreignResources' },
+  'POST /api/foreign-resources': { excluded: 'foreignResources' },
+  'PATCH /api/foreign-resources/[id]': { excluded: 'foreignResources' },
+  'DELETE /api/foreign-resources/[id]': { excluded: 'foreignResources' },
   'GET /api/dedicated-funds': { excluded: 'dedicatedFunds' },
   'POST /api/dedicated-funds/axis': { excluded: 'dedicatedFunds' },
   'POST /api/dedicated-funds/entries': { excluded: 'dedicatedFunds' },

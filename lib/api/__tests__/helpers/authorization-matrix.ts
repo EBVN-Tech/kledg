@@ -375,6 +375,11 @@ export async function seed() {
   })
   // A deadline marked in the tracker, so removing the mark is allowed by role (not a 404)
   await prisma.declarationStatus.create({ data: { companyId: ids.aCompany, deadlineId: 'cfe:2025', note: 'CFE 2025 réglée par prélèvement' } })
+  // A resource received from abroad, so changing or removing it is allowed by role (not a 404)
+  const resource = await prisma.foreignResource.create({
+    data: { companyId: ids.aCompany, fiscalYearId: ids.aFy, country: 'CH', contributorKind: 'legal_person', nature: 'kind_goods', channel: 'direct', date: new Date('2026-03-01T00:00:00Z'), amount: 10 },
+  })
+  ids.aForeignResource = resource.id
   const members: Array<[string, string, string]> = [
     ['u-cadmin', 'org-a', 'companyAdmin'],
     ['u-accountant', 'org-a', 'accountant'],
@@ -668,6 +673,8 @@ export const ROUTE_MODULES = {
   dedicatedFundsAxis: () => import('@/app/api/dedicated-funds/axis/route'),
   dedicatedFundsEntries: () => import('@/app/api/dedicated-funds/entries/route'),
   volunteerContributions: () => import('@/app/api/volunteer-contributions/route'),
+  foreignResources: () => import('@/app/api/foreign-resources/route'),
+  foreignResource: () => import('@/app/api/foreign-resources/[id]/route'),
   // KLEDG-R3-AUTHZ-06: the company routes the matrix did not call before
   bankAccount: () => import('@/app/api/banking/accounts/[id]/route'),
   bankAccountsSync: () => import('@/app/api/banking/accounts/sync/route'),
@@ -934,6 +941,9 @@ export const WRITES: Call[] = [
   { label: 'create budget', route: 'budgets', method: 'POST', path: () => '/api/budgets', body: () => ({ companyId: A(), fiscalYearId: ids.aFy }) },
   { label: 'prepare dedicated funds entry', route: 'dedicatedFundsEntries', method: 'POST', path: () => '/api/dedicated-funds/entries', body: () => ({ companyId: A(), fiscalYearId: ids.aFy, tagId: 'none', kind: 'report', amountCents: 100 }) },
   { label: 'create volunteer contribution', route: 'volunteerContributions', method: 'POST', path: () => '/api/volunteer-contributions', body: () => ({ companyId: A(), kind: 'dons', amount: '10', description: 'Don' }) },
+  { label: 'record foreign resource', route: 'foreignResources', method: 'POST', path: () => '/api/foreign-resources', body: () => ({ companyId: A(), fiscalYearId: ids.aFy, country: 'CH', contributorKind: 'legal_person', nature: 'kind_goods', channel: 'direct', date: '2026-03-01', amount: '10' }) },
+  { label: 'update foreign resource', route: 'foreignResource', method: 'PATCH', path: () => `/api/foreign-resources/${ids.aForeignResource}`, params: p({ id: () => ids.aForeignResource }), body: () => ({ channel: 'indirect' }) },
+  { label: 'delete foreign resource', route: 'foreignResource', method: 'DELETE', path: () => `/api/foreign-resources/${ids.aForeignResource}`, params: p({ id: () => ids.aForeignResource }) },
   { label: 'create dedicated funds axis', route: 'dedicatedFundsAxis', method: 'POST', path: () => '/api/dedicated-funds/axis', body: () => ({ companyId: A() }) },
   { label: 'create analytic axis', route: 'analyticAxes', method: 'POST', path: () => '/api/analytics/axes', body: () => ({ companyId: A(), name: 'Activité' }) },
   { label: 'rename analytic axis', route: 'analyticAxis', method: 'PATCH', path: () => `/api/analytics/axes/${ids.aAxis}`, params: p({ id: () => ids.aAxis }), body: () => ({ name: 'Projets' }) },
@@ -1169,6 +1179,7 @@ export const READS: Call[] = [
   { label: 'list doubtful receivables', route: 'doubtfulReceivables', method: 'GET', path: () => `/api/provisions/doubtful-receivables?companyId=${A()}&fiscalYearId=${ids.aFy}` },
   { label: 'capital composition', route: 'capitalComposition', method: 'GET', path: () => `/api/reports/capital-composition?companyId=${A()}` },
   { label: 'volunteer contributions', route: 'volunteerContributions', method: 'GET', path: () => `/api/volunteer-contributions?companyId=${A()}` },
+  { label: 'foreign resources', route: 'foreignResources', method: 'GET', path: () => `/api/foreign-resources?companyId=${A()}` },
   { label: 'dedicated funds', route: 'dedicatedFunds', method: 'GET', path: () => `/api/dedicated-funds?companyId=${A()}` },
   // KLEDG-R3-AUTHZ-06: company routes added to the matrix
   { label: 'compare balance sheets', route: 'balanceSheetCompare', method: 'GET', path: () => `/api/companies/${A()}/balance-sheet/compare?currentFiscalYearId=${ids.aFy}&previousFiscalYearId=${ids.aFy}&variant=simplified`, params: p({ id: A }) },

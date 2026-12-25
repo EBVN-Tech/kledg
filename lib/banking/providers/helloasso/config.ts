@@ -28,3 +28,12 @@ export function cutoverDateIn(value: unknown): string | null {
   const parsed = HelloAssoConfigSchema.pick({ cutoverDate: true }).safeParse(value)
   return parsed.success ? parsed.data.cutoverDate : null
 }
+
+/**
+ * The organisation slug in what the user typed: the slug itself, or the address
+ * of a page of the association. Anything else is left as typed, for the schema
+ * to refuse.
+ */
+export function organizationSlugFrom(typed: string): string {
+  return typed.trim()
+}

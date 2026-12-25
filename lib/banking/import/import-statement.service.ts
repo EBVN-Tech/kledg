@@ -45,6 +45,8 @@ const PREVIEW_ROWS = 50
 const MAX_ERRORS = 100
 
 const BANK_ACCOUNT_NOT_FOUND_MESSAGE = 'Compte bancaire non trouvé'
+const HELLOASSO_IMPORT_MESSAGE =
+  "Compte HelloAsso\u00a0: seule sa synchronisation l'alimente. Importez ce relevé dans le compte de votre banque."
 
 export interface StatementFile {
   companyId: string
@@ -60,9 +62,12 @@ async function targetAccount(companyId: string, bankAccountId: string) {
   if (!bankAccountId) throw new ValidationError('Choisissez le compte bancaire à alimenter.')
   const account = await prisma.bankAccount.findFirst({
     where: { id: bankAccountId, bankConnection: { companyId } },
-    select: { id: true, iban: true, externalAccountId: true, currency: true },
+    select: { id: true, iban: true, externalAccountId: true, currency: true, bankConnection: { select: { provider: true } } },
   })
   if (!account) throw new NotFoundError(BANK_ACCOUNT_NOT_FOUND_MESSAGE)
+  // One line per payment, read by the sync (PCG art. 1031-2): a file would count payments twice.
+  // The provider stays after a disconnection, and a new connection reads the same payments again.
+  if (account.bankConnection.provider === 'HELLOASSO') throw new ValidationError(HELLOASSO_IMPORT_MESSAGE)
   return account
 }
 

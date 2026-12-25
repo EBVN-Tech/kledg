@@ -920,6 +920,37 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
     expect(await letteredGroups()).toEqual([[-320, 320]])
   })
 
+  it('keeps a payout with no booked payment a possible owner of the hand-lettered transfer', async () => {
+    await inJanuary2027()
+    // The export of 9001 credits only 999, which Kledg never read; 998 makes the payout known
+    exports = { 9001: [exportRow(999, 320)], 9002: [exportRow(802, 320)] }
+    await transfer(320, '2027-01-05')
+    await booked([donation(998, 10, 9001, '2026-12-28', { date: '2026-12-20T12:00:00+01:00' }), donationOf2026(802, 320, 9002)])
+
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    expect((await listed()).map(({ externalId, status }) => [externalId, status])).toEqual([
+      ['9002', 'to_check'],
+      ['9001', 'to_check'],
+    ])
+  })
+
+  it('leaves a payout already lettered out of the doubt over a hand-lettered transfer', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 320)] }
+    await transfer(320, '2026-12-29')
+    await transfer(320, '2027-01-05')
+    await booked([donation(801, 320, 9001, '2026-12-28', { date: '2026-12-20T12:00:00+01:00' }), donationOf2026(802, 320, 9002)])
+    await letterLines(association.company, await claimLinesOf('801:8010', transferId('2026-12-29')))
+
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    expect(await listed()).toEqual([
+      payout('lettered', 320, 320, 320, '9002', '2026-12-30'),
+      payout('lettered', 320, 320, 320, '9001', '2026-12-28'),
+    ])
+  })
+
   it('lists the 100 most recent payouts at most', async () => {
     await connect()
     await refresh()

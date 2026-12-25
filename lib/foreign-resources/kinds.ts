@@ -78,6 +78,16 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   other: 'Autre',
 }
 
+/** The five overseas departments are France, for income tax too (BOI-IR-CHAMP-10, § 50). */
+const OVERSEAS_DEPARTMENTS = new Set(['GP', 'MQ', 'GF', 'RE', 'YT'])
+/**
+ * The other overseas territories belong to the Republic (Constitution art. 72-3
+ * and title XIII), so a public body or a legal person seated there is not
+ * foreign. They are outside France for income tax (BOI-IR-CHAMP-10, § 50), so a
+ * person resident there may be a contributor (décret art. 1, 4°).
+ */
+const OTHER_OVERSEAS_TERRITORIES = new Set(['PF', 'NC', 'WF', 'PM', 'BL', 'MF', 'TF'])
+
 const INVALID_AMOUNT = 'Saisissez un montant supérieur à zéro, avec deux décimales au maximum.'
 const INVALID_DATE = 'Date invalide\u00a0: utilisez le format AAAA-MM-JJ.'
 
@@ -99,7 +109,8 @@ export const ForeignResourceFields = z.object({
     .string({ error: "Indiquez l'État du contributeur." })
     .refine(isCountryCode, { error: 'Pays inconnu\u00a0: indiquez le code ISO à deux lettres.', abort: true })
     // The State is the foreign State, the seat or the tax residence of the contributor (décret art. 3)
-    .refine((code) => code !== 'FR', "La France n'est pas un État étranger\u00a0: indiquez l'État du contributeur."),
+    .refine((code) => code !== 'FR', "La France n'est pas un État étranger\u00a0: indiquez l'État du contributeur.")
+    .refine((code) => !OVERSEAS_DEPARTMENTS.has(code), "Ce territoire fait partie de la France\u00a0: indiquez l'État étranger du contributeur."),
   contributorKind: z.enum(CONTRIBUTOR_KINDS, { error: 'Personnalité juridique inconnue.' }),
   nature: z.enum(NATURES, { error: 'Nature de la ressource inconnue.' }),
   channel: z.enum(CHANNELS, { error: 'Indiquez si la ressource est directe ou indirecte.' }),
@@ -110,8 +121,11 @@ export const ForeignResourceFields = z.object({
 })
 
 export const ForeignResourceSchema = ForeignResourceFields.superRefine((resource, ctx) => {
-  const refuse = (field: 'entryId' | 'paymentMethod' | 'periodEnd', message: string) =>
+  const refuse = (field: 'country' | 'entryId' | 'paymentMethod' | 'periodEnd', message: string) =>
     ctx.addIssue({ code: 'custom', path: [field], message })
+  if (resource.contributorKind !== 'natural_person' && OTHER_OVERSEAS_TERRITORIES.has(resource.country)) {
+    refuse('country', "Ce territoire relève de la République française\u00a0: une collectivité publique ou une personne morale qui y est établie n'est pas étrangère.")
+  }
   if (isCashNature(resource.nature)) {
     if (!resource.entryId) refuse('entryId', "Une ressource en numéraire se rattache à son écriture\u00a0: choisissez l'écriture.")
     if (!resource.paymentMethod) refuse('paymentMethod', "Indiquez le mode de paiement d'une ressource en numéraire.")

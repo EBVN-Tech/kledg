@@ -8,6 +8,7 @@ Sont concernées les associations dont le [régime de culte](associations.md) es
 
 - Loi du 9 décembre 1905 art. 21 ; loi du 2 janvier 1907 art. 4 et 4-1.
 - Décret n° 2021-1812 du 24 décembre 2021 : art. 1 (contributeurs), art. 3 (regroupement par État), art. 4 (mentions, ordre des dates, total par État).
+- Territoires français refusés : BOI-IR-CHAMP-10 § 50 (les cinq départements d'outre-mer sont la France pour l'impôt sur le revenu, les autres collectivités d'outre-mer sont hors de France) ; Constitution art. 72-3 et titre XIII (ces collectivités relèvent de la République).
 - Règlement ANC 2018-06 art. 434-1 à 434-3 (ajoutés par le règlement ANC 2022-04). L'IR3 sous l'art. 434-1 : l'état s'applique que les contributions en nature soient comptabilisées ou non.
 
 ## Une ressource
@@ -16,7 +17,7 @@ Table `foreign_resources`, à part des écritures : les mentions se complètent 
 
 | Champ | Valeurs |
 | --- | --- |
-| `country` | Code ISO 3166-1 alpha-2 de l'État étranger, sauf `FR` (`lib/foreign-resources/countries.ts`) |
+| `country` | Code ISO 3166-1 alpha-2 de l'État étranger (`lib/foreign-resources/countries.ts`). Refusés : `FR`, `GP`, `MQ`, `GF`, `RE` et `YT` pour tout contributeur ; `PF`, `NC`, `WF`, `PM`, `BL`, `MF` et `TF` pour `public_body` et `legal_person` (acceptés pour `natural_person`) |
 | `contributorKind` | `public_body` (État ou autre collectivité publique), `legal_person` (Autre personne morale), `natural_person` (Personne physique) |
 | `nature`, en numéraire | `cash_contribution`, `cash_loan`, `cash_gift`, `cash_liberality`, `cash_membership`, `cash_sale`, `cash_sponsorship`, `cash_other` |
 | `nature`, en nature | `kind_staff`, `kind_real_estate`, `kind_goods`, `kind_services`, `kind_other` |

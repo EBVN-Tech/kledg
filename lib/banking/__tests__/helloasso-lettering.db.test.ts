@@ -951,6 +951,49 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
     ])
   })
 
+  it('keeps a two-year payout missing its new-year payment a possible owner of the hand-lettered transfer', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 200), exportRow(802, 120)], 9002: [exportRow(803, 320)], 9003: [exportRow(804, 320)] }
+    await transfer(320, '2027-01-05')
+    await transfer(320, '2027-01-07')
+    await booked([
+      donation(801, 200, 9001, '2027-01-06', { date: '2026-12-20T12:00:00+01:00' }),
+      donation(802, 120, 9001, '2027-01-06', { date: '2027-01-02T12:00:00+01:00' }),
+      donationOf2026(803, 320, 9002),
+      donationOf2027(804, 320, 9003),
+    ])
+    await letterWithOpening(320, transferId('2027-01-07'))
+
+    await refresh()
+
+    expect((await listed()).map(({ externalId, status, received }) => [externalId, status, received])).toEqual([
+      ['9001', 'cross_year', null],
+      ['9003', 'to_check', null],
+      ['9002', 'to_check', null],
+    ])
+    expect(await letteredGroups()).toEqual([[-320, 320]])
+  })
+
+  it('returns as lettered two payouts each lettered by hand with its own transfer', async () => {
+    await inJanuary2027()
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 200), exportRow(803, 120)] }
+    await transfer(320, '2027-01-05')
+    await transfer(320, '2027-01-07')
+    await booked([
+      donationOf2026(801, 320, 9001),
+      donation(802, 200, 9002, '2027-01-05', { date: '2026-12-20T12:00:00+01:00' }),
+      donationOf2027(803, 120, 9002),
+    ])
+    await letterWithOpening(320, transferId('2027-01-05'))
+
+    await letterWithOpening(200, '803:8030', transferId('2027-01-07'))
+
+    expect((await listed()).map(({ externalId, status, received }) => [externalId, status, received])).toEqual([
+      ['9002', 'lettered', 320],
+      ['9001', 'lettered', 320],
+    ])
+  })
+
   it('lists the 100 most recent payouts at most', async () => {
     await connect()
     await refresh()

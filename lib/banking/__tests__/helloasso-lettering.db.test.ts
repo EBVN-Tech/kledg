@@ -211,6 +211,30 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
     ])
   })
 
+  it('letters a payout listing a payment already lettered with its reversal, without that payment', async () => {
+    const refunded = donation(803, 30, undefined, undefined, refund(803, 30))
+    await booked([refunded])
+    await refresh()
+    await validateDrafts()
+    await refresh()
+    expect(await letteredGroups()).toEqual([[-30, 30]])
+
+    // HelloAsso then lists it in the next payout, credited and debited
+    exports = { 9001: [exportRow(801, 320), exportRow(803, 30), exportRow(803, null, 30)] }
+    await transfer(320)
+    payments = [donation(801, 320, 9001), { ...refunded, idCashOut: 9001, cashOutDate: '2026-06-10T10:00:00+02:00' }]
+    await refresh()
+    await validateDrafts()
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([
+      [-320, 320],
+      [-30, 30],
+    ])
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320)])
+  })
+
   it('letters nothing while one entry of the group is a draft, and letters it at the refresh after validation', async () => {
     exports = { 9001: [exportRow(801, 200), exportRow(802, 120)] }
     await transfer(320)

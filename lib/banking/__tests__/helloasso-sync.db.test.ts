@@ -224,9 +224,6 @@ describe.skipIf(!available)('HelloAsso sync', () => {
       return api.from.at(-1)
     }
 
-    const account = () =>
-      prisma.bankAccount.findFirstOrThrow({ where: { bankConnection: { companyId: ids.company } }, select: { id: true, lastSyncedAt: true } })
-
     it('reads from 12 months before the cutover at the first sync, and stores a payment made 100 days before it', async () => {
       const api = stubPeriod()
 

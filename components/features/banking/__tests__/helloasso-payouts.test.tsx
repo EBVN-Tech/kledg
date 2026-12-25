@@ -7,6 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 import type { HelloAssoPayoutStatus, HelloAssoPayoutSummary } from '@/lib/banking/helloasso-lettering.service'
 import { HelloAssoPayouts, type HelloAssoPayoutsProps } from '../helloasso-payouts'
@@ -165,5 +166,106 @@ describe('HelloAsso payouts', () => {
     await table()
     expect(container).toHaveTextContent('Synchroniser la banque')
     expect(container.textContent).not.toMatch(/actualiser|payout|reversement/i)
+  })
+
+  const days = async () =>
+    within(await table())
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.querySelector('time')?.textContent)
+  const filter = () => screen.getByRole('group', { name: 'Versements affichés' })
+  const choices = () => within(filter()).getAllByRole('radio').map((option) => norm(option.textContent))
+  const HISTORY = () => [
+    payout('2026-12-15', 'waiting_transfer'),
+    payout('2026-12-01', 'lettered'),
+    payout('2026-11-15', 'to_check'),
+    payout('2026-11-01', 'lettered'),
+  ]
+
+  it('opens on the payouts not lettered, in the order of the API, with both counts', async () => {
+    payouts = HISTORY()
+    render(card())
+
+    expect(await days()).toEqual(['15/12/2026', '15/11/2026'])
+    expect(choices()).toEqual(['Non lettrés 2', 'Tous 4'])
+    expect(within(filter()).getByRole('radio', { name: /Non lettrés/ })).toBeChecked()
+  })
+
+  it('adds the lettered payouts with « Tous »', async () => {
+    const user = userEvent.setup()
+    payouts = HISTORY()
+    render(card())
+    await table()
+
+    await user.click(within(filter()).getByRole('radio', { name: /Tous/ }))
+
+    expect(await days()).toEqual(['15/12/2026', '01/12/2026', '15/11/2026', '01/11/2026'])
+    const row = await rowOf('01/12/2026')
+    expect(within(row).getByText('Lettré').closest('[data-slot="status-badge"]')).toHaveAttribute('data-tone', 'success')
+    expect(within(row).getByText('Rien à faire.', exact)).toBeInTheDocument()
+    expect(linksOf(row)).toEqual([])
+    expect(amountsOf(row)).toEqual([])
+  })
+
+  it('says that every payout is lettered, and « Tous » lists them', async () => {
+    const user = userEvent.setup()
+    payouts = [payout('2026-12-01', 'lettered')]
+    render(card())
+
+    expect(await screen.findByText('Tous les versements affichés par Kledg sont lettrés.')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(choices()).toEqual(['Non lettrés 0', 'Tous 1'])
+
+    await user.click(within(filter()).getByRole('radio', { name: /Tous/ }))
+
+    expect(await days()).toEqual(['01/12/2026'])
+  })
+
+  it('says how payouts arrive when there is none, without a filter', async () => {
+    render(card())
+
+    expect(await screen.findByRole('heading', { name: "Aucun versement HelloAsso pour l'instant" })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Les versements faits à partir de la date de bascule apparaissent ici après «\u00a0Synchroniser la banque\u00a0».',
+        exact,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Versements affichés' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { count: 100, shown: true },
+    { count: 99, shown: false },
+  ])('says that only the most recent are shown with $count payouts: $shown', async ({ count, shown }) => {
+    payouts = Array.from({ length: count }, (_, i) => payout('2026-12-15', 'waiting_transfer', { id: `p${i}` }))
+    render(card())
+    await table()
+
+    expect(screen.queryByText('Kledg affiche les 100 versements les plus récents.') !== null).toBe(shown)
+  })
+
+  it('explains « Lettrage » with the ledger account of HelloAsso', async () => {
+    const user = userEvent.setup()
+    render(card())
+
+    await user.click(await screen.findByRole('button', { name: 'Aide\u00a0: Lettrage' }))
+
+    expect(
+      screen.getByText(
+        "Lettrer un versement, c'est relier dans la comptabilité le virement reçu en banque aux paiements qu'il regroupe. Le compte HelloAsso (467150) est alors soldé pour ces paiements.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps an amount of more than a million on one line', async () => {
+    payouts = [payout('2026-12-15', 'to_check', { expected: 1234567.89, booked: 1234567.89, received: 1234567.89 })]
+    render(card())
+
+    const row = await rowOf('15/12/2026')
+    const amounts = [...row.querySelectorAll('[data-slot="amount"]')]
+    expect(amounts.map((amount) => norm(amount.textContent))).toEqual(Array(4).fill('1 234 567,89 €'))
+    for (const amount of amounts) expect(amount).toHaveClass('whitespace-nowrap')
   })
 })

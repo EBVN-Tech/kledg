@@ -363,7 +363,9 @@ describe.skipIf(!available)('HelloAsso setup', () => {
         new NextRequest(`https://kledg.example.com/api/banking/connections?companyId=${association.company}`),
         { params: Promise.resolve({}) },
       )
-      const { connections } = (await response.json()) as { connections: Array<{ id: string; provider: string; integration: { id: string } | null }> }
+      const { connections } = (await response.json()) as {
+        connections: Array<{ id: string; provider: string; status: string; integration: { id: string } | null }>
+      }
       return connections.filter((c) => c.provider === 'HELLOASSO')
     }
 
@@ -497,7 +499,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
       ).toEqual([{ integrationId: renewed.id, login: 'acme-1234' }])
     })
 
-    it('links the existing connection to the new integration on a reconnection, before any sync', async () => {
+    it('lists the connection as active, linked to the new integration, on a reconnection before any sync', async () => {
       stubHelloAsso(() => [])
       await connect()
       await refreshCompany(association.company)
@@ -506,7 +508,9 @@ describe.skipIf(!available)('HelloAsso setup', () => {
 
       const { body } = await connect()
 
-      expect((await listedHelloAssoConnections()).map((c) => [c.id, c.integration?.id])).toEqual([[connection.id, body.integration.id]])
+      expect((await listedHelloAssoConnections()).map((c) => [c.id, c.status, c.integration?.id])).toEqual([
+        [connection.id, 'active', body.integration.id],
+      ])
     })
   })
 })

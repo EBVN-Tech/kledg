@@ -23,7 +23,7 @@ Limite : un RNA déjà enregistré n'est pas effacé quand la forme quitte `ASSO
 
 - Le réglage se choisit sur la page Informations, dans le groupe de boutons radio « Régime de culte », pour une association seulement (« Aucun » par défaut). Choisir le régime de 1907 affiche aussitôt un avertissement : Kledg ne présente pas les activités cultuelles à part. Changer de forme juridique masque le champ sans perdre le choix tant que rien n'est enregistré ; enregistrer une autre forme l'efface. L'assistant de création ne le demande pas. L'outil MCP `update_company_settings` (section `company`) accepte `worshipRegime`, repris du schéma de la route et soumis aux mêmes contrôles ; sa description ne le cite pas.
 - `PATCH /api/companies/[id]` enregistre `law-1905`, `law-1907` ou nul (`''` efface) et refuse toute autre valeur, ainsi qu'un régime sur une société qui n'est pas une association (forme envoyée dans l'appel, sinon enregistrée), avec une erreur 400 en français. Quitter la forme `ASSOCIATION` efface le régime, même si l'appel ne l'envoie pas ; un appel sans `worshipRegime` garde celui d'une association.
-- `keepsForeignResources(company)` (forme `ASSOCIATION` et régime non nul) est le seul endroit qui décide si les obligations s'appliquent. La fonction de navigation `foreignResources` la suit ; aucune entrée du menu ne l'utilise encore.
+- `keepsForeignResources(company)` (forme `ASSOCIATION` et régime non nul) est le seul endroit qui décide si les obligations s'appliquent. La fonction de navigation `foreignResources` la suit et ouvre l'entrée de menu « Ressources étrangères ».
 
 Les deux régimes tiennent l'état séparé des avantages et ressources provenant de l'étranger (loi de 1905 art. 21, loi de 1907 art. 4 et 4-1, règlement ANC 2018-06 art. 434-1, ajouté par le règlement ANC 2022-04). Seul le régime de 1907 présente séparément les activités cultuelles (ANC 2018-06 art. 531-1 et 531-2).
 
@@ -50,7 +50,7 @@ Une association à but non lucratif n'est pas assujettie à la TVA (BOI-TVA-CHAM
 | `vatCoefficient` | Coefficient de déduction de TVA | règle inchangée, sauf association non assujettie |
 | `payrollTax` | Taxe sur les salaires | l'ancienne règle de `vatCoefficient`, y compris pour une association non assujettie |
 | `training` | Bilan pédagogique et financier | inchangée (organisme de formation) |
-| `foreignResources` | aucune pour l'instant | une association avec un régime de culte |
+| `foreignResources` | Ressources étrangères | une association avec un régime de culte |
 
 Une association non assujettie garde la taxe sur les salaires (CGI art. 231), d'où la fonction `payrollTax` séparée du coefficient. Les pages masquées restent accessibles par leur adresse (aucune garde de page), gardent leur titre dans le fil d'Ariane et n'ont pas de case dans « Personnaliser le menu ». Détail du menu : [modes-et-menu.md](modes-et-menu.md) ; l'organisme de formation, [organisme-de-formation.md](organisme-de-formation.md).
 

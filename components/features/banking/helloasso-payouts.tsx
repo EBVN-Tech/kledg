@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { RefreshCw } from 'lucide-react'
 import { z } from 'zod'
 
 import { logger } from '@/lib/logger'
 import type { HelloAssoPayoutStatus, HelloAssoPayoutSummary } from '@/lib/banking/helloasso-lettering.service'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Amount, DateDisplay, EmptyState, HelpTip, SegmentedControl, StatusBadge, type StatusTone } from '@/components/shared'
 
@@ -219,48 +223,113 @@ export interface HelloAssoPayoutsProps {
   reloadOn: unknown
 }
 
-/** Card « Versements HelloAsso »: where the lettering of each payout stands. It changes nothing. */
-export function HelloAssoPayouts({ companyId, ledgerAccountCode, reloadOn }: HelloAssoPayoutsProps) {
+/**
+ * The payouts of the company as last read. A failed reload keeps the previous
+ * list; an answer older than the last request is ignored.
+ */
+function usePayouts(companyId: string, reloadOn: unknown) {
   const [payouts, setPayouts] = useState<HelloAssoPayoutSummary[] | null>(null)
+  /** A first request has ended, with a list or with an error. */
+  const [answered, setAnswered] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [reading, setReading] = useState(true)
+  const [updated, setUpdated] = useState(false)
   const latest = useRef(0)
+  const listed = useRef(false)
 
-  const load = useCallback(async () => {
+  const reload = useCallback(async () => {
     const request = ++latest.current
+    setReading(true)
+    setFailed(false)
+    setUpdated(false)
     try {
       const response = await fetch(`/api/banking/helloasso/payouts?${new URLSearchParams({ companyId })}`, {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       })
       if (!response.ok) throw new Error(`HelloAsso payouts not loaded (${response.status})`)
       const body = ResponseSchema.parse(await response.json())
-      if (request === latest.current) setPayouts(body.payouts)
+      if (request !== latest.current) return
+      setPayouts(body.payouts)
+      setUpdated(listed.current)
+      listed.current = true
     } catch (error) {
       logger.error('Error loading HelloAsso payouts:', error)
+      if (request === latest.current) setFailed(true)
     }
+    if (request !== latest.current) return
+    setReading(false)
+    setAnswered(true)
   }, [companyId])
 
   useEffect(() => {
-    void load()
-  }, [load, reloadOn])
+    void reload()
+  }, [reload, reloadOn])
 
-  if (!payouts) return null
+  return { payouts, answered, failed, reading, updated, reload }
+}
+
+export interface HelloAssoPayoutsProps {
+  companyId: string
+  /** False once the connection was disconnected: its payouts still have to be settled. */
+  connected: boolean
+  /** The ledger account of the HelloAsso account, named in the texts. */
+  ledgerAccountCode: string
+  /** The list is read again each time this changes. */
+  reloadOn: unknown
+}
+
+/** Card « Versements HelloAsso »: where the lettering of each payout stands. It changes nothing. */
+export function HelloAssoPayouts({ companyId, connected, ledgerAccountCode, reloadOn }: HelloAssoPayoutsProps) {
+  const { payouts, answered, failed, reading, updated, reload } = usePayouts(companyId, reloadOn)
+
+  // Disconnected: only payouts still to settle, or the failure to read them, bring the card
+  if (!connected && (!answered || (payouts?.length === 0 && !failed))) return null
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-1.5">
-          Versements HelloAsso
-          <HelpTip term="Lettrage">
-            Lettrer un versement, c&apos;est relier dans la comptabilité le virement reçu en banque aux paiements qu&apos;il
-            regroupe. Le compte HelloAsso ({ledgerAccountCode}) est alors soldé pour ces paiements.
-          </HelpTip>
-        </CardTitle>
-        <CardDescription className="max-w-prose">
-          Un versement est un virement de HelloAsso qui regroupe plusieurs paiements. Kledg le lettre quand vous lancez
-          «&nbsp;Synchroniser la banque&nbsp;», dans la barre du haut (sur téléphone, dans «&nbsp;Tâches à faire&nbsp;»).
-        </CardDescription>
+      <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-64 space-y-1.5">
+          <CardTitle className="flex items-center gap-1.5">
+            Versements HelloAsso
+            <HelpTip term="Lettrage">
+              Lettrer un versement, c&apos;est relier dans la comptabilité le virement reçu en banque aux paiements qu&apos;il
+              regroupe. Le compte HelloAsso ({ledgerAccountCode}) est alors soldé pour ces paiements.
+            </HelpTip>
+          </CardTitle>
+          {answered ? (
+            <CardDescription className="max-w-prose">
+              Un versement est un virement de HelloAsso qui regroupe plusieurs paiements. Kledg le lettre quand vous lancez
+              «&nbsp;Synchroniser la banque&nbsp;», dans la barre du haut (sur téléphone, dans «&nbsp;Tâches à faire&nbsp;»).
+            </CardDescription>
+          ) : null}
+        </div>
+        {answered ? (
+          <Button size="sm" variant="outline" loading={reading} onClick={() => void reload()}>
+            <RefreshCw aria-hidden />
+            Recharger la liste
+          </Button>
+        ) : null}
       </CardHeader>
-      <CardContent className="space-y-4">
-        <Payouts payouts={payouts} companyId={companyId} code={ledgerAccountCode} />
+      <CardContent className="space-y-4" aria-busy={reading || undefined}>
+        {failed ? (
+          <Alert variant="destructive">
+            <AlertDescription>
+              Les versements HelloAsso n&apos;ont pas pu être chargés. Réessayez avec «&nbsp;Recharger la liste&nbsp;».
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {payouts ? (
+          <Payouts payouts={payouts} companyId={companyId} code={ledgerAccountCode} />
+        ) : reading ? (
+          <div className="space-y-3" aria-hidden>
+            {Array.from({ length: 3 }, (_, i) => (
+              <Skeleton key={i} className="h-9 w-full" />
+            ))}
+          </div>
+        ) : null}
+        <p role="status" className="sr-only">
+          {updated ? 'Liste des versements à jour.' : ''}
+        </p>
       </CardContent>
     </Card>
   )

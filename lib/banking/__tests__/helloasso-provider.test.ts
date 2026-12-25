@@ -418,3 +418,52 @@ describe('helloasso payments read', () => {
     expect(await linesOf([payment({ state: 'Refused', items: null })])).toEqual([])
   })
 })
+
+describe('helloasso payouts', () => {
+  it('reads each payout once, on its day in Paris, and the payments refunded before any payout', async () => {
+    const refundOperations = [{ id: 1, amount: 3000, status: 'Processed', meta: { createdAt: '2026-06-02T10:00:00Z' } }]
+    const api = fakeHelloAsso([
+      {
+        data: [
+          payment({ id: 1, idCashOut: 9001, cashOutDate: '2026-06-09T22:30:00Z' }),
+          payment({ id: 2, idCashOut: 9001, cashOutDate: '2026-06-09T22:30:00Z', state: 'Refunded', refundOperations }),
+          // Paid out without a payout id: HelloAsso gives no export for it
+          payment({ id: 3, cashOutDate: '2026-06-09T22:30:00Z' }),
+          payment({ id: 4, state: 'Refunded', refundOperations }),
+          payment({ id: 5 }),
+        ],
+      },
+    ])
+
+    expect(await providerOf(api).readPayouts()).toEqual({ payouts: [{ externalId: '9001', paidOn: '2026-06-10' }], refundedUnpaidIds: [4] })
+  })
+
+  const exportOf = (body: unknown, status = 200) =>
+    new HelloAssoProvider(
+      {
+        clientId: 'the-id',
+        clientSecret: 'the-secret',
+        fetch: (async (input: RequestInfo | URL) =>
+          new URL(String(input)).pathname === '/oauth2/token'
+            ? jsonResponse(200, { access_token: 'token', expires_in: 1800 })
+            : jsonResponse(status, body)) as typeof fetch,
+      },
+      { organizationSlug: SLUG, cutoverDate: '2026-01-01' },
+    ).payoutRows('9001')
+
+  it('reads the rows of an export in euros and keeps nothing of the payer', async () => {
+    const rows = await exportOf([
+      { paymentId: 1, credit: 30.5, debit: null, payerEmail: 'lea@example.org', payerLastName: 'Martin' },
+      { paymentId: null, debit: 2 },
+    ])
+
+    expect(rows).toEqual([
+      { paymentId: 1, credit: 30.5, debit: 0 },
+      { paymentId: null, credit: 0, debit: 2 },
+    ])
+  })
+
+  it('refuses an export without a row, so that the payout is read again', async () => {
+    await expect(exportOf([])).rejects.toThrow('Réponse inattendue de HelloAsso')
+  })
+})

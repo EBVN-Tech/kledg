@@ -292,5 +292,15 @@ export async function refreshCompany(
     }
   }
 
+  // Last, each HelloAsso payout is lettered with the payments it contains, once
+  // every entry of the group is validated.
+  try {
+    const { settleHelloAssoPayouts } = await import('@/lib/banking/helloasso-lettering.service')
+    await settleHelloAssoPayouts(companyId)
+  } catch (error) {
+    if (error instanceof ApprovedStateChangedError) throw error
+    logger.error(`HelloAsso lettering failed for company ${companyId}:`, error)
+  }
+
   return results
 }

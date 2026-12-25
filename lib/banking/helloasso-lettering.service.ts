@@ -1,0 +1,440 @@
+/**
+ * HelloAsso payouts matched with the payments they contain, and lettered with
+ * them on the HelloAsso account (467). Run by the refresh, after the rules.
+ *
+ * Invariants:
+ * - a group is lettered in full or not at all, between validated entries of one
+ *   fiscal year (docs/lettrage-et-tiers.md; FEC EcritureLet and DateLet, LPF
+ *   art. A47 A-1). A difference is reported, never written off;
+ * - the group of a payout: the 467 lines of the entries of the payments its
+ *   export credits and of the refunds it debits, plus the one of its transfer.
+ *   Each payment and refund is booked for the amount the export gives it;
+ * - the transfer is the only HelloAsso bank credit of the same amount dated
+ *   from the payout day to 10 days later. Two credits, or two payouts for one
+ *   credit, are never chosen between;
+ * - a payment refunded before any payout is lettered with its reversal alone;
+ * - letteredAt is written with the code, in one transaction: Kledg letters a
+ *   payout once, whatever is unlettered afterwards;
+ * - statuses are computed when read.
+ */
+
+import type { Prisma } from '@prisma/client'
+import { z } from 'zod'
+import { prisma } from '@/lib/prisma'
+import { logger } from '@/lib/logger'
+import { ConflictError } from '@/lib/accounting/errors'
+import { GUARDED_FISCAL_YEAR_SELECT, isFiscalYearClosed } from '@/lib/accounting/entry-guards'
+import { ApprovedStateChangedError } from '@/lib/approved-state/guard'
+import { openCredentials } from '@/lib/banking/credentials'
+import { helloAssoCreditWhere, helloAssoLedgerCode } from '@/lib/banking/helloasso-payouts.service'
+import { EURO_ACCOUNT_TRANSACTION_WHERE, POSTABLE_TRANSACTION_WHERE } from '@/lib/banking/postable'
+import { createBankProvider } from '@/lib/banking/providers'
+import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/config'
+import { HelloAssoProvider } from '@/lib/banking/providers/helloasso/provider'
+import { normalizeBankSide } from '@/lib/banking/side'
+import { bankSyncPause } from '@/lib/banking/sync-pause'
+import { getEncryptionKey } from '@/lib/crypto/encryption-key'
+import { letterLines } from '@/lib/lettering/lettering.service'
+import { addUtcDays, isoDateToUtc, toIsoDateUtc } from '@/lib/utils/date'
+import { centsToDecimal, fromCents, toCents } from '@/lib/utils/money'
+
+/** How long after a payout its transfer can still reach the bank. */
+const TRANSFER_DELAY_DAYS = 10
+
+/** Payouts returned by one request at most, newest first. */
+const MAX_LISTED = 100
+
+/** `waiting_validation` also covers a validated group the next refresh will letter. */
+export type HelloAssoPayoutStatus = 'lettered' | 'waiting_transfer' | 'waiting_validation' | 'cross_year' | 'to_check'
+
+export interface HelloAssoPayoutSummary {
+  id: string
+  /** HelloAsso's cashOutId. */
+  externalId: string
+  /** yyyy-mm-dd */
+  paidOn: string
+  status: HelloAssoPayoutStatus
+  /** Euros: what HelloAsso paid out, what the entries of its payments hold, what reached the bank. */
+  expected: number
+  booked: number
+  received: number | null
+}
+
+/** HelloAssoPayout.lines, as stored from the export. */
+const RowsSchema = z.array(z.object({ paymentId: z.number().int().nullable(), credit: z.number(), debit: z.number() }))
+
+/** What the mapper stored on a HelloAsso line (providers/helloasso/map.ts). */
+const PaymentDataSchema = z.object({ paymentId: z.number().int() })
+
+const cents = (value: number | { toString(): string }) => toCents(value) ?? 0
+
+/** A line of the HelloAsso account in an entry. */
+interface ClaimLine {
+  id: string
+  accountId: string
+  fiscalYearId: string
+  closedYear: boolean
+  validated: boolean
+  /** Lettering code with its account, null when not lettered. */
+  lettering: string | null
+  /** Debit minus credit. */
+  cents: number
+}
+
+const netCents = (lines: ClaimLine[]) => lines.reduce((total, line) => total + line.cents, 0)
+
+/** The lettering all these lines share, null when one has none or another. */
+function commonLettering(lines: ClaimLine[]): string | null {
+  const first = lines[0]?.lettering ?? null
+  return first && lines.every((line) => line.lettering === first) ? first : null
+}
+
+/** The lines of the HelloAsso account of each entry. */
+async function claimLinesByEntry(companyId: string, entryIds: Array<string | null>, code: string): Promise<Map<string, ClaimLine[]>> {
+  const rows = await prisma.entryLine.findMany({
+    where: { accountingEntryId: { in: entryIds.filter((id): id is string => id !== null) }, accountingEntry: { companyId }, account: { code } },
+    select: {
+      id: true,
+      accountId: true,
+      accountFiscalYearId: true,
+      debit: true,
+      credit: true,
+      letteringCode: true,
+      accountingEntry: { select: { id: true, status: true } },
+      account: { select: { fiscalYear: { select: GUARDED_FISCAL_YEAR_SELECT } } },
+    },
+  })
+  const byEntry = new Map<string, ClaimLine[]>()
+  for (const row of rows) {
+    const line: ClaimLine = {
+      id: row.id,
+      accountId: row.accountId,
+      fiscalYearId: row.accountFiscalYearId,
+      closedYear: !!row.account.fiscalYear && isFiscalYearClosed(row.account.fiscalYear),
+      validated: row.accountingEntry.status === 'validated',
+      lettering: row.letteringCode ? `${row.accountId}:${row.letteringCode}` : null,
+      cents: cents(row.debit) - cents(row.credit),
+    }
+    byEntry.set(row.accountingEntry.id, [...(byEntry.get(row.accountingEntry.id) ?? []), line])
+  }
+  return byEntry
+}
+
+/** What Kledg holds of a payment: the lines read on the HelloAsso account and the entry lines booking them. */
+interface PaymentBooks {
+  paidCents: number
+  refundedCents: number
+  /** By line id: two items of a payment can share one entry. */
+  paid: Map<string, ClaimLine>
+  refunded: Map<string, ClaimLine>
+}
+
+const paymentKey = (bankAccountId: string, paymentId: number) => `${bankAccountId}:${paymentId}`
+
+async function paymentBooks(companyId: string, bankAccountIds: string[], code: string): Promise<Map<string, PaymentBooks>> {
+  const transactions = await prisma.bankTransaction.findMany({
+    where: { bankAccountId: { in: bankAccountIds }, bankAccount: { bankConnection: { companyId } } },
+    select: { bankAccountId: true, side: true, amount: true, providerData: true, reconciled: true, reconciledWith: true },
+  })
+  const entries = await claimLinesByEntry(companyId, transactions.map((t) => (t.reconciled ? t.reconciledWith : null)), code)
+  const books = new Map<string, PaymentBooks>()
+  for (const transaction of transactions) {
+    const data = PaymentDataSchema.safeParse(transaction.providerData)
+    if (!data.success) continue
+    const key = paymentKey(transaction.bankAccountId, data.data.paymentId)
+    const payment = books.get(key) ?? { paidCents: 0, refundedCents: 0, paid: new Map(), refunded: new Map() }
+    books.set(key, payment)
+    const isCredit = normalizeBankSide(transaction.side) === 'credit'
+    if (isCredit) payment.paidCents += Math.abs(cents(transaction.amount))
+    else payment.refundedCents += Math.abs(cents(transaction.amount))
+    const lines = transaction.reconciled ? entries.get(transaction.reconciledWith ?? '') : undefined
+    for (const line of lines ?? []) (isCredit ? payment.paid : payment.refunded).set(line.id, line)
+  }
+  return books
+}
+
+interface Totals {
+  paidCents: number
+  refundedCents: number
+}
+
+/** What an export credits and debits, payment by payment (null: a row of no payment). */
+function totalsOf(rows: z.infer<typeof RowsSchema>): Map<number | null, Totals> {
+  const totals = new Map<number | null, Totals>()
+  for (const row of rows) {
+    const total = totals.get(row.paymentId) ?? { paidCents: 0, refundedCents: 0 }
+    totals.set(row.paymentId, { paidCents: total.paidCents + cents(row.credit), refundedCents: total.refundedCents + cents(row.debit) })
+  }
+  return totals
+}
+
+interface Group {
+  /** The entry lines to letter. */
+  lines: ClaimLine[]
+  bookedCents: number
+  /** Every payment and refund is booked for its amount. */
+  complete: boolean
+}
+
+/**
+ * The entry lines of the payments an export credits and of the refunds it
+ * debits. A payment already lettered with its reversal alone is settled apart
+ * and adds no line.
+ */
+function groupOf(totals: Map<number | null, Totals>, bookOf: (paymentId: number) => PaymentBooks | undefined): Group {
+  const group: Group = { lines: [], bookedCents: 0, complete: true }
+  for (const [paymentId, total] of totals) {
+    const payment = paymentId === null ? undefined : bookOf(paymentId)
+    const paid = total.paidCents ? [...(payment?.paid.values() ?? [])] : []
+    const refunded = total.refundedCents ? [...(payment?.refunded.values() ?? [])] : []
+    const paidCents = netCents(paid)
+    const refundedCents = -netCents(refunded)
+    group.complete &&= paidCents === total.paidCents && refundedCents === total.refundedCents
+    group.bookedCents += paidCents - refundedCents
+    const lines = [...paid, ...refunded]
+    const settledApart = paid.length > 0 && refunded.length > 0 && paidCents === refundedCents && commonLettering(lines) !== null
+    if (!settledApart) group.lines.push(...lines)
+  }
+  return group
+}
+
+/** A HelloAsso bank credit, with the line of the HelloAsso account of its entry. */
+interface Credit {
+  id: string
+  day: string
+  cents: number
+  reconciled: boolean
+  lines: ClaimLine[]
+}
+
+async function helloAssoCredits(companyId: string, from: Date, code: string): Promise<Credit[]> {
+  const transactions = await prisma.bankTransaction.findMany({
+    where: { ...helloAssoCreditWhere(companyId), date: { gte: from }, AND: [POSTABLE_TRANSACTION_WHERE, EURO_ACCOUNT_TRANSACTION_WHERE] },
+    select: { id: true, date: true, amount: true, reconciled: true, reconciledWith: true },
+  })
+  const entries = await claimLinesByEntry(companyId, transactions.map((t) => (t.reconciled ? t.reconciledWith : null)), code)
+  return transactions.map((transaction) => ({
+    id: transaction.id,
+    day: toIsoDateUtc(transaction.date),
+    cents: Math.abs(cents(transaction.amount)),
+    reconciled: transaction.reconciled,
+    lines: (transaction.reconciled && entries.get(transaction.reconciledWith ?? '')) || [],
+  }))
+}
+
+interface Payout {
+  id: string
+  externalId: string
+  paidOn: string
+  cents: number
+  bankTransactionId: string | null
+  letteredAt: Date | null
+  group: Group
+  /** Credits dated in the transfer window, not taken by another payout nor lettered apart from this one. */
+  inWindow: Credit[]
+  /** Those of the amount of the payout. */
+  candidates: Credit[]
+}
+
+/** Every payout of the company with what may settle it, newest first. */
+async function loadPayouts(companyId: string): Promise<Payout[]> {
+  const stored = await prisma.helloAssoPayout.findMany({
+    where: { bankAccount: { bankConnection: { companyId } } },
+    orderBy: [{ paidOn: 'desc' }, { externalId: 'desc' }],
+  })
+  if (stored.length === 0) return []
+  const code = (await helloAssoLedgerCode(companyId)) ?? ''
+  const books = await paymentBooks(companyId, [...new Set(stored.map((payout) => payout.bankAccountId))], code)
+  const credits = await helloAssoCredits(companyId, stored[stored.length - 1].paidOn, code)
+  const taken = new Set(stored.map((payout) => payout.bankTransactionId))
+
+  return stored.map((payout): Payout => {
+    const paidOn = toIsoDateUtc(payout.paidOn)
+    const latest = toIsoDateUtc(addUtcDays(payout.paidOn, TRANSFER_DELAY_DAYS))
+    const group = groupOf(totalsOf(RowsSchema.parse(payout.lines)), (id) => books.get(paymentKey(payout.bankAccountId, id)))
+    const own = commonLettering(group.lines)
+    const inWindow = credits.filter(
+      (credit) =>
+        credit.day >= paidOn &&
+        credit.day <= latest &&
+        (payout.bankTransactionId ? credit.id === payout.bankTransactionId : !taken.has(credit.id)) &&
+        credit.lines.every((line) => line.lettering === null || line.lettering === own),
+    )
+    const amount = cents(payout.amount)
+    return {
+      id: payout.id,
+      externalId: payout.externalId,
+      paidOn,
+      cents: amount,
+      bankTransactionId: payout.bankTransactionId,
+      letteredAt: payout.letteredAt,
+      group,
+      inWindow,
+      candidates: inWindow.filter((credit) => credit.cents === amount),
+    }
+  })
+}
+
+interface Assessment {
+  /** `ready`: the group can be lettered now. */
+  status: HelloAssoPayoutStatus | 'ready'
+  transfer: Credit | null
+}
+
+const isSettled = (payout: Payout) => payout.letteredAt !== null || commonLettering(payout.group.lines) !== null
+
+/** The credits in the window of a payout that have the amount of no payout: HelloAsso may have sent another amount. */
+const unexplainedCredits = (payout: Payout, payouts: Payout[]) =>
+  payout.inWindow.filter((credit) => !payouts.some((other) => other.candidates.includes(credit)))
+
+function assess(payout: Payout, payouts: Payout[]): Assessment {
+  const { group, candidates } = payout
+  const lettering = commonLettering(group.lines)
+  if (lettering) {
+    const carrier = candidates.find((credit) => credit.lines.some((line) => line.lettering === lettering)) ?? null
+    if (group.complete || carrier) return { status: 'lettered', transfer: carrier }
+  }
+  // Never chosen between two credits, nor for one credit two payouts could both take
+  const contested = payouts.some((other) => other !== payout && !isSettled(other) && other.candidates.includes(candidates[0]))
+  const transfer = candidates.length === 1 && !contested ? candidates[0] : null
+  const found = (status: Assessment['status']): Assessment => ({ status, transfer })
+
+  if (payout.letteredAt || !group.complete || group.lines.some((line) => line.lettering)) return found('to_check')
+  const lines = [...group.lines, ...(transfer?.lines ?? [])]
+  if (new Set(lines.map((line) => line.fiscalYearId)).size > 1) return found('cross_year')
+  if (candidates.length === 0) return found(unexplainedCredits(payout, payouts).length > 0 ? 'to_check' : 'waiting_transfer')
+  if (!transfer) return found('to_check')
+  if (!transfer.reconciled) return found('waiting_validation')
+  // Booked elsewhere than the HelloAsso account, or a year closed with the group left open
+  if (-netCents(transfer.lines) !== payout.cents || lines.some((line) => line.closedYear)) return found('to_check')
+  return found(lines.every((line) => line.validated) ? 'ready' : 'waiting_validation')
+}
+
+/** What reached the bank: the transfer, else the only credit of another amount, null when in doubt. */
+function receivedCents(payout: Payout, transfer: Credit | null, payouts: Payout[]): number | null {
+  if (transfer) return transfer.cents
+  const unexplained = payout.candidates.length === 0 ? unexplainedCredits(payout, payouts) : []
+  return unexplained.length === 1 ? unexplained[0].cents : null
+}
+
+/** The HelloAsso payouts of the company and where each stands, newest first. */
+export async function listHelloAssoPayouts(companyId: string): Promise<{ payouts: HelloAssoPayoutSummary[] }> {
+  const payouts = await loadPayouts(companyId)
+  return {
+    payouts: payouts.slice(0, MAX_LISTED).map((payout) => {
+      const { status, transfer } = assess(payout, payouts)
+      const received = receivedCents(payout, transfer, payouts)
+      return {
+        id: payout.id,
+        externalId: payout.externalId,
+        paidOn: payout.paidOn,
+        status: status === 'ready' ? 'waiting_validation' : status,
+        expected: fromCents(payout.cents),
+        booked: fromCents(payout.group.bookedCents),
+        received: received === null ? null : fromCents(received),
+      }
+    }),
+  }
+}
+
+/**
+ * Reads the payouts and the refunded payments of HelloAsso, and stores the
+ * payouts not known yet, from the cutover on, with the rows of their export.
+ * Null without an active connection, or while the sync is paused.
+ */
+async function readHelloAsso(companyId: string): Promise<{ bankAccountId: string; refundedUnpaidIds: number[] } | null> {
+  const integration = await prisma.integration.findFirst({ where: { companyId, provider: 'HELLOASSO', type: 'BANKING', status: 'active' } })
+  if (!integration || (await bankSyncPause(companyId))) return null
+  const encryptionKey = getEncryptionKey()
+  if (!encryptionKey) throw new Error('Encryption key not configured')
+  const config = HelloAssoConfigSchema.parse(integration.config)
+  const account = await prisma.bankAccount.findFirst({
+    where: { externalAccountId: config.organizationSlug, bankConnection: { companyId, provider: 'HELLOASSO' } },
+    select: { id: true },
+  })
+  if (!account) return null
+  const credentials = openCredentials(integration.provider, integration.credentials, integration.credentialsEncrypted, encryptionKey, companyId)
+  const provider = createBankProvider(integration.provider, credentials, { config: integration.config })
+  if (!(provider instanceof HelloAssoProvider)) return null
+
+  const { payouts, refundedUnpaidIds } = await provider.readPayouts()
+  const known = await prisma.helloAssoPayout.findMany({ where: { bankAccountId: account.id }, select: { externalId: true } })
+  const stored = new Set(known.map((payout) => payout.externalId))
+  for (const payout of payouts) {
+    if (payout.paidOn < config.cutoverDate || stored.has(payout.externalId)) continue
+    try {
+      const rows = await provider.payoutRows(payout.externalId)
+      const amount = rows.reduce((total, row) => total + cents(row.credit) - cents(row.debit), 0)
+      await prisma.helloAssoPayout.createMany({
+        data: [{ bankAccountId: account.id, externalId: payout.externalId, paidOn: isoDateToUtc(payout.paidOn), amount: centsToDecimal(amount), lines: rows }],
+        // Another refresh stored it meanwhile
+        skipDuplicates: true,
+      })
+    } catch (error) {
+      // Read again at the next refresh
+      logger.error(`HelloAsso payout ${payout.externalId} of company ${companyId} not read:`, error)
+    }
+  }
+  return { bankAccountId: account.id, refundedUnpaidIds }
+}
+
+/** Letters the lines of one group; a refusal (someone lettered them meanwhile) leaves it for the next refresh. */
+async function letter(companyId: string, lines: ClaimLine[], inTx?: (tx: Prisma.TransactionClient) => Promise<void>) {
+  try {
+    await letterLines(companyId, { accountId: lines[0].accountId, lineIds: lines.map((line) => line.id) }, { source: 'helloasso', inTx })
+  } catch (error) {
+    if (error instanceof ApprovedStateChangedError) throw error
+    logger.error(`HelloAsso lettering failed for company ${companyId}:`, error)
+  }
+}
+
+async function letterPayouts(companyId: string) {
+  const payouts = await loadPayouts(companyId)
+  for (const payout of payouts) {
+    const { status, transfer } = assess(payout, payouts)
+    if (status !== 'ready' || !transfer) continue
+    await letter(companyId, [...payout.group.lines, ...transfer.lines], async (tx) => {
+      const claimed = await tx.helloAssoPayout.updateMany({
+        where: { id: payout.id, letteredAt: null },
+        data: { letteredAt: new Date(), bankTransactionId: transfer.id },
+      })
+      // Another refresh lettered it meanwhile: the whole lettering is rolled back
+      if (claimed.count === 0) throw new ConflictError('Ce versement HelloAsso vient d’être lettré.')
+    })
+  }
+}
+
+/** Letters each payment refunded in full before any payout with its reversal alone. */
+async function letterRefundedUnpaid(companyId: string, bankAccountId: string, paymentIds: number[]) {
+  if (paymentIds.length === 0) return
+  const code = await helloAssoLedgerCode(companyId)
+  if (!code) return
+  const books = await paymentBooks(companyId, [bankAccountId], code)
+  const stored = await prisma.helloAssoPayout.findMany({ where: { bankAccountId }, select: { lines: true } })
+  const paidOut = new Set(stored.flatMap((payout) => RowsSchema.parse(payout.lines).map((row) => row.paymentId)))
+  for (const paymentId of paymentIds) {
+    const payment = books.get(paymentKey(bankAccountId, paymentId))
+    if (paidOut.has(paymentId) || !payment || payment.paidCents !== payment.refundedCents) continue
+    const { lines, complete } = groupOf(new Map([[paymentId, payment]]), () => payment)
+    const open = lines.every((line) => line.validated && !line.lettering && !line.closedYear)
+    const oneYear = new Set(lines.map((line) => line.fiscalYearId)).size === 1
+    if (complete && open && oneYear) await letter(companyId, lines)
+  }
+}
+
+/**
+ * Reads the new payouts of HelloAsso, then letters every payout that can be and
+ * every payment refunded before any payout. When HelloAsso cannot be read, the
+ * payouts already stored are still lettered.
+ */
+export async function settleHelloAssoPayouts(companyId: string): Promise<void> {
+  let read: Awaited<ReturnType<typeof readHelloAsso>> = null
+  try {
+    read = await readHelloAsso(companyId)
+  } catch (error) {
+    if (error instanceof ApprovedStateChangedError) throw error
+    logger.error(`HelloAsso payouts not read for company ${companyId}:`, error)
+  }
+  await letterPayouts(companyId)
+  if (read) await letterRefundedUnpaid(companyId, read.bankAccountId, read.refundedUnpaidIds)
+}

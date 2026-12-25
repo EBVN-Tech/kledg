@@ -11,7 +11,7 @@ import { signedBankCents } from '@/lib/banking/side'
 import { addUtcDays, isoDateToUtc, parisIsoDay, todayUtc, toIsoDateUtc, utcDate } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 import type { BankProvider, ConnectionHealth, ProviderAccount, ProviderBalance, ProviderTransaction } from '../types'
-import { HelloAssoClient, isPaidPayment, type HelloAssoClientOptions } from './client'
+import { HelloAssoClient, isPaidPayment, REFUND_SUCCEEDED, type HelloAssoClientOptions, type HelloAssoExportRow } from './client'
 import { HelloAssoConfigSchema } from './config'
 import { mapHelloAssoPayment } from './map'
 
@@ -83,6 +83,29 @@ export class HelloAssoProvider implements BankProvider {
       if (day >= from && day < cutoverDate) payouts.set(payment.idCashOut ?? day, day)
     }
     return [...payouts.values()].sort()
+  }
+
+  /**
+   * The payouts holding the payments of the last 12 months, and the payments
+   * refunded before any payout. A payment paid out without a payout id is in
+   * neither: HelloAsso gives no export for it.
+   */
+  async readPayouts(): Promise<{ payouts: Array<{ externalId: string; paidOn: string }>; refundedUnpaidIds: number[] }> {
+    const payouts = new Map<number, string>()
+    const refundedUnpaidIds: number[] = []
+    for (const payment of await this.listPayments()) {
+      if (!isPaidPayment(payment)) continue
+      if (payment.cashOutDate) {
+        if (payment.idCashOut != null) payouts.set(payment.idCashOut, parisIsoDay(payment.cashOutDate))
+      } else if (payment.refundOperations?.some((operation) => operation.status === REFUND_SUCCEEDED)) {
+        refundedUnpaidIds.push(payment.id)
+      }
+    }
+    return { payouts: [...payouts].map(([id, paidOn]) => ({ externalId: String(id), paidOn })), refundedUnpaidIds }
+  }
+
+  payoutRows(externalId: string): Promise<HelloAssoExportRow[]> {
+    return this.client.cashOutExport(this.config.organizationSlug, externalId)
   }
 
   async syncTransactions(accountExternalId: string, since?: Date): Promise<ProviderTransaction[]> {

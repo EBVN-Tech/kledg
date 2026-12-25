@@ -593,6 +593,7 @@ model BankAccount {
   transactions        BankTransaction[]
   selectedIn          BankConnection[]       @relation("SelectedBankAccount")
   transactionMatches  BankTransactionMatch[]
+  helloAssoPayouts    HelloAssoPayout[]
 
   @@unique([bankConnectionId, externalAccountId])
   @@index([bankConnectionId])
@@ -641,6 +642,7 @@ model BankTransaction {
   attachments         Attachment[]
   reconciliationEntry AccountingEntry?      @relation("ReconciliationEntry")
   syncMatch           BankTransactionMatch?
+  helloAssoPayout     HelloAssoPayout?
   simpleModeEntries   SimpleModeEntry[]
   stagedReceipts      StagedReceipt[]       @relation("StagedReceiptFiledOn")
   suggestedReceipts   StagedReceipt[]       @relation("StagedReceiptSuggestedFor")
@@ -665,6 +667,34 @@ model BankTransaction {
 // replaced for the same IBAN (lib/integrations/sync.ts). Recording it keeps
 // a retried sync from inserting the line again; one transaction stands for
 // at most one provider line, so identical operations stay distinct.
+/// A payout of HelloAsso and the rows of its export, kept to letter it with its
+/// payments (lib/banking/helloasso-lettering.service.ts). No personal data.
+model HelloAssoPayout {
+  id                String    @id @default(cuid())
+  /// The HelloAsso account.
+  bankAccountId     String
+  /// HelloAsso's cashOutId.
+  externalId        String
+  /// Day of the payout in Paris.
+  paidOn            DateTime  @db.Date
+  amount            Decimal   @db.Decimal(15, 2)
+  /// { paymentId, credit, debit }[] in euros, from the export of the payout.
+  lines             Json
+  /// The bank credit of the payout, set when Kledg letters it.
+  bankTransactionId String?   @unique
+  /// When Kledg lettered it: it is never lettered again.
+  letteredAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  bankAccount     BankAccount      @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  bankTransaction BankTransaction? @relation(fields: [bankTransactionId], references: [id], onDelete: SetNull)
+
+  @@unique([bankAccountId, externalId])
+  @@index([bankAccountId])
+  @@map("helloasso_payouts")
+}
+
 model BankTransactionMatch {
   id                    String   @id @default(cuid())
   // Account being synced, and the provider id of the line not inserted

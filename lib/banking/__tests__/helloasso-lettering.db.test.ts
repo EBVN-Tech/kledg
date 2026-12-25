@@ -417,4 +417,18 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
     expect(await letteredGroups()).toEqual([])
     expect(await listed()).toEqual([payout('to_check', 320, 320, 320)])
   })
+
+  it('lists the 100 most recent payouts at most', async () => {
+    await connect()
+    await refresh()
+    const account = await prisma.bankAccount.findFirstOrThrow({ where: { bankConnection: { companyId: association.company, provider: 'HELLOASSO' } } })
+    const day = (index: number) => new Date(Date.UTC(2026, 2, 1 + index))
+    await prisma.helloAssoPayout.createMany({
+      data: Array.from({ length: 101 }, (_, index) => ({ bankAccountId: account.id, externalId: String(index), paidOn: day(index), amount: 30, lines: [] })),
+    })
+
+    const payouts = await listed()
+
+    expect([payouts.length, payouts[0].externalId, payouts.at(-1)?.externalId]).toEqual([100, '100', '1'])
+  })
 })

@@ -364,14 +364,45 @@ describe('StatementImportDialog', () => {
       expect(screen.getByRole('button', { name: 'Analyser le fichier' })).toBeDisabled()
     })
 
-    it('shows the message for no bank account when it is alone', async () => {
+    const LEFT_OUT = 'Le compte HelloAsso n’est pas proposé\u00a0: sa synchronisation l’alimente.'
+
+    it('says why it is left out of the list', async () => {
+      const user = userEvent.setup()
+      render(<StatementImportDialog companyId="co-1" accounts={[COURANT, HELLOASSO]} />)
+
+      await openWithFile(user)
+
+      expect(screen.getByText(LEFT_OUT, { normalizer: (text) => text })).toBeInTheDocument()
+    })
+
+    it('says why and how to add the bank account when it is alone', async () => {
       const user = userEvent.setup()
       render(<StatementImportDialog companyId="co-1" accounts={[HELLOASSO]} />)
 
       await openWithFile(user)
 
-      expect(norm(screen.getByRole('dialog').textContent)).toContain('Aucun compte bancaire pour l’instant : ajoutez d’abord le compte')
+      const full = `${LEFT_OUT} Pour importer un relevé, ajoutez d’abord le compte de votre banque avec «\u00a0Ajouter un compte bancaire\u00a0».`
+      expect(screen.getByText(full, { normalizer: (text) => text })).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).not.toHaveTextContent('Aucun compte bancaire')
       expect(screen.getByRole('button', { name: 'Analyser le fichier' })).toBeDisabled()
+    })
+
+    it.each([
+      { name: 'no hint with accounts', accounts: [COURANT, EPARGNE], expected: undefined },
+      {
+        name: 'the no-account message without any',
+        accounts: [],
+        expected: 'Aucun compte bancaire pour l’instant : ajoutez d’abord le compte avec « Ajouter un compte bancaire », puis importez son relevé.',
+      },
+    ])('without a HelloAsso account keeps $name', async ({ accounts, expected }) => {
+      const user = userEvent.setup()
+      render(<StatementImportDialog companyId="co-1" accounts={accounts} />)
+
+      await openWithFile(user)
+
+      expect(screen.getByRole('combobox', { name: 'Compte bancaire' })).toBeInTheDocument()
+      const hint = document.getElementById('statement-account-hint')
+      expect(hint ? norm(hint.textContent) : undefined).toBe(expected)
     })
   })
 

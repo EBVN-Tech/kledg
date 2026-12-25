@@ -134,8 +134,9 @@ async function setRuleAccount(companyId: string, rule: RuleWithDetails, accountC
  * Adds the rules the company does not have yet, and puts the account chosen
  * for a type on the rule that already books it (a reconnection). A rule the
  * treasurer gave several lines is theirs: left as it is and returned in
- * `kept`, like several rules of a type none of which Kledg named. Donations
- * have no choice, so their rule is never changed.
+ * `kept`, like several rules of a type none of which Kledg named, and a rule
+ * with Kledg's name once no rule is on the type. Donations have no choice, so
+ * their rule is never changed.
  */
 async function installHelloAssoRules(companyId: string, accounts: HelloAssoConnectionConfig['accounts']) {
   const existing = await listRules(companyId)
@@ -165,7 +166,7 @@ async function installHelloAssoRules(companyId: string, accounts: HelloAssoConne
     }
     if (kind === 'donation') continue
     const rule = ofType.find((r) => r.name === name) ?? (ofType.length === 1 ? ofType[0] : undefined)
-    if (!rule) kept.push(...ofType.map((r) => r.name))
+    if (!rule) kept.push(...(ofType.length > 0 ? ofType.map((r) => r.name) : [name]))
     else if (rule.entryLines.length !== 1) kept.push(rule.name)
     else if (rule.entryLines[0].accountCode !== accountCode) await setRuleAccount(companyId, rule, accountCode)
   }

@@ -8,9 +8,13 @@
  * Invariants:
  * - a payout is a credit of a bank account other than the HelloAsso one, whose
  *   label names HelloAsso, dated on or after the cutover;
- * - the cutover outlives a disconnection (BankAccount.providerData), so a
- *   payout stays refused to donation rules, applied (rule-executor.ts) or
- *   kept from the reconciliation dialog (reconciliation/service.ts).
+ * - nothing is settled before the connection has read HelloAsso once
+ *   (BankAccount.lastSyncedAt of the HelloAsso account): the payout waits,
+ *   unreconciled, and the refresh keeps its automatic rules off it;
+ * - once payments were read, the cutover outlives a disconnection
+ *   (BankAccount.providerData), so a payout stays refused to donation rules,
+ *   applied (rule-executor.ts) or kept from the reconciliation dialog
+ *   (reconciliation/service.ts).
  */
 
 import type { Prisma } from '@prisma/client'
@@ -34,18 +38,21 @@ export interface HelloAssoPayoutsOutcome {
   booked: number
   /** Payouts left unreconciled, with the reason in French. */
   failures: Array<{ transactionId: string; error: string }>
+  /** Payouts waiting for the first read of HelloAsso: no rule books them. */
+  waiting: string[]
 }
 
 const PAYOUT_FAILED = 'Impossible de comptabiliser ce versement HelloAsso\u00a0: une erreur inattendue est survenue.'
 
 /** Why a donation rule is refused on a HelloAsso payout. */
 export const payoutDonationRuleMessage = (ruleName: string) =>
-  `La règle « ${ruleName} » est une règle de don\u00a0: depuis la date de bascule, un versement HelloAsso solde le compte HelloAsso (467), ses dons sont déjà comptabilisés un par un.`
+  `La règle « ${ruleName} » est une règle de don\u00a0: depuis la date de bascule, un versement HelloAsso solde le compte HelloAsso (467), ses dons sont déjà comptabilisés un par un. «\u00a0Actualiser\u00a0» comptabilise ce versement, une fois les paiements HelloAsso lus.`
 
 /**
- * The cutover date of the company (null when it never connected HelloAsso):
- * the one of the connection, else the one its HelloAsso account keeps after a
- * disconnection.
+ * The cutover date of the company: the one of the connection, else the one its
+ * HelloAsso account keeps after a disconnection, when payments were read with
+ * it (stored lines, or a successful read without any). Null otherwise, as if
+ * HelloAsso had never been connected.
  */
 export async function helloAssoCutover(companyId: string): Promise<string | null> {
   const integration = await prisma.integration.findFirst({
@@ -55,7 +62,10 @@ export async function helloAssoCutover(companyId: string): Promise<string | null
   const fromConnection = cutoverDateIn(integration?.config)
   if (fromConnection) return fromConnection
   const account = await prisma.bankAccount.findFirst({
-    where: { bankConnection: { companyId, provider: 'HELLOASSO' } },
+    where: {
+      bankConnection: { companyId, provider: 'HELLOASSO' },
+      OR: [{ transactions: { some: {} } }, { lastSyncedAt: { not: null } }],
+    },
     orderBy: { createdAt: 'desc' },
     select: { providerData: true },
   })
@@ -80,6 +90,17 @@ export async function isHelloAssoPayout(companyId: string, transactionId: string
   const cutover = await helloAssoCutover(companyId)
   if (!cutover) return false
   return (await prisma.bankTransaction.count({ where: { id: transactionId, ...payoutWhere(companyId, cutover) } })) > 0
+}
+
+/**
+ * Whether the company has a HelloAsso connection that never read HelloAsso
+ * (creating a connection resets lastSyncedAt, create-integration.service.ts).
+ */
+async function isAwaitingFirstRead(companyId: string): Promise<boolean> {
+  const connected = await prisma.integration.count({ where: { companyId, provider: 'HELLOASSO', type: 'BANKING' } })
+  if (connected === 0) return false
+  const read = await prisma.bankAccount.count({ where: { bankConnection: { companyId, provider: 'HELLOASSO' }, lastSyncedAt: { not: null } } })
+  return read === 0
 }
 
 /** The code of the HelloAsso account: the one its bank account is mapped to, else 467100. */
@@ -136,7 +157,7 @@ async function bookPayout(companyId: string, payout: Payout, context: { journalI
  * reported and the others go on.
  */
 export async function bookHelloAssoPayouts(companyId: string): Promise<HelloAssoPayoutsOutcome> {
-  const outcome: HelloAssoPayoutsOutcome = { booked: 0, failures: [] }
+  const outcome: HelloAssoPayoutsOutcome = { booked: 0, failures: [], waiting: [] }
   const cutover = await helloAssoCutover(companyId)
   if (!cutover) return outcome
   const payouts = await prisma.bankTransaction.findMany({
@@ -145,6 +166,7 @@ export async function bookHelloAssoPayouts(companyId: string): Promise<HelloAsso
     orderBy: { date: 'asc' },
   })
   if (payouts.length === 0) return outcome
+  if (await isAwaitingFirstRead(companyId)) return { ...outcome, waiting: payouts.map((payout) => payout.id) }
 
   const journal = await journalByCode(prisma, companyId, 'BQ')
   const context = journal && { journalId: journal.id, periods: await fiscalYearPeriods(companyId), code: await helloAssoLedgerCode(companyId) }

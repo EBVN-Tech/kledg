@@ -122,6 +122,10 @@ Le **justificatif** d'une transaction Qonto part chez Qonto (API des pièces joi
 
 La page `/<société>/simple/recettes` (entrée « Recettes » de la navigation simple, avec le nombre de crédits à identifier) liste l'argent reçu sur les comptes et pas encore rapproché, avec la même interface que les dépenses : OK, Modifier, question en un clic, note pour le comptable, « Tout confirmer » pour les seules lignes sûres, mêmes règles de validation par l'expert-comptable et même apprentissage des règles. Un lien mène aux factures de vente.
 
+### Versement HelloAsso
+
+Pour une association qui a connecté HelloAsso, un versement reçu à partir de la date de bascule ne se classe pas en mode simple : ses paiements sont déjà comptabilisés un par un, et le versement solde le compte HelloAsso (467), qu'aucune catégorie ne touche ([connexions bancaires](connexions-bancaires.md#helloasso-directe-paiements-dune-association)). La ligne porte la raison, ses actions sont désactivées et elle sort de « Tout confirmer ». Toute confirmation est refusée (409), quoi qu'on choisisse (proposition, catégorie, règle ou facture), par la page comme par `accept_expense_suggestion` (`confirmExpense`). **Actualiser** le comptabilise, une fois les paiements HelloAsso lus, et il quitte la liste. Une date que ne couvre aucun exercice ouvert est signalée en priorité. Avant la bascule, ou sans HelloAsso, rien ne change.
+
 ### Paiement d'une facture de vente
 
 Pour chaque crédit, Kledg cherche d'abord la facture de vente ouverte qu'il paie (`lib/simple/match-invoice.ts`, pur) parmi les factures comptabilisées, hors avoirs, non lettrées (`lib/simple/invoice-receipts.service.ts`), au plus 500, la plus ancienne échéance d'abord. Le reste à payer est le total, moins les règlements enregistrés, moins les paiements confirmés en mode simple qui attendent la validation du comptable : une facture n'est pas proposée deux fois. Le crédit ne dépasse jamais le reste à payer (règle du module des factures). Il désigne la facture par :

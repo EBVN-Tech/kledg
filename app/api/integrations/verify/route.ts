@@ -7,7 +7,8 @@ import { VerifyBankCredentialsSchema, verifyBankCredentials } from '@/lib/integr
  * POST /api/integrations/verify - Vérifie les identifiants d'un fournisseur sans les enregistrer.
  * Body: { companyId, provider, credentials, config? } (config: HelloAsso only). Credentials come from the JSON
  * body only (never the query string). Refused credentials, and a HelloAsso cutover date the creation would
- * refuse, answer 400 with `{ valid: false, error }`, a French reason.
+ * refuse, answer 400 with `{ valid: false, error }`, a French reason, and `field: 'cutoverDate'` when the
+ * date is the reason.
  */
 export const POST = companyRoute(
   { company: fromBody(), permission: { banking: ['manage'] }, body: VerifyBankCredentialsSchema },

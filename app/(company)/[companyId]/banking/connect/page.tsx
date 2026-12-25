@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { EmptyState, PageHeader, StatusBadge, type StatusTone } from '@/components/shared'
 import { BankProviderLogo } from '@/components/features/banking/bank-provider-logo'
+import { HelloAssoConnectDialog } from '@/components/features/banking/helloasso-connect-dialog'
 import { ManualAccountDialog } from '@/components/features/banking/manual-account-dialog'
 import { QontoConnectDialog } from '@/components/features/banking/qonto-connect-dialog'
 import { StripeConnectDialog } from '@/components/features/banking/stripe-connect-dialog'
@@ -19,6 +20,7 @@ import { responseError, type BankConnectionRow } from '@/components/features/ban
 import { BANK_TRADEMARKS_NOTICE } from '@/lib/banking/links'
 import { AccessNotice, useCompanyAccess } from '@/components/features/companies/company-access'
 import type { ProviderInstitution } from '@/lib/banking/providers/types'
+import { useCompanyLegalType } from '@/hooks/use-company-legal-type'
 
 const STATUS: Record<string, { tone: StatusTone; label: string; title: string }> = {
   stable: { tone: 'success', label: 'Stable', title: 'Connexion éprouvée chez Ponto.' },
@@ -45,6 +47,9 @@ export default function ConnectBankPage() {
   const [query, setQuery] = useState('')
   const [qontoOpen, setQontoOpen] = useState(false)
   const [stripeOpen, setStripeOpen] = useState(false)
+  const [helloAssoOpen, setHelloAssoOpen] = useState(false)
+  // HelloAsso is for associations only: nothing is shown before the legal form is known
+  const legalForm = useCompanyLegalType(companyId)
   const [connections, setConnections] = useState<BankConnectionRow[]>([])
 
   const load = useCallback(async () => {
@@ -156,7 +161,33 @@ export default function ConnectBankPage() {
               Avec une clé restreinte en lecture seule. Chaque paiement et ses frais, comptabilisés par les règles Stripe.
             </p>
           </button>
+          {legalForm.legalType === 'ASSOCIATION' ? (
+            <button
+              type="button"
+              onClick={() => (connected('HELLOASSO') ? router.push(`/${companyId}/banking`) : setHelloAssoOpen(true))}
+              className="bg-card hover:bg-muted/40 focus-visible:ring-ring/50 flex flex-col items-start gap-2 rounded-lg border p-4 text-left outline-none focus-visible:ring-[3px]"
+            >
+              <div className="flex w-full items-center justify-between gap-2">
+                <BankProviderLogo provider="HELLOASSO" withLabel />
+                {connected('HELLOASSO') ? <StatusBadge tone="success">Connecté</StatusBadge> : <StatusBadge>Gratuit</StatusBadge>}
+              </div>
+              <p className="text-muted-foreground text-sm">
+                Pour les associations. Chaque don, adhésion, billet ou vente a son opération, et le versement reçu en banque
+                solde le compte HelloAsso.
+              </p>
+            </button>
+          ) : null}
         </div>
+        {legalForm.failed ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="alert" className="text-destructive text-sm">
+              La forme juridique n&apos;a pas pu être chargée&nbsp;: il peut manquer des connexions dans cette liste.
+            </p>
+            <Button size="sm" variant="outline" onClick={legalForm.retry}>
+              Réessayer
+            </Button>
+          </div>
+        ) : null}
       </section>
 
       <Card>
@@ -252,6 +283,18 @@ export default function ConnectBankPage() {
           router.push(`/${companyId}/banking`)
         }}
       />
+      {legalForm.legalType === 'ASSOCIATION' ? (
+        <HelloAssoConnectDialog
+          companyId={companyId}
+          open={helloAssoOpen}
+          onOpenChange={setHelloAssoOpen}
+          connectedBefore={connections.some((c) => c.provider === 'HELLOASSO')}
+          onConnected={() => {
+            setHelloAssoOpen(false)
+            router.push(`/${companyId}/banking`)
+          }}
+        />
+      ) : null}
       <QontoConnectDialog
         companyId={companyId}
         open={qontoOpen}

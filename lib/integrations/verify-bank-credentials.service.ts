@@ -3,7 +3,8 @@
  * (listing the accounts proves they work). The API contract is an answer,
  * not an error: `{ valid: false, error }` carries a French reason
  * (lib/banking/errors.ts errorReason), never the provider's message, which
- * goes to the server log only.
+ * goes to the server log only. `field: 'cutoverDate'` when the refusal is
+ * about the HelloAsso cutover date.
  *
  * HelloAsso: the cutover date is checked as at creation
  * (lib/banking/helloasso-cutover.service.ts). The checks that need nothing
@@ -13,9 +14,11 @@
  */
 
 import { z } from 'zod'
+import { AccountingError } from '@/lib/accounting/errors'
 import { createBankProvider } from '@/lib/banking/providers'
 import { errorReason } from '@/lib/banking/errors'
-import { HelloAssoConfigSchema, HelloAssoProvider } from '@/lib/banking/providers/helloasso/provider'
+import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/config'
+import { HelloAssoProvider } from '@/lib/banking/providers/helloasso/provider'
 import { assertHelloAssoCutover } from '@/lib/banking/helloasso-cutover.service'
 import { assertHelloAssoDateAllowed } from '@/lib/banking/helloasso-setup.service'
 import { prisma } from '@/lib/prisma'
@@ -43,7 +46,7 @@ export type VerifyBankCredentialsInput = z.infer<typeof VerifyBankCredentialsSch
 
 export type VerifyBankCredentialsResult =
   | { valid: true; organization: { bankAccountsCount: number } }
-  | { valid: false; error: string }
+  | { valid: false; error: string; field?: 'cutoverDate' }
 
 export async function verifyBankCredentials(companyId: string, input: VerifyBankCredentialsInput): Promise<VerifyBankCredentialsResult> {
   try {
@@ -57,6 +60,7 @@ export async function verifyBankCredentials(companyId: string, input: VerifyBank
     return { valid: true, organization: { bankAccountsCount: accounts.length } }
   } catch (error) {
     // Refused credentials are an expected answer here, not a failure of the request
-    return { valid: false, error: errorReason(error) }
+    const refusesDate = error instanceof AccountingError && error.details?.field === 'cutoverDate'
+    return { valid: false, error: errorReason(error), ...(refusesDate ? { field: 'cutoverDate' as const } : {}) }
   }
 }

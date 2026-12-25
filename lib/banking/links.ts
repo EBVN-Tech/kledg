@@ -23,9 +23,12 @@ export const QONTO_API_KEY_HELP_URL = 'https://docs.qonto.com/get-started/busine
 /** Stripe Dashboard, API keys (Développeurs, Clés API): where a restricted key is created. */
 export const STRIPE_API_KEYS_URL = 'https://dashboard.stripe.com/apikeys'
 
+/** HelloAsso API key of an association (Mon Compte, Intégration et API). */
+export const HELLOASSO_API_KEY_HELP_URL = 'https://dev.helloasso.com/docs/obtenir-une-cl%C3%A9-api'
+
 /** Shown on the connection setup pages only. */
 export const BANK_TRADEMARKS_NOTICE =
-  "Qonto, Revolut et Stripe sont des marques de leurs titulaires respectifs. Kledg n'est affilié à aucune de ces sociétés."
+  "Qonto, Revolut, Stripe et HelloAsso sont des marques de leurs titulaires respectifs. Kledg n'est affilié à aucune de ces sociétés."
 
 /** How each way of reaching a bank is named in the UI and in messages. */
 export const BANK_PROVIDER_LABELS: Record<string, string> = {

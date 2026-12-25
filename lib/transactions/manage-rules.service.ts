@@ -183,8 +183,8 @@ function lineRows(entryLines: TransactionRuleEntryLineInput[]) {
 }
 
 /** Rules of a company, highest priority first. */
-export function listRules(companyId: string): Promise<RuleWithDetails[]> {
-  return prisma.transactionRule.findMany({
+export function listRules(companyId: string, db: Prisma.TransactionClient | typeof prisma = prisma): Promise<RuleWithDetails[]> {
+  return db.transactionRule.findMany({
     where: { companyId },
     include: RULE_INCLUDE,
     orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],

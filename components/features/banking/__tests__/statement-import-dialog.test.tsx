@@ -19,8 +19,21 @@ import {
 /** Intl fr-FR uses U+202F (thousands) and U+00A0 (before the currency sign). */
 const norm = (text: string | null | undefined) => (text ?? '').replace(/[\u202f\u00a0]/g, ' ')
 
-const COURANT: ImportableAccount = { id: 'ba-1', name: 'Compte courant', displayName: null, iban: 'FR76 3000 4000 0312 3456 7890 143' }
-const EPARGNE: ImportableAccount = { id: 'ba-2', name: 'atelier-lumen-epargne', displayName: null, iban: 'FR76 1111 2222 3333 4444 5555 987' }
+const COURANT: ImportableAccount = {
+  id: 'ba-1',
+  name: 'Compte courant',
+  displayName: null,
+  iban: 'FR76 3000 4000 0312 3456 7890 143',
+  bankConnection: { provider: 'QONTO' },
+}
+const EPARGNE: ImportableAccount = {
+  id: 'ba-2',
+  name: 'atelier-lumen-epargne',
+  displayName: null,
+  iban: 'FR76 1111 2222 3333 4444 5555 987',
+  bankConnection: { provider: 'MANUAL' },
+}
+const HELLOASSO: ImportableAccount = { id: 'ba-ha', name: 'HelloAsso', displayName: null, iban: null, bankConnection: { provider: 'HELLOASSO' } }
 
 interface Row {
   index: number
@@ -315,6 +328,50 @@ describe('StatementImportDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Analyser le fichier' }))
     await screen.findByText('Format détecté :')
     expect(sentForm().get('bankAccountId')).toBe('ba-2')
+  })
+
+  describe('HelloAsso account, fed by its sync only', () => {
+    it('is not offered among the accounts', async () => {
+      const user = userEvent.setup()
+      render(<StatementImportDialog companyId="co-1" accounts={[COURANT, EPARGNE, HELLOASSO]} />)
+
+      await user.click(screen.getByRole('button', { name: 'Importer un relevé' }))
+      await user.click(screen.getByRole('combobox', { name: 'Compte bancaire' }))
+
+      const offered = (await screen.findAllByRole('option')).map((option) => option.textContent)
+      expect(offered).toEqual(['Compte courant•••• 0143', 'Compte •••• 5987'])
+    })
+
+    it('leaves the only other account chosen by itself', async () => {
+      const user = userEvent.setup()
+      fetchMock.mockResolvedValueOnce(respond(200, preview()))
+      render(<StatementImportDialog companyId="co-1" accounts={[HELLOASSO, COURANT]} />)
+
+      await openWithFile(user)
+      await user.click(screen.getByRole('button', { name: 'Analyser le fichier' }))
+
+      await screen.findByText('Format détecté :')
+      expect(sentForm().get('bankAccountId')).toBe('ba-1')
+    })
+
+    it('is not chosen when the page asks for it as the default account', async () => {
+      const user = userEvent.setup()
+      render(<StatementImportDialog companyId="co-1" accounts={[COURANT, EPARGNE, HELLOASSO]} defaultAccountId="ba-ha" />)
+
+      await openWithFile(user)
+
+      expect(screen.getByRole('button', { name: 'Analyser le fichier' })).toBeDisabled()
+    })
+
+    it('shows the message for no bank account when it is alone', async () => {
+      const user = userEvent.setup()
+      render(<StatementImportDialog companyId="co-1" accounts={[HELLOASSO]} />)
+
+      await openWithFile(user)
+
+      expect(norm(screen.getByRole('dialog').textContent)).toContain('Aucun compte bancaire pour l’instant : ajoutez d’abord le compte')
+      expect(screen.getByRole('button', { name: 'Analyser le fichier' })).toBeDisabled()
+    })
   })
 
   describe('probable duplicates', () => {
@@ -722,6 +779,37 @@ describe('StatementImportDialog', () => {
       await screen.findByText('Format détecté :')
       expect(sentForm().get('bankAccountId')).toBe('ba-2')
       expect((sentForm().get('file') as File).name).toBe('qonto-mars.csv')
+      unregisterExternalFile(token)
+    })
+
+    it.each(['dropped on the page', 'handed over by an external source'])(
+      'opens without the HelloAsso account chosen for a file %s for it',
+      async (way) => {
+        const token = registerExternalFile({ fileName: 'ha.csv', load: async () => new File(['x'], 'ha.csv'), bankAccountId: 'ba-ha' })
+        render(<StatementImportDialog companyId="co-1" accounts={[COURANT, EPARGNE, HELLOASSO]} />)
+
+        await act(async () => {
+          window.dispatchEvent(
+            way === 'dropped on the page'
+              ? dragEvent('drop', { token })
+              : new CustomEvent(IMPORT_FILE_EVENT, { detail: { token }, cancelable: true }),
+          )
+        })
+
+        expect(await screen.findByText('Choisissez le compte bancaire, puis analysez le fichier.')).toBeInTheDocument()
+        expect(screen.getByRole('dialog')).toHaveTextContent('ha.csv')
+        expect(fetchMock).not.toHaveBeenCalled()
+        unregisterExternalFile(token)
+      },
+    )
+
+    it('still opens on the ?importFile= of a company whose only account is HelloAsso', async () => {
+      const token = registerExternalFile({ fileName: 'ha.csv', load: async () => new File(['x'], 'ha.csv'), bankAccountId: 'ba-ha' })
+      window.history.replaceState(null, '', `/co-1/banking?importFile=${token}`)
+      render(<StatementImportDialog companyId="co-1" accounts={[HELLOASSO]} />)
+
+      expect(await screen.findByRole('dialog')).toHaveTextContent('ha.csv')
+      expect(fetchMock).not.toHaveBeenCalled()
       unregisterExternalFile(token)
     })
 

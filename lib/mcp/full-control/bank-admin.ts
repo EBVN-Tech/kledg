@@ -100,7 +100,7 @@ const manageBankAccountsTool = fullControlTool({
     bankAccountId: z.string().max(200).nullable().optional(),
     connectionId: z.string().max(64).optional(),
     displayName: z.string().trim().max(100).nullable().optional(),
-    ledgerAccountCode: z.string().trim().max(8).nullable().optional().describe('512 account number of the bank account, null to clear.'),
+    ledgerAccountCode: z.string().trim().max(8).nullable().optional().describe('512 account number of the bank account, null to clear. The HelloAsso account keeps its own: any other value is refused.'),
     shouldSync: z.boolean().optional(),
     accountIds: z.array(z.string().min(1)).max(500).optional().describe('set_synced_accounts: the accounts to keep synchronized.'),
   },

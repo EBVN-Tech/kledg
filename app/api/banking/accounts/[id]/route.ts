@@ -6,7 +6,7 @@ import { checkBankAccountUpdate, setBankAccountSync, updateBankAccount } from '@
 
 const updateSchema = z.object({
   displayName: z.string().trim().max(100).nullable().optional(),
-  /** 512 ledger account of this bank account (null clears it). */
+  /** 512 ledger account of this bank account (null clears it). The HelloAsso account keeps its own (409). */
   ledgerAccountCode: z.string().trim().max(8).nullable().optional(),
   /** Synchronization of this account with its bank (connected accounts only). */
   shouldSync: z.boolean().optional(),

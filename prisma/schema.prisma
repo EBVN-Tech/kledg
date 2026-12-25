@@ -688,6 +688,7 @@ model BankAccount {
   transactions        BankTransaction[]
   selectedIn          BankConnection[]       @relation("SelectedBankAccount")
   transactionMatches  BankTransactionMatch[]
+  helloAssoPayouts    HelloAssoPayout[]
 
   @@unique([bankConnectionId, externalAccountId])
   @@index([bankConnectionId])
@@ -736,6 +737,7 @@ model BankTransaction {
   attachments         Attachment[]
   reconciliationEntry AccountingEntry?      @relation("ReconciliationEntry")
   syncMatch           BankTransactionMatch?
+  helloAssoPayout     HelloAssoPayout?
   simpleModeEntries   SimpleModeEntry[]
   stagedReceipts      StagedReceipt[]       @relation("StagedReceiptFiledOn")
   suggestedReceipts   StagedReceipt[]       @relation("StagedReceiptSuggestedFor")
@@ -752,6 +754,34 @@ model BankTransaction {
   @@index([bankAccountId, date])
   @@index([companyId])
   @@map("bank_transactions")
+}
+
+/// A payout of HelloAsso and the rows of its export, kept to letter it with its
+/// payments (lib/banking/helloasso-lettering.service.ts). No personal data.
+model HelloAssoPayout {
+  id                String    @id @default(cuid())
+  /// The HelloAsso account.
+  bankAccountId     String
+  /// HelloAsso's cashOutId.
+  externalId        String
+  /// Day of the payout in Paris.
+  paidOn            DateTime  @db.Date
+  amount            Decimal   @db.Decimal(15, 2)
+  /// { paymentId, credit, debit }[] in euros, from the export of the payout.
+  lines             Json
+  /// The bank credit of the payout, set when Kledg letters it.
+  bankTransactionId String?   @unique
+  /// When Kledg lettered it: it is never lettered again.
+  letteredAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  bankAccount     BankAccount      @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  bankTransaction BankTransaction? @relation(fields: [bankTransactionId], references: [id], onDelete: SetNull)
+
+  @@unique([bankAccountId, externalId])
+  @@index([bankAccountId])
+  @@map("helloasso_payouts")
 }
 
 // A line read from a bank API that was not inserted because the account

@@ -135,6 +135,7 @@ export const COMPANY_TABLES: readonly string[] = [
 export const CHILD_TABLES: Readonly<Record<string, readonly [parent: string, foreignKey: string]>> = {
   bank_accounts: ['bank_connections', 'bankConnectionId'],
   bank_transaction_matches: ['bank_accounts', 'bankAccountId'],
+  helloasso_payouts: ['bank_accounts', 'bankAccountId'],
   transaction_rule_conditions: ['transaction_rules', 'ruleId'],
   transaction_rule_entry_lines: ['transaction_rules', 'ruleId'],
   transaction_mappings: ['bank_connections', 'bankConnectionId'],

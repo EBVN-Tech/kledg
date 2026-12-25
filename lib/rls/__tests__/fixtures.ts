@@ -171,6 +171,10 @@ export async function seedTenants(prisma: PrismaClient): Promise<SeededKeys> {
         data: { id: id('bank_transaction_matches'), bankAccountId: id('bank_accounts'), externalTransactionId: `dup-${p}`, bankTransactionId: `${p}-bank-transaction-2` },
       })
       record('bank_transaction_matches', p, id('bank_transaction_matches'))
+      await prisma.helloAssoPayout.create({
+        data: { id: id('helloasso_payouts'), bankAccountId: id('bank_accounts'), externalId: `payout-${p}`, paidOn: day('2026-03-10'), amount: 10, lines: [] },
+      })
+      record('helloasso_payouts', p, id('helloasso_payouts'))
       await prisma.transactionMapping.create({ data: { id: id('transaction_mappings'), bankConnectionId: id('bank_connections') } })
       record('transaction_mappings', p, id('transaction_mappings'))
 

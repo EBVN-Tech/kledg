@@ -139,6 +139,7 @@ export const ROUTE_COVERAGE: Record<string, RouteCoverage> = {
   'DELETE /api/analytics/keys/[id]': { tools: ['manage_analytic_keys'] },
   'GET /api/banking/institutions': { excluded: 'bankConnect' },
   'POST /api/banking/manual-accounts': { tools: ['create_bank_account'] },
+  'GET /api/banking/helloasso/payouts': { tools: ['list_helloasso_payouts'] },
   'GET /api/banking/missing-receipts': { tools: ['list_missing_receipts'] },
   'POST /api/banking/ponto': { excluded: 'bankConnect' },
   'POST /api/banking/reconciliation/auto-reconcile': { tools: ['bulk_reconcile'] },

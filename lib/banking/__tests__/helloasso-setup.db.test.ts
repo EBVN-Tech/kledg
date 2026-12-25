@@ -21,7 +21,7 @@ await vi.hoisted(async () => {
 vi.mock('@/lib/session', async () => ({ getCurrentUser: async () => (await import('./fixtures/helloasso')).ADMIN }))
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
-import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import { prepareTestDatabase, queryAsOwner, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
 import { addFiscalYear, entryOf, helloAssoPayment, HELLOASSO_SLUG, seedAssociation, stubHelloAsso, type SeededAssociation } from './fixtures/helloasso'
 
 const available = await testDatabaseAvailable()
@@ -29,6 +29,7 @@ const available = await testDatabaseAvailable()
 type Prisma = typeof import('@/lib/prisma').prisma
 let prisma: Prisma
 let connectRoute: typeof import('@/app/api/integrations/route').POST
+let connectionsRoute: typeof import('@/app/api/banking/connections/route').GET
 let disconnectConnection: typeof import('@/lib/banking/connections.service').disconnectConnection
 let setUpHelloAssoBooks: typeof import('@/lib/banking/helloasso-setup.service').setUpHelloAssoBooks
 let refreshCompany: typeof import('@/lib/tasks/refresh-company').refreshCompany
@@ -92,6 +93,7 @@ describe.skipIf(!available)('HelloAsso setup', () => {
     ;({ syncIntegration } = await import('@/lib/integrations/sync'))
     ;({ reconcileTransactions } = await import('@/lib/transactions/bulk-transactions.service'))
     ;({ disconnectConnection } = await import('@/lib/banking/connections.service'))
+    ;({ GET: connectionsRoute } = await import('@/app/api/banking/connections/route'))
   }, 60_000)
 
   beforeEach(async () => {
@@ -326,6 +328,164 @@ describe.skipIf(!available)('HelloAsso setup', () => {
       expect(body.helloasso.rules).toEqual({ added: [], kept: ['Adhésions HelloAsso'] })
       expect((await ruleAccounts())['Adhésions HelloAsso']).toEqual(['756'])
       expect((await rules()).filter((r) => r.name === 'Adhésions HelloAsso')).toHaveLength(1)
+    })
+  })
+
+  describe('connecting in full or not at all', () => {
+    afterEach(async () => {
+      await acceptRulesAgain()
+    })
+
+    /** A real failure in the middle of a connection: PostgreSQL refuses the insert of the event rule. */
+    const refuseEventRule = () =>
+      queryAsOwner(
+        'helloasso_setup',
+        `CREATE OR REPLACE FUNCTION refuse_event_rule() RETURNS trigger LANGUAGE plpgsql
+           AS $$ BEGIN RAISE EXCEPTION 'rule refused by the test'; END $$;
+         CREATE TRIGGER refuse_event_rule BEFORE INSERT ON transaction_rules
+           FOR EACH ROW WHEN (NEW.name = 'Billetterie HelloAsso') EXECUTE FUNCTION refuse_event_rule();`,
+      )
+    const acceptRulesAgain = () => queryAsOwner('helloasso_setup', 'DROP TRIGGER IF EXISTS refuse_event_rule ON transaction_rules')
+
+    const ALL_ACCOUNTS = { membership: '756', event: '706' }
+    const ruleNames = async () => (await rules()).map((r) => r.name)
+    const integrationCount = () => prisma.integration.count({ where: { companyId: association.company } })
+    const helloAssoConnections = () =>
+      prisma.bankConnection.findMany({
+        where: { companyId: association.company, provider: 'HELLOASSO' },
+        select: { id: true, integrationId: true },
+      })
+
+    async function listedHelloAssoConnections() {
+      const response = await connectionsRoute(
+        new NextRequest(`https://kledg.example.com/api/banking/connections?companyId=${association.company}`),
+        { params: Promise.resolve({}) },
+      )
+      const { connections } = (await response.json()) as { connections: Array<{ id: string; provider: string; integration: { id: string } | null }> }
+      return connections.filter((c) => c.provider === 'HELLOASSO')
+    }
+
+    it('answers an error and leaves no connection, account or rule when a rule cannot be created', async () => {
+      stubHelloAsso(() => [])
+      await refuseEventRule()
+
+      const { status, body } = await connect(ALL_ACCOUNTS)
+
+      expect(status).toBe(500)
+      expect(body.error).toEqual(expect.any(String))
+      expect(await integrationCount()).toBe(0)
+      expect(await helloAssoConnections()).toEqual([])
+      expect(await accounts467(2026)).toEqual([{ code: '467', label: 'Compte 467' }])
+      expect(await rules()).toEqual([])
+    })
+
+    it('connects HelloAsso with its account and rules when the same request is sent again', async () => {
+      stubHelloAsso(() => [])
+      await refuseEventRule()
+      await connect(ALL_ACCOUNTS)
+      await acceptRulesAgain()
+
+      const { status, body } = await connect(ALL_ACCOUNTS)
+
+      expect(status).toBe(200)
+      expect(body.helloasso.ledgerAccountCode).toBe('467100')
+      expect(await accounts467(2026)).toContainEqual({ code: '467100', label: 'HelloAsso' })
+      expect(await ruleNames()).toEqual(['Adhésions HelloAsso', 'Billetterie HelloAsso', 'Dons HelloAsso'])
+    })
+
+    it('leaves the first rule and lastSyncedAt unchanged when a reconnection fails on the second rule', async () => {
+      stubHelloAsso(() => [])
+      await connect({ membership: '756' })
+      await refreshCompany(association.company)
+      const [connection] = await helloAssoConnections()
+      await disconnectConnection(connection.id, association.company)
+      const lastSyncedAt = async () =>
+        (await prisma.bankAccount.findFirstOrThrow({ where: { bankConnectionId: connection.id }, select: { lastSyncedAt: true } })).lastSyncedAt
+      expect(await lastSyncedAt()).toEqual(NOW)
+      await refuseEventRule()
+
+      // The membership rule gets its new account first, then the event rule fails
+      const { status } = await connect({ membership: '758', event: '706' })
+
+      expect(status).toBe(500)
+      const membership = (await rules()).find((r) => r.name === 'Adhésions HelloAsso')
+      expect(membership?.entryLines).toEqual([{ accountCode: '756' }])
+      expect(await lastSyncedAt()).toEqual(NOW)
+      expect(await integrationCount()).toBe(0)
+      expect(await helloAssoConnections()).toEqual([{ id: connection.id, integrationId: null }])
+    })
+
+    it('connects once and answers 409 to the other of two connections sent at the same time', async () => {
+      stubHelloAsso(() => [])
+
+      const answers = await Promise.all([connect(ALL_ACCOUNTS), connect(ALL_ACCOUNTS)])
+
+      expect(answers.map((a) => a.status).sort()).toEqual([200, 409])
+      expect(await integrationCount()).toBe(1)
+      expect(await ruleNames()).toEqual(['Adhésions HelloAsso', 'Billetterie HelloAsso', 'Dons HelloAsso'])
+    })
+
+    it('answers the integration, the ledger account and the rules of a successful connection', async () => {
+      stubHelloAsso(() => [])
+
+      const { body } = await connect(ALL_ACCOUNTS)
+
+      expect(Object.keys(body).sort()).toEqual(['helloasso', 'integration'])
+      expect(Object.keys(body.integration).sort()).toEqual(
+        ['companyId', 'createdAt', 'id', 'lastSyncAt', 'name', 'provider', 'status', 'type', 'updatedAt'],
+      )
+      expect(body.helloasso).toEqual({
+        ledgerAccountCode: '467100',
+        rules: { added: ['Dons HelloAsso', 'Adhésions HelloAsso', 'Billetterie HelloAsso'], kept: [] },
+      })
+    })
+
+    it.each([
+      ['QONTO', { login: 'acme-1234', secretKey: 'secret-key-0001' }],
+      ['PONTO', { clientId: 'the-client-id', clientSecret: 'the-client-secret' }],
+      ['STRIPE', { secretKey: 'rk_test_0000000000000000' }],
+    ])('creates a %s connection as before, without a bank connection before its first sync', async (provider, credentials) => {
+      const response = await connectRoute(
+        new NextRequest('https://kledg.example.com/api/integrations', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ companyId: association.company, provider, type: 'BANKING', credentials }),
+        }),
+        { params: Promise.resolve({}) },
+      )
+
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.integration).toMatchObject({ provider, status: 'active' })
+      expect(body.helloasso).toBeUndefined()
+      expect(await prisma.bankConnection.count({ where: { companyId: association.company, provider } })).toBe(0)
+    })
+
+    it('lists the connection with its integration before any sync, and the first sync adds no second one', async () => {
+      stubHelloAsso(() => [])
+
+      const { body } = await connect()
+
+      const [listed, ...others] = await listedHelloAssoConnections()
+      expect(others).toEqual([])
+      expect(listed?.integration?.id).toBe(body.integration.id)
+
+      await refreshCompany(association.company)
+
+      expect(await helloAssoConnections()).toEqual([{ id: listed.id, integrationId: body.integration.id }])
+      expect(await prisma.bankAccount.count({ where: { bankConnectionId: listed.id } })).toBe(1)
+    })
+
+    it('links the existing connection to the new integration on a reconnection, before any sync', async () => {
+      stubHelloAsso(() => [])
+      await connect()
+      await refreshCompany(association.company)
+      const [connection] = await helloAssoConnections()
+      await disconnectConnection(connection.id, association.company)
+
+      const { body } = await connect()
+
+      expect((await listedHelloAssoConnections()).map((c) => [c.id, c.integration?.id])).toEqual([[connection.id, body.integration.id]])
     })
   })
 })

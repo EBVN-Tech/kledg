@@ -230,6 +230,14 @@ describe('ComptesBancairesList', () => {
     ...extra,
   })
 
+  it('names a HelloAsso account « HelloAsso », not by its provider code', async () => {
+    serve({ accounts: [account('h', { provider: 'HELLOASSO' })] })
+    renderList(ComptesBancairesList, 'list-comptes-bancaires')
+    const row = within(await screen.findByRole('list', { name: 'Comptes bancaires' })).getByRole('listitem')
+    expect(within(row).getByText('HelloAsso')).toBeInTheDocument()
+    expect(row).not.toHaveTextContent('HELLOASSO')
+  })
+
   it('shows each balance, the euro total, and the state of each bank access', async () => {
     serve({
       accounts: [

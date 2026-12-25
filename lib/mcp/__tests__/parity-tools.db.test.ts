@@ -645,6 +645,25 @@ describe.skipIf(!available)('MCP tools covering the API', () => {
       expect(await prisma.bankTransaction.count({ where: { id: debit.id } })).toBe(0)
     })
 
+    it('refuses to move the HelloAsso account off its 467 account, before anything changes', async () => {
+      const connection = await prisma.bankConnection.create({ data: { companyId: ids.aCompany, provider: 'HELLOASSO' } })
+      const account = await prisma.bankAccount.create({
+        data: { bankConnectionId: connection.id, externalAccountId: 'les-amis', name: 'HelloAsso', ledgerAccountCode: '467100' },
+      })
+
+      const refused = await call(await apiKey('admin'), 'manage_bank_accounts', {
+        companyId: ids.aCompany,
+        action: 'update',
+        bankAccountId: account.id,
+        ledgerAccountCode: '512000',
+        shouldSync: false,
+      })
+
+      expect(refused.ok).toBe(false)
+      expect(refused.text).toContain('Le compte comptable de HelloAsso ne se change pas')
+      expect(await prisma.bankAccount.findUniqueOrThrow({ where: { id: account.id } })).toMatchObject({ ledgerAccountCode: '467100', shouldSync: true })
+    })
+
     it('simulates a rule being written, in euros', async () => {
       const key = await apiKey('read')
       const result = await ok(key, 'simulate_rule', {

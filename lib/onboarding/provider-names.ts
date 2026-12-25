@@ -4,4 +4,5 @@ export const BANK_PROVIDER_NAMES: Readonly<Record<string, string>> = {
   REVOLUT: 'Revolut Business',
   PONTO: 'Ponto',
   STRIPE: 'Stripe',
+  HELLOASSO: 'HelloAsso',
 }

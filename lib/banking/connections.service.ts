@@ -194,18 +194,36 @@ export async function createManualAccount(companyId: string, input: ManualAccoun
   })
 }
 
+const HELLOASSO_LEDGER_MESSAGE =
+  'Le compte comptable de HelloAsso ne se change pas\u00a0: les paiements et les versements HelloAsso y sont comptabilisés.'
+
+/**
+ * Refuses an update of a bank account before anything is written. The route and
+ * the MCP tool also call it before the sync switch, so a refused ledger account
+ * changes nothing at all.
+ */
+export async function checkBankAccountUpdate(id: string, companyId: string, ledgerAccountCode: string | null | undefined): Promise<void> {
+  const account = await prisma.bankAccount.findFirst({
+    where: { id, bankConnection: { companyId } },
+    select: { ledgerAccountCode: true, bankConnection: { select: { provider: true } } },
+  })
+  if (!account) throw new NotFoundError('Compte bancaire non trouvé')
+  if (ledgerAccountCode === undefined) return
+  if (account.bankConnection.provider === 'HELLOASSO') {
+    // Only the sync sets it (ledgerCodePickerFor): payments and payouts are booked on that account
+    if ((ledgerAccountCode || null) !== account.ledgerAccountCode) throw new ConflictError(HELLOASSO_LEDGER_MESSAGE)
+    return
+  }
+  if (ledgerAccountCode) await assertLedgerAccount(companyId, ledgerAccountCode, account.bankConnection.provider)
+}
+
 /** Display name and ledger account of a bank account (only the given fields change). */
 export async function updateBankAccount(
   id: string,
   companyId: string,
   input: { displayName?: string | null; ledgerAccountCode?: string | null },
 ) {
-  const account = await prisma.bankAccount.findFirst({
-    where: { id, bankConnection: { companyId } },
-    select: { id: true, bankConnection: { select: { provider: true } } },
-  })
-  if (!account) throw new NotFoundError('Compte bancaire non trouvé')
-  if (input.ledgerAccountCode) await assertLedgerAccount(companyId, input.ledgerAccountCode, account.bankConnection.provider)
+  await checkBankAccountUpdate(id, companyId, input.ledgerAccountCode)
   return prisma.bankAccount.update({
     where: { id },
     data: {

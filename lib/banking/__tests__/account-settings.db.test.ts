@@ -184,6 +184,52 @@ describe.skipIf(!available)('Banque page settings', () => {
     })
   })
 
+  describe('HelloAsso account', () => {
+    const REFUSAL = 'Le compte comptable de HelloAsso ne se change pas\u00a0: les paiements et les versements HelloAsso y sont comptabilisés.'
+    let accountId: string
+
+    beforeEach(async () => {
+      for (const code of ['467100', '512000']) await prisma.account.create({ data: { companyId: ids.company, code, label: `Compte ${code}` } })
+      const connection = await prisma.bankConnection.create({ data: { companyId: ids.company, provider: 'HELLOASSO' } })
+      const account = await prisma.bankAccount.create({
+        data: { bankConnectionId: connection.id, externalAccountId: 'les-amis', name: 'HelloAsso', ledgerAccountCode: '467100' },
+      })
+      accountId = account.id
+      state.user = { ...ADMIN }
+    })
+
+    const put = (body: Record<string, unknown>) =>
+      accountRoute.PUT(
+        new NextRequest(`http://localhost/api/banking/accounts/${accountId}`, {
+          method: 'PUT',
+          body: JSON.stringify(body),
+          headers: { 'content-type': 'application/json' },
+        }),
+        { params: Promise.resolve({ id: accountId }) },
+      )
+    const stored = () => prisma.bankAccount.findUniqueOrThrow({ where: { id: accountId } })
+
+    it.each([['512000'], [null], ['']])('refuses the ledger account %j with 409 and changes nothing', async (ledgerAccountCode) => {
+      const response = await put({ ledgerAccountCode, displayName: 'Autre nom' })
+      expect(response.status).toBe(409)
+      expect((await response.json()).error).toBe(REFUSAL)
+      expect(await stored()).toMatchObject({ ledgerAccountCode: '467100', displayName: null })
+    })
+
+    it('accepts the ledger account it already has and renames the account', async () => {
+      const response = await put({ displayName: 'Dons en ligne', ledgerAccountCode: '467100' })
+      expect(response.status).toBe(200)
+      expect((await response.json()).account).toMatchObject({ displayName: 'Dons en ligne', ledgerAccountCode: '467100' })
+      expect(await stored()).toMatchObject({ displayName: 'Dons en ligne', ledgerAccountCode: '467100' })
+    })
+
+    it('refuses before switching the synchronization sent with another ledger account', async () => {
+      const response = await put({ shouldSync: false, ledgerAccountCode: '512000' })
+      expect(response.status).toBe(409)
+      expect(await stored()).toMatchObject({ ledgerAccountCode: '467100', shouldSync: true })
+    })
+  })
+
   describe('Qonto API key update', () => {
     it('checks the new key, stores it sealed and reactivates the connection', async () => {
       await sync()

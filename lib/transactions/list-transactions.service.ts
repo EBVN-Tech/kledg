@@ -40,6 +40,13 @@ const dateParam = (name: string) =>
   z.string().refine((value) => !Number.isNaN(Date.parse(value)), `${name} doit être une date valide`).optional()
 const amountParam = (name: string) =>
   z.string().refine((value) => value.trim() !== '' && Number.isFinite(Number(value)), `${name} doit être un montant`).optional()
+/**
+ * HelloAsso writes its operation type in the `operationType` column, not in
+ * providerData. Only its codes are read from the column: they have French
+ * labels, other providers' column codes would show raw.
+ */
+const HELLOASSO_TYPE_PREFIX = 'helloasso.'
+
 const flag = z
   .string()
   .optional()
@@ -61,7 +68,7 @@ export const ListTransactionsQuerySchema = z.object({
   hasAttachments: z.enum(['with', 'without'], { error: 'hasAttachments doit être with ou without' }).optional(),
   side: z.enum(['debit', 'credit'], { error: 'side doit être debit ou credit' }).optional(),
   searchText: z.string().optional(),
-  /** Provider categories (providerData), as listed by `categories`. */
+  /** Provider categories, as listed by `categories`. */
   cashflowCategory: z.string().optional(),
   cashflowSubcategory: z.string().optional(),
   category: z.string().optional(),
@@ -91,7 +98,7 @@ export interface ListTransactionsQuery {
   hasAttachments?: string | null
   side?: string | null
   searchText?: string | null
-  /** Provider categories (providerData), as listed by `categories`. */
+  /** Provider categories, as listed by `categories`. */
   cashflowCategory?: string | null
   cashflowSubcategory?: string | null
   category?: string | null
@@ -142,17 +149,21 @@ function periodEnd(value: string): Date {
   return isIsoDate(value) ? endOfDay(isoDateToUtc(value)) : new Date(value)
 }
 
-/** Filters on the provider payload (JSON paths), one per selected category. */
+/** One filter per selected category: JSON paths of the provider payload, the column for a HelloAsso type. */
 function providerFilters(query: ListTransactionsQuery): Prisma.BankTransactionWhereInput[] {
   const filters: Array<[string[], string | null | undefined]> = [
     [['cashflow_category', 'name'], query.cashflowCategory],
     [['cashflow_subcategory', 'name'], query.cashflowSubcategory],
     [['category'], query.category],
-    [['operation_type'], query.operationType],
   ]
-  return filters
+  const conditions: Prisma.BankTransactionWhereInput[] = filters
     .filter((filter): filter is [string[], string] => Boolean(filter[1]))
     .map(([path, value]) => ({ providerData: { path, equals: value } }))
+  const type = query.operationType
+  if (type) {
+    conditions.push(type.startsWith(HELLOASSO_TYPE_PREFIX) ? { operationType: type } : { providerData: { path: ['operation_type'], equals: type } })
+  }
+  return conditions
 }
 
 async function categoriesOf(companyId: string) {
@@ -173,6 +184,10 @@ async function categoriesOf(companyId: string) {
       SELECT 'operationTypes', t."providerData" ->> 'operation_type'
         FROM "bank_transactions" t JOIN "bank_accounts" a ON a."id" = t."bankAccountId" JOIN "bank_connections" c ON c."id" = a."bankConnectionId"
         WHERE c."companyId" = ${companyId}
+      UNION ALL
+      SELECT 'operationTypes', t."operationType"
+        FROM "bank_transactions" t JOIN "bank_accounts" a ON a."id" = t."bankAccountId" JOIN "bank_connections" c ON c."id" = a."bankConnectionId"
+        WHERE c."companyId" = ${companyId} AND starts_with(t."operationType", ${HELLOASSO_TYPE_PREFIX})
     ) v
     WHERE value IS NOT NULL AND value <> ''
   `
@@ -293,7 +308,7 @@ export async function listTransactions(query: ListTransactionsQuery) {
     else attachmentsByTransaction.set(attachment.bankTransactionId, [attachment])
   }
 
-  // Enriched fields from providerData, Decimal converted to numbers for JSON
+  // Enriched fields from providerData (and the HelloAsso type column), Decimal converted to numbers for JSON
   const enriched = transactions.map((transaction) => {
     const providerData = transaction.providerData as ProviderData | null
     const own = attachmentsByTransaction.get(transaction.id) ?? []
@@ -311,7 +326,9 @@ export async function listTransactions(query: ListTransactionsQuery) {
       category: providerData?.category || null,
       cashflowCategory: providerData?.cashflow_category?.name || null,
       cashflowSubcategory: providerData?.cashflow_subcategory?.name || null,
-      operationType: providerData?.operation_type || null,
+      operationType:
+        providerData?.operation_type ||
+        (transaction.operationType?.startsWith(HELLOASSO_TYPE_PREFIX) ? transaction.operationType : null),
       status: transaction.status ?? null,
       attachmentsCount: own.length,
       attachments: attachmentList,

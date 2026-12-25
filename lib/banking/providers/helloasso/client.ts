@@ -11,6 +11,9 @@
  *   amounts in cents. Cursor pagination with continuationToken: the last
  *   page is an empty one, which may still carry a token
  *   (https://dev.helloasso.com/docs/pagination).
+ * - Export of a payout: GET /v5/organizations/{slug}/cash-out/{id}/export
+ *   (https://dev.helloasso.com/reference/get_organizations-organizationslug-cash-out-cashoutid-export),
+ *   one row per operation, `credit` and `debit` in euros.
  * - States: https://dev.helloasso.com/docs/etats-des-paiements
  * - Base URL: HELLOASSO_API_URL (default https://api.helloasso.com), so the
  *   HelloAsso sandbox can be used.
@@ -77,6 +80,20 @@ const PaymentsPageSchema = z.looseObject({
 
 export type HelloAssoPayment = z.infer<typeof PaymentSchema>
 
+/** An amount of an export row, in euros: its column says whether it is a credit or a debit. */
+const ExportAmountSchema = z
+  .number()
+  .nullish()
+  .transform((amount) => Math.abs(amount ?? 0))
+
+// An export without a row is not ready: it is read again rather than stored empty.
+// Only what matching needs is kept, never the payer.
+const CashOutExportSchema = z
+  .array(z.object({ paymentId: z.number().int().nullish().transform((id) => id ?? null), credit: ExportAmountSchema, debit: ExportAmountSchema }))
+  .min(1)
+
+export type HelloAssoExportRow = z.output<typeof CashOutExportSchema>[number]
+
 export interface HelloAssoClientOptions {
   clientId: string
   clientSecret: string
@@ -128,6 +145,16 @@ export class HelloAssoClient {
     const body = parseProviderResponse<z.infer<typeof TokenSchema>>('HelloAsso', 'token', TokenSchema, await response.json().catch(() => null))
     this.token = { value: body.access_token, expiresAt: this.now() + body.expires_in * 1000 }
     return body.access_token
+  }
+
+  /** The rows of a payout: what HelloAsso paid (credit) and kept back (debit), payment by payment. */
+  async cashOutExport(organizationSlug: string, cashOutId: string): Promise<HelloAssoExportRow[]> {
+    const url = `${this.apiUrl}/v5/organizations/${encodeURIComponent(organizationSlug)}/cash-out/${encodeURIComponent(cashOutId)}/export`
+    const response = await bankFetch('HelloAsso', this.fetchImpl, url, {
+      headers: { Authorization: `Bearer ${await this.getAccessToken()}`, Accept: 'application/json' },
+    })
+    if (!response.ok) throw await helloAssoError(response, 'cash-out export')
+    return parseProviderResponse<HelloAssoExportRow[]>('HelloAsso', 'cash-out export', CashOutExportSchema, await response.json().catch(() => null))
   }
 
   /** Every payment of the organization dated from `from`, page by page. */

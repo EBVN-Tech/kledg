@@ -140,6 +140,26 @@ Un versement est un crédit d'un autre compte bancaire dont le libellé contient
 - **Avant la première lecture réussie** d'une connexion (nouvelle ou renouvelée, `BankAccount.lastSyncedAt` du compte HelloAsso), aucun versement n'est comptabilisé, ni en 467100 ni en 75411 : il reste à rapprocher, sans échec rapporté, et aucune règle ne s'applique à lui. Le premier rafraîchissement qui lit HelloAsso enregistre les paiements et solde ces versements.
 - **Après une déconnexion**, les versements restent soldés sur 467100 (et refusés à toute règle) si des lignes HelloAsso sont enregistrées ou si la dernière connexion a réussi une lecture. Sinon ils sont traités comme si HelloAsso n'avait jamais été connecté (règle « Versements HelloAsso »).
 
+### Lettrage des versements (`lib/banking/helloasso-lettering.service.ts`)
+
+Chaque versement est rapproché des paiements qu'il contient et lettré avec eux sur 467100. C'est la dernière étape du rafraîchissement, après les règles ; la tâche planifiée ne la fait pas. Les règles de lettrage sont celles de [Lettrage et tiers](lettrage-et-tiers.md) : un groupe équilibré, entre écritures validées d'un seul exercice, lettré en entier ou pas du tout, avec le code et la date que le FEC reprend (`EcritureLet`, `DateLet`, LPF art. A47 A-1). Aucun écart n'est passé en perte ou en produit.
+
+- **Lecture** : avec une connexion active et sans suspension de la synchronisation, les paiements des 12 derniers mois donnent les versements (`idCashOut`, jour de `cashOutDate` à Paris). Chaque versement inconnu, daté de la bascule ou après, est enregistré (`HelloAssoPayout`) avec les lignes de son [export](https://dev.helloasso.com/reference/get_organizations-organizationslug-cash-out-cashoutid-export) : `paymentId`, `credit`, `debit` en euros, sans donnée du payeur. Son montant est la différence des crédits et des débits. Un export illisible ou vide est relu au rafraîchissement suivant. Un paiement versé sans `idCashOut` n'a pas d'export : ses lignes restent non lettrées. Quand HelloAsso ne peut pas être lu, les versements déjà enregistrés sont quand même lettrés.
+- **Virement** : le seul crédit bancaire HelloAsso, comptabilisable, du même montant, daté du jour du versement à 10 jours après, qu'aucun autre versement n'a pris. Deux crédits possibles pour un versement, ou un même crédit seul possible pour deux versements, ne sont jamais départagés.
+- **Groupe** : les lignes 467100 des écritures des paiements que l'export crédite et des remboursements qu'il débite (retrouvées par `paymentId`), et celle du virement. Chaque paiement et chaque remboursement doit être comptabilisé pour le montant de l'export. Un paiement déjà lettré avec sa seule contrepassation reste à part.
+- **Une seule fois** : `letteredAt` et le virement sont enregistrés dans la transaction du lettrage. Un lettrage retiré à la main n'est pas refait. Un versement déjà lettré à la main est laissé tel quel.
+- **Paiement remboursé avant tout versement** : un remboursement total d'un paiement sans `cashOutDate`, absent de tout versement enregistré, est lettré avec sa contrepassation une fois les deux écritures validées. Rien n'est mémorisé : un code retiré à la main est remis au rafraîchissement suivant.
+
+`GET /api/banking/helloasso/payouts?companyId=` (droit `banking:read`, outil MCP `list_helloasso_payouts`) renvoie les 100 versements les plus récents avec `expected` (montant versé par HelloAsso), `booked` (montant des écritures de ses paiements), `received` (montant reçu en banque, nul s'il est inconnu) et `status`, calculé à la lecture :
+
+| `status` | Sens |
+| --- | --- |
+| `lettered` | Les paiements et le virement portent le même code, posé par Kledg ou à la main, quelle que soit la date du virement |
+| `waiting_transfer` | Aucun crédit en banque à rapprocher dans les 10 jours |
+| `waiting_validation` | Écriture à valider, virement à comptabiliser, ou groupe prêt que le prochain rafraîchissement lettre |
+| `cross_year` | Le groupe chevauche deux exercices : l'à-nouveau porte le solde, le trésorier lettre à la main |
+| `to_check` | Paiement ou remboursement non comptabilisé, autre montant, deux virements possibles, paiement lettré sans le virement (avec sa seule contrepassation), lettrage retiré ou exercice clôturé |
+
 ## Autre banque : Ponto
 
 Pour les banques sans connexion directe, Kledg passe par [Ponto](https://myponto.com), agrégateur agréé du groupe Isabel. Le compte Ponto est celui de l'utilisateur (aucun contrat avec Kledg), avec une **intégration personnalisée** (custom integration) ayant accès aux comptes ; Kledg reçoit son identifiant client et son secret client. La liste des banques vient de Ponto, avec un niveau de maturité : stable, bêta ou expérimental.

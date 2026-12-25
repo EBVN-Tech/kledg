@@ -1,0 +1,559 @@
+/**
+ * HelloAsso payouts matched with the payments they contain and lettered with
+ * them on the HelloAsso account (lib/banking/helloasso-lettering.service.ts),
+ * against PostgreSQL. A group is lettered in full or not at all, between
+ * validated entries of one fiscal year (docs/lettrage-et-tiers.md; FEC
+ * EcritureLet and DateLet, LPF art. A47 A-1). HelloAsso is a fake HTTP server.
+ * Skipped when the test database server is unreachable.
+ */
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NextRequest } from 'next/server'
+
+await vi.hoisted(async () => {
+  const { useTestDatabase } = await import('@/lib/__tests__/helpers/test-db')
+  useTestDatabase('helloasso_lettering')
+  process.env.ENCRYPTION_KEY ??= 'a'.repeat(64)
+  process.env.BETTER_AUTH_SECRET ??= 'kledg-test-secret-0123456789abcdef0123456789'
+  process.env.RATE_LIMIT_DISABLED = 'true'
+})
+
+vi.mock('@/lib/session', async () => ({ getCurrentUser: async () => (await import('./fixtures/helloasso')).ADMIN }))
+vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+
+import { prepareTestDatabase, testDatabaseAvailable } from '@/lib/__tests__/helpers/test-db'
+import { addFiscalYear, bankCredit, exportRow, helloAssoPayment, HELLOASSO_SLUG, seedAssociation, stubHelloAsso, type SeededAssociation } from './fixtures/helloasso'
+
+const available = await testDatabaseAvailable()
+
+type Prisma = typeof import('@/lib/prisma').prisma
+type Handler = (request: Request) => Promise<Response>
+let prisma: Prisma
+let connectRoute: Handler
+let refreshCompany: typeof import('@/lib/tasks/refresh-company').refreshCompany
+let validateEntries: typeof import('@/lib/accounting/services/entry-lifecycle.service').validateEntries
+let letterLines: typeof import('@/lib/lettering/lettering.service').letterLines
+let unletterCode: typeof import('@/lib/lettering/lettering.service').unletterCode
+let payoutsRoute: Handler
+let association: SeededAssociation
+
+const NOW = new Date('2026-06-30T08:00:00Z')
+const PAYOUT_LABEL = 'VIREMENT DE HELLOASSOPAY HELLOASSO'
+
+let payments: unknown[] = []
+let exports: Record<number, unknown[]> = {}
+
+async function connect() {
+  const request = new NextRequest('https://kledg.example.com/api/integrations', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      companyId: association.company,
+      provider: 'HELLOASSO',
+      type: 'BANKING',
+      credentials: { clientId: 'the-client-id', clientSecret: 'the-client-secret' },
+      features: ['BANKING_ACCOUNTS', 'BANKING_TRANSACTIONS'],
+      config: { organizationSlug: HELLOASSO_SLUG, cutoverDate: '2026-03-01' },
+    }),
+  })
+  expect((await connectRoute(request)).status).toBe(200)
+}
+
+/** A full refund of a donation of `euros`, made on `day`. */
+const refund = (id: number, euros: number, day = '2026-06-08') => ({
+  state: 'Refunded',
+  refundOperations: [{ id: id + 5000, amount: euros * 100, amountTip: 0, status: 'Processed', meta: { createdAt: `${day}T10:00:00+02:00` } }],
+})
+
+/** A donation of `euros` paid on 5 June, part of the payout `payoutId` made on `paidOutOn`. */
+const donation = (id: number, euros: number, payoutId?: number, paidOutOn = '2026-06-10', overrides: Record<string, unknown> = {}) =>
+  helloAssoPayment(id, '2026-06-05T12:00:00+02:00', [{ id: id * 10, type: 'Donation', shareAmount: euros * 100 }], {
+    ...(payoutId && { idCashOut: payoutId, cashOutDate: `${paidOutOn}T10:00:00+02:00` }),
+    ...overrides,
+  })
+
+const transfer = (euros: number, day = '2026-06-12') => bankCredit(prisma, association.bankAccount, day, PAYOUT_LABEL, euros)
+
+const refresh = () => refreshCompany(association.company)
+
+/** The treasurer validates every draft. */
+async function validateDrafts(except: string[] = []) {
+  const drafts = await prisma.accountingEntry.findMany({
+    where: { companyId: association.company, status: 'draft', id: { notIn: except } },
+    select: { id: true },
+  })
+  const result = await validateEntries(association.company, drafts.map((entry) => entry.id))
+  expect(result.errors).toEqual([])
+}
+
+/** The lines of 467100 as [debit, credit, lettering code], smallest first, then by code. */
+async function claimLines() {
+  const lines = await prisma.entryLine.findMany({
+    where: { account: { code: '467100' }, accountingEntry: { companyId: association.company } },
+    select: { debit: true, credit: true, letteringCode: true },
+  })
+  return lines
+    .map((line) => [Number(line.debit), Number(line.credit), line.letteringCode] as const)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] ?? '').localeCompare(b[2] ?? ''))
+}
+
+/** What GET /api/banking/helloasso/payouts answers, without the ids. */
+async function listed() {
+  const response = await payoutsRoute(new NextRequest(`https://kledg.example.com/api/banking/helloasso/payouts?companyId=${association.company}`))
+  expect(response.status).toBe(200)
+  const { payouts } = (await response.json()) as { payouts: Array<Record<string, unknown>> }
+  return payouts.map(({ id, ...payout }) => (expect(id).toEqual(expect.any(String)), payout))
+}
+
+/** A payout of 10 June as listed. */
+const payout = (status: string, expected: number, booked: number, received: number | null, externalId = '9001', paidOn = '2026-06-10') => ({
+  externalId,
+  paidOn,
+  status,
+  expected,
+  booked,
+  received,
+})
+
+/** The amounts (debit minus credit) carrying each lettering code of 467100, by code. */
+async function letteredGroups() {
+  const groups: Record<string, number[]> = {}
+  for (const [debit, credit, code] of await claimLines()) if (code) (groups[code] ??= []).push(debit - credit)
+  return Object.values(groups)
+    .map((amounts) => amounts.sort((a, b) => a - b))
+    .sort((a, b) => a[0] - b[0])
+}
+
+/** The ids of the unlettered lines of 467100, and their account. */
+async function openLines() {
+  const lines = await prisma.entryLine.findMany({
+    where: { account: { code: '467100' }, accountingEntry: { companyId: association.company }, letteringCode: null },
+    select: { id: true, accountId: true },
+  })
+  return { accountId: lines[0].accountId, lineIds: lines.map((line) => line.id) }
+}
+
+/** The 467100 lines of the entries of these lines of the HelloAsso account, and their account. */
+async function claimLinesOf(...externalTransactionIds: string[]) {
+  const transactions = await prisma.bankTransaction.findMany({
+    where: { externalTransactionId: { in: externalTransactionIds }, bankAccount: { bankConnection: { companyId: association.company } } },
+    select: { reconciledWith: true },
+  })
+  const lines = await prisma.entryLine.findMany({
+    where: { account: { code: '467100' }, accountingEntryId: { in: transactions.map((t) => t.reconciledWith!) } },
+    select: { id: true, accountId: true },
+  })
+  expect(lines).toHaveLength(externalTransactionIds.length)
+  return { accountId: lines[0].accountId, lineIds: lines.map((line) => line.id) }
+}
+
+/**
+ * The 30 € donation 801, paid out on 10 June, then refunded: the treasurer
+ * letters it with its reversal before any transfer is on the bank account.
+ * `others` are read with it.
+ */
+async function letteredWithItsReversal(...others: unknown[]) {
+  await booked([donation(801, 30, 9001, '2026-06-10', refund(801, 30, '2026-06-18')), ...others])
+  await refresh()
+  await validateDrafts()
+  await letterLines(association.company, await claimLinesOf('801:8010', 'refund:5801:8010'))
+}
+
+/** Connected; the payments are read and booked, the transfer is booked, every entry validated. */
+async function booked(next: unknown[]) {
+  await connect()
+  payments = next
+  await refresh()
+  await validateDrafts()
+}
+
+describe.skipIf(!available)('HelloAsso payout lettering', () => {
+  beforeAll(async () => {
+    await prepareTestDatabase('helloasso_lettering')
+    ;({ prisma } = await import('@/lib/prisma'))
+    connectRoute = (await import('@/app/api/integrations/route')).POST as Handler
+    ;({ refreshCompany } = await import('@/lib/tasks/refresh-company'))
+    ;({ validateEntries } = await import('@/lib/accounting/services/entry-lifecycle.service'))
+    ;({ letterLines, unletterCode } = await import('@/lib/lettering/lettering.service'))
+    payoutsRoute = (await import('@/app/api/banking/helloasso/payouts/route')).GET as Handler
+  }, 60_000)
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    await prepareTestDatabase('helloasso_lettering')
+    association = await seedAssociation(prisma)
+    payments = []
+    exports = {}
+    stubHelloAsso(() => payments, () => exports)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  afterAll(async () => {
+    await prisma?.$disconnect()
+  })
+
+  it('letters a 320 € payout with the payments its export lists, under one code, at the refresh', async () => {
+    exports = { 9001: [exportRow(801, 200), exportRow(802, 120)] }
+    await transfer(320)
+    await booked([donation(801, 200, 9001), donation(802, 120, 9001)])
+
+    await refresh()
+
+    expect(await claimLines()).toEqual([
+      [0, 320, 'AA'],
+      [120, 0, 'AA'],
+      [200, 0, 'AA'],
+    ])
+  })
+
+  it('letters the payments, the reversal and the bank line of a payout HelloAsso kept a refund back from', async () => {
+    exports = { 9001: [exportRow(801, 200), exportRow(802, 120), exportRow(803, 30), exportRow(803, null, 30)] }
+    await transfer(320)
+    await booked([donation(801, 200, 9001), donation(802, 120, 9001), donation(803, 30, 9001, '2026-06-10', refund(803, 30))])
+    // The reversal of the refunded donation is a draft of this refresh
+    await refresh()
+    await validateDrafts()
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([[-320, -30, 30, 120, 200]])
+  })
+
+  it('letters a payment refunded before any payout with its reversal alone', async () => {
+    await booked([donation(801, 30, undefined, undefined, refund(801, 30)), donation(802, 120)])
+    await refresh()
+    await validateDrafts()
+
+    await refresh()
+
+    expect(await claimLines()).toEqual([
+      [0, 30, 'AA'],
+      [30, 0, 'AA'],
+      [120, 0, null],
+    ])
+  })
+
+  it('letters a payout listing a payment already lettered with its reversal, without that payment', async () => {
+    const refunded = donation(803, 30, undefined, undefined, refund(803, 30))
+    await booked([refunded])
+    await refresh()
+    await validateDrafts()
+    await refresh()
+    expect(await letteredGroups()).toEqual([[-30, 30]])
+
+    // HelloAsso then lists it in the next payout, credited and debited
+    exports = { 9001: [exportRow(801, 320), exportRow(803, 30), exportRow(803, null, 30)] }
+    await transfer(320)
+    payments = [donation(801, 320, 9001), { ...refunded, idCashOut: 9001, cashOutDate: '2026-06-10T10:00:00+02:00' }]
+    await refresh()
+    await validateDrafts()
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([
+      [-320, 320],
+      [-30, 30],
+    ])
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320)])
+  })
+
+  it('letters nothing while one entry of the group is a draft, and letters it at the refresh after validation', async () => {
+    exports = { 9001: [exportRow(801, 200), exportRow(802, 120)] }
+    await transfer(320)
+    await connect()
+    payments = [donation(801, 200, 9001), donation(802, 120, 9001)]
+    await refresh()
+    const draft = await prisma.accountingEntry.findFirstOrThrow({
+      where: { companyId: association.company, lines: { some: { debit: 120, account: { code: '467100' } } } },
+    })
+    await validateDrafts([draft.id])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('waiting_validation', 320, 320, 320)])
+
+    await validateDrafts()
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([[-320, 120, 200]])
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320)])
+  })
+
+  it('letters nothing and returns to_check when a payment of the export is missing', async () => {
+    exports = { 9001: [exportRow(801, 200), exportRow(999, 120)] }
+    await transfer(320)
+    await booked([donation(801, 200, 9001)])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('to_check', 320, 200, 320)])
+  })
+
+  it('letters nothing and returns to_check when a payment is booked for another amount', async () => {
+    exports = { 9001: [exportRow(801, 210), exportRow(802, 110)] }
+    await transfer(320)
+    await booked([donation(801, 200, 9001), donation(802, 120, 9001)])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('to_check', 320, 320, 320)])
+  })
+
+  it('letters nothing and returns to_check when the bank received another amount', async () => {
+    exports = { 9001: [exportRow(801, 200), exportRow(802, 120)] }
+    await transfer(300)
+    await booked([donation(801, 200, 9001), donation(802, 120, 9001)])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('to_check', 320, 320, 300)])
+  })
+
+  it('returns waiting_transfer while no credit reached the bank in the 10 days', async () => {
+    exports = { 9001: [exportRow(801, 320)] }
+    // The day before the payout, and the eleventh day after it
+    await transfer(320, '2026-06-09')
+    await transfer(320, '2026-06-21')
+    await booked([donation(801, 320, 9001)])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('waiting_transfer', 320, 320, null)])
+  })
+
+  it('never chooses between two bank credits that could both be the payout', async () => {
+    exports = { 9001: [exportRow(801, 320)] }
+    await transfer(320, '2026-06-12')
+    await transfer(320, '2026-06-20')
+    await booked([donation(801, 320, 9001)])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('to_check', 320, 320, null)])
+  })
+
+  it('never gives one bank credit to one of two payouts that could both take it', async () => {
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 320)] }
+    await transfer(320)
+    await booked([donation(801, 320, 9001), donation(802, 320, 9002, '2026-06-11')])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([
+      payout('to_check', 320, 320, null, '9002', '2026-06-11'),
+      payout('to_check', 320, 320, null),
+    ])
+  })
+
+  it('letters two payouts of one amount whose windows overlap, when each credit can only be read one way', async () => {
+    exports = { 9001: [exportRow(801, 320)], 9002: [exportRow(802, 320)] }
+    await transfer(320, '2026-06-12')
+    await transfer(320, '2026-06-19')
+    await booked([donation(801, 320, 9001), donation(802, 320, 9002, '2026-06-17')])
+    // The later payout has one possible credit; the earlier one has two until it is taken
+    await refresh()
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([
+      [-320, 320],
+      [-320, 320],
+    ])
+  })
+
+  it('does not take a payment lettered with its reversal for a lettered payout: its transfer is still open', async () => {
+    exports = { 9001: [exportRow(801, 30)] }
+    await letteredWithItsReversal()
+    await transfer(30)
+    await refresh()
+    await validateDrafts()
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('to_check', 30, 30, 30)])
+    expect(await claimLines()).toEqual([
+      [0, 30, null],
+      [0, 30, 'AA'],
+      [30, 0, 'AA'],
+    ])
+  })
+
+  it('never gives the transfer of a payout whose payment is lettered with its reversal to another payout', async () => {
+    exports = { 9001: [exportRow(801, 30)], 9002: [exportRow(802, 30)] }
+    await letteredWithItsReversal(donation(802, 30, 9002, '2026-06-11'))
+    await transfer(30)
+    await refresh()
+    await validateDrafts()
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('to_check', 30, 30, null, '9002', '2026-06-11'), payout('to_check', 30, 30, null)])
+    expect(await claimLines()).toEqual([
+      [0, 30, null],
+      [0, 30, 'AA'],
+      [30, 0, null],
+      [30, 0, 'AA'],
+    ])
+  })
+
+  it('returns as lettered a payout lettered by hand with a transfer received after the 10 days', async () => {
+    exports = { 9001: [exportRow(801, 320)] }
+    await transfer(320, '2026-06-25')
+    await booked([donation(801, 320, 9001)])
+    await letterLines(association.company, await openLines())
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320)])
+  })
+
+  it('returns cross_year and letters nothing when the transfer is of the year after the payments', async () => {
+    vi.setSystemTime(new Date('2027-01-15T08:00:00Z'))
+    await addFiscalYear(prisma, association, 2027)
+    exports = { 9001: [exportRow(801, 320)] }
+    await transfer(320, '2027-01-05')
+    await booked([donation(801, 320, undefined, undefined, { date: '2026-12-20T12:00:00+01:00', idCashOut: 9001, cashOutDate: '2026-12-30T10:00:00+01:00' })])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('cross_year', 320, 320, 320, '9001', '2026-12-30')])
+  })
+
+  it('letters no group over two fiscal years and returns it as cross_year', async () => {
+    vi.setSystemTime(new Date('2027-01-15T08:00:00Z'))
+    await addFiscalYear(prisma, association, 2027)
+    exports = { 9001: [exportRow(801, 200), exportRow(802, 120)] }
+    await transfer(320, '2027-01-07')
+    const paidOut = { idCashOut: 9001, cashOutDate: '2027-01-05T10:00:00+01:00' }
+    await booked([
+      donation(801, 200, undefined, undefined, { ...paidOut, date: '2026-12-20T12:00:00+01:00' }),
+      donation(802, 120, undefined, undefined, { ...paidOut, date: '2027-01-02T12:00:00+01:00' }),
+    ])
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('cross_year', 320, 320, 320, '9001', '2027-01-05')])
+  })
+
+  it('creates no second payout and no second code at a second refresh, and never redoes a lettering removed by hand', async () => {
+    exports = { 9001: [exportRow(801, 200), exportRow(802, 120)] }
+    await transfer(320)
+    await booked([donation(801, 200, 9001), donation(802, 120, 9001)])
+    await refresh()
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([[-320, 120, 200]])
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320)])
+    const line = await prisma.entryLine.findFirstOrThrow({ where: { letteringCode: 'AA', accountingEntry: { companyId: association.company } } })
+    await unletterCode(association.company, { accountId: line.accountId, code: 'AA' })
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('to_check', 320, 320, 320)])
+  })
+
+  it('leaves a payout the treasurer already lettered by hand as it is and returns it as lettered', async () => {
+    exports = { 9001: [exportRow(801, 200), exportRow(802, 120)] }
+    await transfer(320)
+    await booked([donation(801, 200, 9001), donation(802, 120, 9001)])
+    await letterLines(association.company, await openLines(), { now: new Date('2026-06-15T08:00:00Z') })
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320)])
+    const lines = await prisma.entryLine.findMany({
+      where: { account: { code: '467100' }, accountingEntry: { companyId: association.company } },
+      select: { letteringCode: true, letteringDate: true },
+    })
+    expect(lines.map((line) => [line.letteringCode, line.letteringDate?.toISOString().slice(0, 10)])).toEqual(Array(3).fill(['AA', '2026-06-15']))
+  })
+
+  it('letters a payment with the payout that paid it, and its later reversal with the payout that kept it back', async () => {
+    exports = { 9001: [exportRow(801, 30)] }
+    await transfer(30)
+    await booked([donation(801, 30, 9001)])
+    await refresh()
+    expect(await letteredGroups()).toEqual([[-30, 30]])
+
+    exports = { ...exports, 9002: [exportRow(802, 200), exportRow(801, null, 30)] }
+    await transfer(170, '2026-06-24')
+    payments = [donation(801, 30, 9001, '2026-06-10', refund(801, 30, '2026-06-18')), donation(802, 200, 9002, '2026-06-22')]
+    await refresh()
+    await validateDrafts()
+    await refresh()
+    await validateDrafts()
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([
+      [-170, -30, 200],
+      [-30, 30],
+    ])
+    expect(await listed()).toEqual([payout('lettered', 170, 170, 170, '9002', '2026-06-22'), payout('lettered', 30, 30, 30)])
+  })
+
+  it('still letters the stored payouts when HelloAsso cannot be read', async () => {
+    exports = { 9001: [exportRow(801, 320)] }
+    await transfer(320)
+    await booked([donation(801, 320, 9001)])
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'server_error' }, { status: 500 }))
+
+    const result = await refresh()
+
+    expect(result.rulesExecution.success).toBe(true)
+    expect(await letteredGroups()).toEqual([[-320, 320]])
+  })
+
+  it('stores a payout whose export could not be read at a later refresh, and none paid before the cutover', async () => {
+    await transfer(320)
+    await booked([donation(801, 320, 9001), donation(802, 40, 8000, '2026-02-20', { date: '2026-02-10T12:00:00+01:00' })])
+    expect(await listed()).toEqual([])
+    exports = { 9001: [exportRow(801, 320)], 8000: [exportRow(802, 40)] }
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320)])
+  })
+
+  it('returns to_check a group left open in a fiscal year closed since', async () => {
+    await addFiscalYear(prisma, association, 2027)
+    exports = { 9001: [exportRow(801, 320)] }
+    await transfer(320)
+    await booked([donation(801, 320, 9001)])
+    await prisma.fiscalYear.update({ where: { id: association.years[2026] }, data: { isClosed: true } })
+
+    await refresh()
+
+    expect(await letteredGroups()).toEqual([])
+    expect(await listed()).toEqual([payout('to_check', 320, 320, 320)])
+  })
+
+  it('lists the 100 most recent payouts at most', async () => {
+    await connect()
+    await refresh()
+    const account = await prisma.bankAccount.findFirstOrThrow({ where: { bankConnection: { companyId: association.company, provider: 'HELLOASSO' } } })
+    const day = (index: number) => new Date(Date.UTC(2026, 2, 1 + index))
+    await prisma.helloAssoPayout.createMany({
+      data: Array.from({ length: 101 }, (_, index) => ({ bankAccountId: account.id, externalId: String(index), paidOn: day(index), amount: 30, lines: [] })),
+    })
+
+    const payouts = await listed()
+
+    expect([payouts.length, payouts[0].externalId, payouts.at(-1)?.externalId]).toEqual([100, '100', '1'])
+  })
+})

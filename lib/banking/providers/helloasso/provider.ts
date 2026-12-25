@@ -4,36 +4,16 @@
  * IBAN). Read only. The balance is what HelloAsso has not paid out yet.
  */
 
-import { z } from 'zod'
+import type { z } from 'zod'
 import { ValidationError } from '@/lib/accounting/errors'
 import { errorReason } from '@/lib/banking/errors'
 import { signedBankCents } from '@/lib/banking/side'
-import { addUtcDays, isIsoDate, isoDateToUtc, parisIsoDay, todayUtc, toIsoDateUtc, utcDate } from '@/lib/utils/date'
+import { addUtcDays, isoDateToUtc, parisIsoDay, todayUtc, toIsoDateUtc, utcDate } from '@/lib/utils/date'
 import { fromCents, toCents } from '@/lib/utils/money'
 import type { BankProvider, ConnectionHealth, ProviderAccount, ProviderBalance, ProviderTransaction } from '../types'
 import { HelloAssoClient, isPaidPayment, type HelloAssoClientOptions } from './client'
+import { HelloAssoConfigSchema } from './config'
 import { mapHelloAssoPayment } from './map'
-
-const SLUG_MESSAGE =
-  "Saisissez l'identifiant de l'association dans HelloAsso, la fin de l'adresse de sa page\u00a0: lettres minuscules, chiffres, « - » et « _ »."
-const CUTOVER_MESSAGE = 'Saisissez la date de bascule.'
-
-/**
- * Settings of a connection (Integration.config), checked when they are typed
- * and when they are read. The slug is a path segment of the API URL: nothing
- * that could change the path (`..`, `/`) gets through.
- */
-export const HelloAssoConfigSchema = z.object({
-  organizationSlug: z.string({ error: SLUG_MESSAGE }).trim().regex(/^[a-z0-9][a-z0-9_-]*$/, SLUG_MESSAGE),
-  /** Payouts before this day were booked outside the connection. */
-  cutoverDate: z.string({ error: CUTOVER_MESSAGE }).refine(isIsoDate, CUTOVER_MESSAGE),
-})
-
-/** The cutover date a connection config or an account's providerData holds, null when neither has one. */
-export function cutoverDateIn(value: unknown): string | null {
-  const parsed = HelloAssoConfigSchema.pick({ cutoverDate: true }).safeParse(value)
-  return parsed.success ? parsed.data.cutoverDate : null
-}
 
 /** The day 12 months before `day`: how far back payments still waiting for a payout are looked for. */
 export function twelveMonthsBefore(day: Date): Date {

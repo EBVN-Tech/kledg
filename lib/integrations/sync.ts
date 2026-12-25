@@ -41,7 +41,8 @@ import { errorReason } from '@/lib/banking/errors'
 import { AccountingError } from '@/lib/accounting/errors'
 import { centsToDecimal, toCents } from '@/lib/utils/money'
 import { addUtcDays, isoDateToUtc, todayUtc } from '@/lib/utils/date'
-import { cutoverDateIn, twelveMonthsBefore } from '@/lib/banking/providers/helloasso/provider'
+import { cutoverDateIn } from '@/lib/banking/providers/helloasso/config'
+import { twelveMonthsBefore } from '@/lib/banking/providers/helloasso/provider'
 import { bankSyncPause, bankSyncPausedMessage } from '@/lib/banking/sync-pause'
 
 const UNREADABLE_CREDENTIALS_MESSAGE =

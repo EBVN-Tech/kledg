@@ -42,7 +42,9 @@ async function assertNothingBookedFrom(companyId: string, cutoverDate: string): 
   })
   if (!latest) return
   const day = formatIsoDateFr(toIsoDateUtc(latest.date))
-  throw new ConflictError(`Un virement HelloAsso du ${day} est déjà comptabilisé\u00a0: choisissez une date de bascule après le ${day}.`)
+  throw new ConflictError(`Un virement HelloAsso du ${day} est déjà comptabilisé\u00a0: choisissez une date de bascule après le ${day}.`).withDetails({
+    field: 'cutoverDate',
+  })
 }
 
 /**
@@ -70,7 +72,7 @@ async function assertPayoutsReceived(companyId: string, payoutDays: string[], cu
       const day = formatIsoDateFr(payoutDay)
       throw new ConflictError(
         `Le versement HelloAsso du ${day} n'a pas de virement reçu en banque avant le ${formatIsoDateFr(cutoverDate)}\u00a0: choisissez le ${day} comme date de bascule, ou un jour postérieur à la réception du virement.`,
-      )
+      ).withDetails({ field: 'cutoverDate' })
     }
   }
 }

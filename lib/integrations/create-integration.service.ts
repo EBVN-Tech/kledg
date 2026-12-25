@@ -13,7 +13,7 @@ import { optionalText } from '@/lib/api/zod-fields'
 import { requireEncryptionKey, sealCredentials, SECRET_FIELDS } from '@/lib/banking/credentials'
 import { BANK_PROVIDER_LABELS } from '@/lib/banking/links'
 import { assertHelloAssoConnectable } from '@/lib/banking/helloasso-setup.service'
-import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/provider'
+import { HelloAssoConfigSchema } from '@/lib/banking/providers/helloasso/config'
 import { IntegrationFeature } from '@/lib/integrations/types'
 import { INTEGRATION_SELECT, type IntegrationView } from '@/lib/integrations/list-integrations.service'
 

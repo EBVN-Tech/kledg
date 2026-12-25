@@ -21,7 +21,7 @@ import { ensureAccounts } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { prisma } from '@/lib/prisma'
 import { createRule, listRules, updateRule, type RuleWithDetails } from '@/lib/transactions/manage-rules.service'
 import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
-import { cutoverDateIn } from '@/lib/banking/providers/helloasso/provider'
+import { CUTOVER_AFTER_TODAY_MESSAGE, cutoverDateIn } from '@/lib/banking/providers/helloasso/config'
 import type { HelloAssoConnectionConfig } from '@/lib/integrations/create-integration.service'
 
 const LEDGER_LABEL = 'HelloAsso'
@@ -65,16 +65,18 @@ export async function assertHelloAssoDateAllowed(tx: Prisma.TransactionClient, c
   if (frozen && frozen !== cutoverDate) {
     throw new ConflictError(
       `La date de bascule HelloAsso de cette association est le ${formatIsoDateFr(frozen)} et ne change plus\u00a0: des opérations HelloAsso sont déjà enregistrées.`,
-    )
+    ).withDetails({ field: 'cutoverDate' })
   }
 
   const years = await tx.fiscalYear.findMany({ where: { companyId, isClosed: false }, select: { id: true, startDate: true, endDate: true } })
   const inOpenYear = years.some((y) => toIsoDateUtc(y.startDate) <= cutoverDate && cutoverDate <= toIsoDateUtc(y.endDate))
   // A frozen date stays valid once its year is closed: it is the only one the association can give
-  if (!frozen && !inOpenYear) throw new ValidationError('La date de bascule doit être dans un exercice ouvert.')
+  if (!frozen && !inOpenYear) {
+    throw new ValidationError('La date de bascule doit être dans un exercice ouvert.').withDetails({ field: 'cutoverDate' })
+  }
   // A donation not paid out yet is booked on 75411; paid out before a later cutover, its payout would book it again
   if (!frozen && cutoverDate > todayParis()) {
-    throw new ValidationError("La date de bascule ne peut pas être après aujourd'hui\u00a0: choisissez aujourd'hui ou une date passée.")
+    throw new ValidationError(CUTOVER_AFTER_TODAY_MESSAGE).withDetails({ field: 'cutoverDate' })
   }
   return { frozen: frozen !== null, years }
 }

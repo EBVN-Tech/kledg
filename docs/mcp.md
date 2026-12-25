@@ -570,9 +570,9 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 
 | | Gestionnaires | Couverts par un outil | Exclus |
 | --- | --- | --- | --- |
-| Qui modifient des données (POST, PUT, PATCH, DELETE) | 261 | 211 | 50 |
-| Lectures (GET) | 198 | 164 | 34 |
-| Total | 459 | 375 | 84 |
+| Qui modifient des données (POST, PUT, PATCH, DELETE) | 264 | 211 | 53 |
+| Lectures (GET) | 199 | 164 | 35 |
+| Total | 463 | 375 | 88 |
 
 ### Exclusions
 
@@ -597,6 +597,7 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | Adresse des justificatifs | Adresse e-mail des justificatifs de la société : qui la connaît peut envoyer des justificatifs, elle reste dans l'interface. | 2 (1) |
 | Fonds dédiés d'une association | Fonds dédiés d'une association (lot 2.1 de l'epic associations) : l'axe, les soldes et la préparation des écritures de report et d'utilisation se font dans Kledg : le trésorier corrige le montant proposé et vérifie le brouillon avant de le valider. | 3 (1) |
 | Contributions volontaires en nature | Contributions volontaires en nature d'une association (lot 2.1 de l'epic associations) : la valorisation se fait dans Kledg depuis la page Contributions en nature, l'écriture en brouillon se valide ensuite comme toute écriture. | 2 (1) |
+| Ressources de l'étranger d'une association | Ressources reçues de l'étranger par une association qui exerce un culte : la saisie des mentions exigées (décret n° 2021-1812) se fait dans Kledg par le trésorier, sur l'écriture du don. | 4 (3) |
 | Dossier pour l'administration | Dossier ZIP des documents d'un exercice pour l'administration fiscale, téléchargé et remis par l'utilisateur ; ses pièces se lisent par export_fec, export_report et get_invoice. | 1 (0) |
 | Scellement des factures | Scellement, une fois, des factures comptabilisées avant que Kledg ne calcule leur empreinte ; il se lance depuis la page Contrôle fiscal, après la vérification. | 1 (1) |
 | Aides de l'interface | Préférence ou aide de l'interface (tableau de bord, menu latéral, liste de démarrage, compteurs, aides de saisie), sans donnée comptable qu'un autre outil ne donne pas. | 11 (4) |
@@ -983,6 +984,10 @@ Niveaux : L, lecture (`kledg:read`) ; B, brouillons (`kledg:write`) ; CT, con
 | `POST /api/dedicated-funds/entries` | entries:create | Exclu : fonds dédiés d'une association |
 | `GET /api/volunteer-contributions` | entries:read | Exclu : contributions volontaires en nature d'une association |
 | `POST /api/volunteer-contributions` | entries:create | Exclu : contributions volontaires en nature d'une association |
+| `GET /api/foreign-resources` | entries:read | Exclu : ressources de l'étranger d'une association |
+| `POST /api/foreign-resources` | entries:create | Exclu : ressources de l'étranger d'une association |
+| `PATCH /api/foreign-resources/[id]` | entries:create | Exclu : ressources de l'étranger d'une association |
+| `DELETE /api/foreign-resources/[id]` | entries:create | Exclu : ressources de l'étranger d'une association |
 | `GET /api/companies/[id]/late-obligations` | reports:read | `list_late_obligations` (L) |
 | `GET /api/companies/[id]/corrective-returns` | reports:read | `list_corrective_returns` (L) |
 | `PUT /api/companies/[id]/corrective-returns` | entries:create | `prepare_corrective_return` (B) |

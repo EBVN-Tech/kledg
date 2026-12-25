@@ -225,6 +225,7 @@ model Company {
   expenseReports             ExpenseReport[]
   expenseCategoryRules       ExpenseCategoryRule[]
   volunteerMileageRates      VolunteerMileageRate[]
+  foreignResources           ForeignResource[]
   expenseWaivers             ExpenseWaiver[]
   budgets                    Budget[]
   analyticAxes               AnalyticAxis[]
@@ -413,6 +414,7 @@ model FiscalYear {
   dividendDistributions     DividendDistribution[]
   companyDecisions          CompanyDecision[]
   generalExpensesStatements GeneralExpensesStatement[]
+  foreignResources          ForeignResource[]
 
   @@unique([companyId, year])
   /// Target of composite foreign keys that keep a child row in the company of its fiscal year (budgets).
@@ -509,6 +511,7 @@ model AccountingEntry {
   acquiredFixedAssets     FixedAsset[]             @relation("FixedAssetAcquisitionEntry")
   disposedFixedAssets     FixedAsset[]             @relation("FixedAssetDisposalEntry")
   provisionAssessment     ProvisionAssessment?     @relation("ProvisionAssessmentEntry")
+  foreignResources        ForeignResource[]
   accountingChange        AccountingChange?        @relation("AccountingChangeEntry")
   investmentGrantTransfer InvestmentGrantTransfer? @relation("InvestmentGrantTransferEntry")
   reversalOf              AccountingEntry?         @relation("EntryReversal", fields: [reversalOfId], references: [id], onDelete: NoAction)
@@ -5181,4 +5184,41 @@ model DistributionInquiry {
 
   @@index([companyId])
   @@map("distribution_inquiries")
+}
+
+/// A resource received from abroad by an association that exercises a worship:
+/// the mentions of the décret n° 2021-1812 art. 4 (lib/foreign-resources).
+/// Money is tied to its accounting entry; an advantage in kind may have none.
+/// No donor name and no free text: the entry is the trace. The text columns
+/// hold the closed lists of lib/foreign-resources/kinds.ts (check constraints).
+model ForeignResource {
+  id              String    @id @default(cuid())
+  companyId       String
+  fiscalYearId    String
+  /// Deleting a draft entry deletes its resources.
+  entryId         String?
+  /// ISO 3166-1 alpha-2 code of the foreign State.
+  country         String
+  contributorKind String
+  nature          String
+  channel         String
+  paymentMethod   String?
+  date            DateTime  @db.Date
+  /// Advantage in kind granted over a period.
+  periodEnd       DateTime? @db.Date
+  /// Above 0 (check constraint); the amounts of one entry never exceed its debit (the service when a record is written, a trigger when the entry is edited).
+  amount          Decimal   @db.Decimal(15, 2)
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// NoAction: a fiscal year that still holds a resource cannot be deleted.
+  fiscalYear FiscalYear       @relation(fields: [fiscalYearId, companyId], references: [id, companyId], onDelete: NoAction)
+  entry      AccountingEntry? @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([fiscalYearId])
+  @@index([entryId])
+  @@map("foreign_resources")
 }

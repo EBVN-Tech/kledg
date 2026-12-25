@@ -81,6 +81,9 @@ export const companyOfInvestmentGrant = (id: string): Promise<CompanyRow> =>
 export const companyOfManagementFeeConvention = (id: string): Promise<CompanyRow> =>
   prisma.managementFeeConvention.findUnique({ where: { id }, select })
 
+export const companyOfForeignResource = (id: string): Promise<CompanyRow> =>
+  prisma.foreignResource.findUnique({ where: { id }, select })
+
 export async function companyOfBankAccount(id: string): Promise<CompanyRow> {
   const row = await prisma.bankAccount.findUnique({
     where: { id },

@@ -2,14 +2,15 @@ import { prisma } from '@/lib/prisma'
 import { NotFoundError, ConflictError } from '@/lib/accounting/errors'
 
 /**
- * Deletes an open fiscal year if it has no accounting entries. A closed
- * fiscal year is locked and cannot be deleted (see
+ * Deletes an open fiscal year if it has no accounting entries and no resource
+ * received from abroad (an advantage in kind can be recorded without entry). A
+ * closed fiscal year is locked and cannot be deleted (see
  * lib/accounting/fiscal-year-closure/lock.ts).
  *
  * @param companyId - Company id
  * @param fiscalYearId - Fiscal year id to delete
  * @throws NotFoundError if fiscal year not found or not belonging to company
- * @throws ConflictError if fiscal year has accounting entries
+ * @throws ConflictError if fiscal year has accounting entries or foreign resources
  */
 export async function deleteFiscalYear(
   companyId: string,
@@ -22,7 +23,7 @@ export async function deleteFiscalYear(
     },
     include: {
       _count: {
-        select: { accountingEntries: true },
+        select: { accountingEntries: true, foreignResources: true },
       },
     },
   })
@@ -39,6 +40,12 @@ export async function deleteFiscalYear(
     throw new ConflictError(
       'Impossible de supprimer un exercice contenant des écritures comptables. ' +
         'Supprimez d\'abord ses écritures.'
+    )
+  }
+
+  if (fiscalYear._count.foreignResources > 0) {
+    throw new ConflictError(
+      "Impossible de supprimer un exercice qui porte des ressources de l'étranger. Supprimez d'abord ces ressources."
     )
   }
 

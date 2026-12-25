@@ -308,9 +308,10 @@ const isLettered = (payout: Pick<Payout, 'letteredAt' | 'carrier'>) => payout.le
  * The credits lettered by hand over two fiscal years, for one payout. No group
  * spans two years: the opening entry of the new one carries the lines of the
  * earlier one, which stay unlettered (docs/lettrage-et-tiers.md). So the code of
- * the transfer holds the group lines of its own year, whichever entry carries
- * the others. An incomplete group cannot be ruled out: any such credit of its
- * amount may be its transfer.
+ * the transfer carries the payout once it holds every group line of its own
+ * year, whichever entry carries the others. It stays a possible owner while some
+ * of those lines are still open, and an incomplete group cannot be ruled out: any
+ * such credit of its amount may be its transfer.
  */
 function handLettered(
   payout: Pick<Payout, 'group' | 'cents' | 'candidates' | 'letteredAt' | 'carrier'>,
@@ -331,13 +332,16 @@ function handLettered(
     if (!fiscalYear) return false
     return (
       group.lines.some((line) => line.fiscalYear && line.fiscalYear.end < fiscalYear.start) &&
-      group.lines.every((line) => line.fiscalYearId !== fiscalYearId || line.lettering === code)
+      // A line of its year still open may join the code later; one under another code belongs to another transfer
+      group.lines.every((line) => line.fiscalYearId !== fiscalYearId || line.lettering === null || line.lettering === code)
     )
   })
   // A credit still open in the one year of the group can be lettered with it as usual
   const fitsOneYear = (credit: Credit) =>
     group.lines.every((line) => line.fiscalYear && isDayWithin(credit.day, line.fiscalYear.start, line.fiscalYear.end))
-  return { claimed, carried: group.complete && !candidates.some(fitsOneYear) ? claimed : [] }
+  const holdsItsYear = (credit: Credit) =>
+    group.lines.every((line) => line.fiscalYearId !== credit.lines[0].fiscalYearId || line.lettering === commonLettering(credit.lines))
+  return { claimed, carried: group.complete && !candidates.some(fitsOneYear) ? claimed.filter(holdsItsYear) : [] }
 }
 
 /** The transfer that carries a payout: never chosen between two credits, nor between two payouts that may own it. */

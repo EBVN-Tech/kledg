@@ -214,7 +214,7 @@ describe('HelloAssoConnectDialog: connecting', () => {
       { url: '/api/integrations/int-1/sync', body: undefined },
     ])
     expect(norm(vi.mocked(toast.success).mock.calls[0]?.[0] as string)).toBe(
-      'HelloAsso connecté : vos paiements sont lus. « Actualiser », en haut de l\'écran, crée leurs écritures.',
+      'HelloAsso connecté : vos paiements sont lus. « Synchroniser la banque », dans la barre du haut, crée leurs écritures.',
     )
     // A success clears the form, the secret included
     expect(field.clientSecret()).toHaveValue('')

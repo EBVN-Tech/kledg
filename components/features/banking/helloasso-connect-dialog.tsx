@@ -224,7 +224,7 @@ export function HelloAssoConnectDialog({ companyId, open, onOpenChange, onConnec
     if (!created.ok) return refuse(refusalOf(created.body))
     const { integration, helloasso } = createdSchema.parse(created.body)
     if (await requestSync(integration.id)) {
-      toast.success('HelloAsso connecté\u00a0: vos paiements sont lus. «\u00a0Actualiser\u00a0», en haut de l\'écran, crée leurs écritures.')
+      toast.success('HelloAsso connecté\u00a0: vos paiements sont lus. «\u00a0Synchroniser la banque\u00a0», dans la barre du haut, crée leurs écritures.')
     } else {
       toast.warning('HelloAsso connecté. La première synchronisation a échoué\u00a0: relancez-la depuis la page des comptes.')
     }

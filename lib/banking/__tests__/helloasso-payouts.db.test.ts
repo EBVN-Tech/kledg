@@ -43,7 +43,7 @@ let association: SeededAssociation
 const NOW = new Date('2026-06-30T08:00:00Z')
 const PAYOUT_LABEL = 'VIREMENT DE HELLOASSOPAY HELLOASSO'
 const refusalOf = (ruleName: string) =>
-  `La règle « ${ruleName} » ne s'applique pas à ce versement HelloAsso\u00a0: depuis la date de bascule, il solde le compte HelloAsso (467), ses paiements sont comptabilisés un par un. «\u00a0Actualiser\u00a0» le comptabilise, une fois les paiements HelloAsso lus.`
+  `La règle « ${ruleName} » ne s'applique pas à ce versement HelloAsso\u00a0: depuis la date de bascule, il solde le compte HelloAsso (467), ses paiements sont comptabilisés un par un. «\u00a0Synchroniser la banque\u00a0» le comptabilise, une fois les paiements HelloAsso lus.`
 const REFUSAL = refusalOf('Versements HelloAsso')
 /** A rule of the treasurer, without donation source, that would count the donations of a payout a second time. */
 const PLAIN_RULE = 'Virements HelloAsso en dons'

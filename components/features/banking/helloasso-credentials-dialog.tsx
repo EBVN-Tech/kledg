@@ -106,7 +106,7 @@ function CredentialsForm({ integrationId, onSavingChange, onCancel, onSaved }: C
 
   return (
     <>
-      <form id={formId} onSubmit={form.handleSubmit(save)} className="min-w-0 space-y-4" noValidate>
+      <form id={formId} onSubmit={form.handleSubmit(save, () => setFailure(null))} className="min-w-0 space-y-4" noValidate>
         {failed ? (
           <div className="space-y-2">
             <p role="alert" className="text-destructive text-sm">
@@ -121,7 +121,7 @@ function CredentialsForm({ integrationId, onSavingChange, onCancel, onSaved }: C
             <dl className="space-y-2 text-sm">
               <div>
                 <dt className="font-medium">Association</dt>
-                <dd className="break-all">{stored.helloasso.organizationSlug}</dd>
+                <dd className="break-words">{stored.helloasso.organizationSlug}</dd>
               </div>
               <div>
                 <dt className="font-medium">Date de bascule</dt>
@@ -134,7 +134,7 @@ function CredentialsForm({ integrationId, onSavingChange, onCancel, onSaved }: C
               L&apos;association et la date de bascule ne changent pas&nbsp;: les opérations déjà lues en dépendent.
             </p>
             <Field label="Identifiant de l'API (clientId)" required error={errors.clientId?.message}>
-              <Input autoComplete="off" {...form.register('clientId')} />
+              <Input autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...form.register('clientId')} />
             </Field>
             <Field
               label="Secret de l'API (clientSecret)"
@@ -186,6 +186,9 @@ export interface HelloAssoCredentialsDialogProps {
  */
 export function HelloAssoCredentialsDialog({ integrationId, open, onOpenChange, onSaved }: HelloAssoCredentialsDialogProps) {
   const saving = useRef(false)
+  // The caller clears the integration as it closes: the form keeps the last one until the dialog is gone
+  const [shownId, setShownId] = useState(integrationId)
+  if (integrationId && integrationId !== shownId) setShownId(integrationId)
   const changeOpen = (next: boolean) => {
     // Nothing closes a key being saved
     if (!saving.current) onOpenChange(next)
@@ -207,9 +210,9 @@ export function HelloAssoCredentialsDialog({ integrationId, open, onOpenChange, 
           </DialogDescription>
         </DialogHeader>
         {/* Unmounted with the dialog: each opening reads the stored values again */}
-        {integrationId ? (
+        {shownId ? (
           <CredentialsForm
-            integrationId={integrationId}
+            integrationId={shownId}
             onSavingChange={(next) => {
               saving.current = next
             }}

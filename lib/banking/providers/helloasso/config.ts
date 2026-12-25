@@ -34,10 +34,10 @@ const ASSOCIATION_PAGE = /^(?:https?:\/\/)?(?:www\.)?helloasso\.com\/association
 
 /**
  * The organisation slug in what the user typed: the slug itself, or the address
- * of a page of the association. Anything else is left as typed, for the schema
- * to refuse.
+ * of a page of the association. A slug has no capital, so the result is in
+ * lowercase. Anything else is left for the schema to refuse.
  */
 export function organizationSlugFrom(typed: string): string {
   const trimmed = typed.trim()
-  return ASSOCIATION_PAGE.exec(trimmed)?.[1] ?? trimmed
+  return (ASSOCIATION_PAGE.exec(trimmed)?.[1] ?? trimmed).toLowerCase()
 }

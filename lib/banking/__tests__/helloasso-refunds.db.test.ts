@@ -171,6 +171,29 @@ describe.skipIf(!available)('HelloAsso refunds', () => {
     expect(result.rulesExecution).toMatchObject({ success: true, transactionsProcessed: 1, transactionsFailed: 0 })
   })
 
+  it('reads the refund of a payment made 11 months ago and paid out, adds no other line and books its reversal', async () => {
+    await addFiscalYear(prisma, association, 2027)
+    await connect()
+    const paidOut = [801, 802].map((id) => donation(id, { cashOutDate: '2026-06-10T10:00:00+02:00' }))
+    await refreshWith(...paidOut)
+    const original = (await donationEntry(801))!.id
+    await validate(original)
+    // The run of the day before
+    vi.setSystemTime(new Date('2027-05-04T08:00:00Z'))
+    await refreshWith(...paidOut)
+    vi.setSystemTime(new Date('2027-05-05T08:00:00Z'))
+
+    await refreshWith(refunded(801, '2027-05-05'), paidOut[1])
+
+    const lines = await prisma.bankTransaction.findMany({
+      where: { bankAccount: { bankConnection: { companyId: association.company, provider: 'HELLOASSO' } } },
+      select: { externalTransactionId: true },
+      orderBy: { externalTransactionId: 'asc' },
+    })
+    expect(lines.map((line) => line.externalTransactionId)).toEqual(['801:8010', '802:8020', 'refund:5801:8010'])
+    expect(await refundEntry(801)).toEqual(reversal(original, 2027, '2027-05-05'))
+  })
+
   it('adds neither a line nor an entry at a second refresh', async () => {
     await connect()
     await bookedDonations(801)

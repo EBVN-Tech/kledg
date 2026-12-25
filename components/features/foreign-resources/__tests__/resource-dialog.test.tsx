@@ -288,7 +288,7 @@ describe('saving', () => {
 
   it('sends no end of period when a resource in kind becomes money', async () => {
     serve((url, method) => (method === 'PATCH' ? json({ id: 'r2' }) : undefined))
-    const { onSaved } = open({ record: { ...LENDING, entry: ENTRY }, entry: ENTRY, maxCents: null })
+    const { onSaved } = open({ record: { ...LENDING, entry: { ...ENTRY, reversed: false } }, entry: ENTRY, maxCents: null })
     await choose('Nature', 'Prêt')
     await choose('Mode de paiement', 'Chèque')
     await save()

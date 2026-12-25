@@ -27,7 +27,7 @@ vi.mock('@/components/features/accounting/reverse-entry-dialog', () => ({
 
 import { toast } from 'sonner'
 import EntryDetailPage from '../page'
-import { buildStatement } from '@/lib/foreign-resources/statement'
+import { buildStatement, type StatementResource } from '@/lib/foreign-resources/statement'
 
 const DRAFT = {
   id: 'e1',
@@ -135,7 +135,7 @@ describe('entry detail page', () => {
   })
 
   it('mounts the card of the resources received from abroad and reads it again once the entry is validated', async () => {
-    const resource = {
+    const resource: Omit<StatementResource, 'entry'> = {
       id: 'r1', fiscalYearId: 'fy26', country: 'CH', contributorKind: 'legal_person', nature: 'cash_gift', channel: 'direct',
       paymentMethod: 'transfer', date: '2026-03-10', periodEnd: null, amountCents: 50_000,
     }

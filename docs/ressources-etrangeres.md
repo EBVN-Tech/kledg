@@ -1,6 +1,6 @@
 # Ressources reçues de l'étranger (association qui exerce un culte)
 
-Une association qui exerce un culte joint à son annexe un état séparé des avantages et des ressources provenant de l'étranger. Kledg enregistre les mentions de chaque ressource et imprime l'état dans l'annexe ([annexe-et-2054.md](annexe-et-2054.md)) ; la saisie n'est pas encore dans l'interface.
+Une association qui exerce un culte joint à son annexe un état séparé des avantages et des ressources provenant de l'étranger. Kledg enregistre les mentions de chaque ressource, depuis son écriture ou depuis la page « Ressources étrangères », et imprime l'état dans l'annexe ([annexe-et-2054.md](annexe-et-2054.md)).
 
 Sont concernées les associations dont le [régime de culte](associations.md) est renseigné (`keepsForeignResources`, `lib/companies/worship-regime.ts`).
 
@@ -46,11 +46,27 @@ Les libellés français sont dans `lib/foreign-resources/kinds.ts`.
 
 `lib/foreign-resources/statement.ts` est le seul endroit qui regroupe et totalise : par État, dans l'ordre des noms français, les lignes dans l'ordre des dates, un total par État et un total général en centimes. Une ressource compte quand elle n'a pas d'écriture, ou quand son écriture est validée et non contre-passée. Les autres sont rendues avec `countedReason` (`draft` ou `reversed`) et restent hors des totaux.
 
+## Interface
+
+Code : `components/features/foreign-resources/`. Les libellés des listes et les règles entre les mentions viennent de `lib/foreign-resources/kinds.ts` : le formulaire juge une valeur avec le schéma de l'API, et la liste des États écarte ceux que `refusedCountryMessage` refuse pour le contributeur choisi.
+
+**Page** `/ressources-etrangeres` (menu États, pour une association qui a un régime de culte) : les ressources d'un exercice par État, avec les totaux de l'API, sans recalcul ni tri côté navigateur. Une ligne hors des totaux dit pourquoi (écriture en brouillon ou contre-passée). Une ligne se modifie et se supprime (après confirmation) ; une ligne avec écriture y mène.
+
+**Carte « Ressource de l'étranger »** de la page d'une écriture (brouillon ou validée) : les ressources de cette écriture et ce qu'il reste à enregistrer dessus. « Ajouter » reprend la date de l'écriture et ce montant. La carte relit la liste quand l'écriture est validée.
+
+**Argent et fonds propres** : ils s'ajoutent depuis leur écriture, par la carte. La page n'ajoute qu'un avantage en nature sans écriture ; une somme d'argent sans écriture n'existe pas (voir « Règles »).
+
+**Exercice clôturé** : la page et la carte gardent l'ajout, la modification et la suppression, et la page le dit.
+
+**Droits** : sans `entries:create`, les actions sont absentes ; sans régime de culte, la page affiche le refus de l'API et l'écriture n'a pas de carte.
+
+Tests : `components/features/foreign-resources/__tests__/`, `app/(company)/[companyId]/entries/[id]/__tests__/entry-detail-page.test.tsx`.
+
 ## API
 
 | Route | Droit | Effet |
 | --- | --- | --- |
-| `GET /api/foreign-resources?companyId=&fiscalYearId=` | `entries:read` | Exercices, ressources de l'exercice (par défaut l'exercice ouvert) et groupes par État ; `unsupportedReason` pour les autres sociétés |
+| `GET /api/foreign-resources?companyId=&fiscalYearId=&entryId=` | `entries:read` | Exercices, ressources de l'exercice (par défaut l'exercice ouvert) et groupes par État ; `unsupportedReason` pour les autres sociétés. Avec `entryId` : les seules ressources de cette écriture, dans son exercice, et `entryLeftCents`, ce qu'il reste à enregistrer dessus |
 | `POST /api/foreign-resources` | `entries:create` | Enregistre (201) ; 409 sans régime de culte |
 | `PATCH /api/foreign-resources/[id]` | `entries:create` | Modifie les champs envoyés, sous les mêmes règles |
 | `DELETE /api/foreign-resources/[id]` | `entries:create` | Supprime (204) |

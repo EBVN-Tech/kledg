@@ -2,7 +2,8 @@
  * The annexe of a fiscal year as the page, the MCP tool, the approval pack
  * and the export read it: the books (validated entries, closing entry
  * excluded), the fixed asset report, the register of methods, the
- * participations of a holding, the size category of the approval and the
+ * participations of a holding, the statement of foreign resources of an
+ * association with a worship regime, the size category of the approval and the
  * answers the user saved (annexe_notes), built by build-annexe.ts.
  *
  * Every query is scoped by the company the route resolved; the fiscal year
@@ -13,6 +14,8 @@
 
 import { prisma } from '@/lib/prisma'
 import { ownedFiscalYear } from '@/lib/accounting/manage-fiscal-years.service'
+import { keepsForeignResources } from '@/lib/companies/worship-regime'
+import { listForeignResources } from '@/lib/foreign-resources/list-foreign-resources.service'
 import { CLOSING_JOURNAL } from '@/lib/accounting/fiscal-year-closure/constants'
 import { isOpeningJournal } from '@/lib/fec/format'
 import { getApproval } from '@/lib/approval/get-approval.service'
@@ -174,7 +177,7 @@ export interface AnnexeView {
 export async function loadAnnexe(companyId: string, fiscalYearId: string, context: AnnexeContext): Promise<AnnexeView> {
   const fy = await ownedFiscalYear(companyId, fiscalYearId)
   const [company, accounts, fixedAssets, register, methods, changes, row] = await Promise.all([
-    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true, siren: true, totalShares: true, shareNominalValue: true, shareCapital: true, corporateTaxRegime: true, activityCode: true, legalType: true } }),
+    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { name: true, siren: true, totalShares: true, shareNominalValue: true, shareCapital: true, corporateTaxRegime: true, activityCode: true, legalType: true, worshipRegime: true } }),
     loadAccountYears(companyId, fy.id),
     getFixedAssetMovements(companyId, fy.id),
     registerSummary(companyId, fy.endDate),
@@ -232,6 +235,7 @@ export async function loadAnnexe(companyId: string, fiscalYearId: string, contex
     legalType: company.legalType,
     dedicatedFunds: association ? await loadDedicatedFunds(companyId, fy.id) : null,
     volunteerContributions: association ? buildVolunteerContributions(accounts.map((a) => ({ code: a.code, debitCents: a.debitCents, creditCents: a.creditCents }))) : null,
+    foreignResources: keepsForeignResources(company) ? (await listForeignResources(companyId, { fiscalYearId: fy.id })).report : null,
   }
   return {
     company: { name: company.name, siren: company.siren },

@@ -77,6 +77,8 @@ export const AnnexeDetailsSchema = z.object({
   otherInformation: text(6000),
   /** How an association counts, quantifies and values its contributions volontaires en nature (ANC 2018-06 art. 431-10); no "Néant": asked once there are 86 / 87 amounts. */
   volunteerContributionMethods: text(6000).default(null),
+  /** An association with a worship regime states it received nothing from abroad in the year (ANC 2018-06 art. 434-1); read only while no record counts. */
+  foreignResourcesNone: z.boolean().default(false),
   /** Commitments off the balance sheet (PCG art. 836-1 to 836-5, 811-7 for a micro-entreprise). */
   commitments: z
     .object({ none: z.boolean().default(false), items: z.array(Commitment).max(50, '50 engagements au maximum').default([]) })

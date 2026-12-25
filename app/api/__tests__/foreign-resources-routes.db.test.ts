@@ -29,6 +29,7 @@ let item: Record<string, Handler>
 let entries: Record<string, Handler>
 let lifecycle: typeof import('@/lib/accounting/services/entry-lifecycle.service')
 let fiscalYears: typeof import('@/lib/accounting/delete-fiscal-year.service')
+let entryList: typeof import('@/lib/accounting/services/list-entries.service')
 
 const USERS = {
   accountant: { id: 'u-acc', email: 'acc@test.local', name: 'Comptable', role: 'user' },
@@ -127,6 +128,7 @@ describe.skipIf(!available)('foreign resources routes (PostgreSQL)', () => {
     entries = await import('@/app/api/entries/[id]/route')
     lifecycle = await import('@/lib/accounting/services/entry-lifecycle.service')
     fiscalYears = await import('@/lib/accounting/delete-fiscal-year.service')
+    entryList = await import('@/lib/accounting/services/list-entries.service')
   }, 60_000)
 
   beforeEach(async () => {
@@ -481,6 +483,20 @@ describe.skipIf(!available)('foreign resources routes (PostgreSQL)', () => {
   })
 
   describe('records and their year or entry', () => {
+    it('lists each entry with the number of records it carries', async () => {
+      const bare = await newEntry(asso, year, '2', 500)
+      await created(gift({ amount: 100 }))
+      await created(gift({ amount: 200 }))
+      await created(lending())
+
+      const { entries: listed } = await entryList.listEntries({ companyId: asso })
+
+      expect(Object.fromEntries(listed.map((e) => [e.id, e]))).toMatchObject({
+        [entry]: { _count: { foreignResources: 2 } },
+        [bare]: { _count: { foreignResources: 0 } },
+      })
+    })
+
     it('deletes the records of a draft entry with it', async () => {
       await created(gift())
       const kept = await created(lending())

@@ -195,8 +195,8 @@ describe.skipIf(!available)('HelloAsso sync', () => {
     const TWELVE_MONTHS_BEFORE_CUTOVER = '2025-01-01'
 
     /** HelloAsso filtering on the payment date; `down` makes it answer 503. Records the first day each read asks for. */
-    function stubPeriod() {
-      const api = { down: false, from: [] as string[] }
+    function stubPeriod(...payments: Array<{ date: string }>) {
+      const api = { down: false, from: [] as string[], payments: payments.length > 0 ? payments : [oldPayment] }
       vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
         const url = new URL(String(input))
         if (url.pathname === '/oauth2/token') return Response.json({ access_token: 'token', expires_in: 1800 })
@@ -204,10 +204,17 @@ describe.skipIf(!available)('HelloAsso sync', () => {
         const first = !url.searchParams.has('continuationToken')
         const from = url.searchParams.get('from')!
         if (first) api.from.push(from.slice(0, 10))
-        const data = first && Date.parse(oldPayment.date) >= Date.parse(from) ? [oldPayment] : []
+        const data = first ? api.payments.filter((payment) => Date.parse(payment.date) >= Date.parse(from)) : []
         return Response.json({ data, pagination: { continuationToken: 'next' } })
       })
       return api
+    }
+
+    /** A sync run on `day`. */
+    const syncOn = (day: string) => {
+      const now = new Date(`${day}T08:00:00Z`)
+      vi.setSystemTime(now)
+      return syncIntegration(ids.integration, process.env.ENCRYPTION_KEY!, undefined, { now })
     }
 
     /** The first day the last read of operations asked for. */
@@ -216,9 +223,6 @@ describe.skipIf(!available)('HelloAsso sync', () => {
       await syncIntegration(ids.integration, process.env.ENCRYPTION_KEY!, ['BANKING_TRANSACTIONS' as never], { now: NOW })
       return api.from.at(-1)
     }
-
-    const account = () =>
-      prisma.bankAccount.findFirstOrThrow({ where: { bankConnection: { companyId: ids.company } }, select: { id: true, lastSyncedAt: true } })
 
     it('reads from 12 months before the cutover at the first sync, and stores a payment made 100 days before it', async () => {
       const api = stubPeriod()
@@ -241,14 +245,37 @@ describe.skipIf(!available)('HelloAsso sync', () => {
       expect(await operationsReadFrom(api)).toBe('2025-06-30')
     })
 
-    it('never starts later than the last successful sync of the account', async () => {
+    it('reads from 12 months before the last successful read, which a failed sync does not move', async () => {
       const api = stubPeriod()
-      await sync()
-      await prisma.bankAccount.update({ where: { id: (await account()).id }, data: { lastSyncedAt: new Date('2025-03-12T09:00:00Z') } })
-      // The attempts since failed: the integration was synced yesterday, the account was not
-      await prisma.integration.update({ where: { id: ids.integration }, data: { lastSyncAt: new Date('2026-06-29T08:00:00Z') } })
+      expect((await syncOn('2026-06-30')).errors).toEqual([])
+      api.down = true
+      expect((await syncOn('2026-09-01')).success).toBe(false)
+      api.down = false
+      api.from.length = 0
 
-      expect(await operationsReadFrom(api)).toBe('2025-03-12')
+      expect((await syncOn('2027-10-01')).errors).toEqual([])
+
+      expect(api.from.at(-1)).toBe('2025-06-30')
+    })
+
+    it('stores the refund made during a pause of the sync, of a payment dated more than 12 months before the next one', async () => {
+      const payment = { ...donationAndMembership, id: 906, date: '2025-07-10T12:00:00+02:00', items: [{ id: 61, type: 'Donation', shareAmount: 3000 }] }
+      const api = stubPeriod(payment)
+      expect((await syncOn('2026-06-01')).errors).toEqual([])
+      api.payments = [
+        {
+          ...payment,
+          state: 'Refunded',
+          refundOperations: [{ id: 7001, amount: 3000, status: 'Processed', meta: { createdAt: '2026-06-20T10:00:00+02:00' } }],
+        } as typeof payment,
+      ]
+
+      expect((await syncOn('2026-07-15')).errors).toEqual([])
+
+      expect((await storedLines()).map((l) => [l.externalTransactionId, Number(l.amount), l.side, l.operationType])).toEqual([
+        ['906:61', 30, 'credit', 'helloasso.donation'],
+        ['refund:7001:61', 30, 'debit', 'helloasso.refund'],
+      ])
     })
   })
 })

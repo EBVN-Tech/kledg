@@ -11,6 +11,7 @@
  */
 
 import { z } from 'zod'
+import type { BankingProvider } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { handleError } from '@/lib/accounting/errors'
 import { idList } from '@/lib/api/zod-fields'
@@ -32,7 +33,7 @@ export interface BulkOutcome {
   errors: Array<{ transactionId: string; error: string }>
 }
 
-type Owned = { id: string; reconciled: boolean }
+type Owned = { id: string; reconciled: boolean; bankAccount: { bankConnection: { provider: BankingProvider } } }
 
 /**
  * Runs `action` on each transaction of the company, in the given order. An
@@ -50,7 +51,7 @@ async function forEachOwned(
     (
       await prisma.bankTransaction.findMany({
         where: { id: { in: transactionIds }, ...transactionOfCompany(companyId) },
-        select: { id: true, reconciled: true },
+        select: { id: true, reconciled: true, bankAccount: { select: { bankConnection: { select: { provider: true } } } } },
       })
     ).map((t) => [t.id, t]),
   )
@@ -77,17 +78,27 @@ async function forEachOwned(
 export const RECONCILED_DELETE_MESSAGE =
   "Transaction rapprochée\u00a0: annulez d'abord le rapprochement. Supprimée, elle reviendrait à la prochaine synchronisation ou au prochain import et serait comptabilisée une seconde fois."
 
+export const HELLOASSO_DELETE_MESSAGE =
+  'Ligne HelloAsso\u00a0: supprimée, elle reviendrait à la prochaine synchronisation. Si le paiement est déjà comptabilisé, rapprochez-la avec son écriture ou marquez-la rapprochée sans écriture.'
+
 /**
  * Deletes unreconciled transactions. A reconciled one is refused (#123): the
  * bank sync re-reads its last days and a statement can be imported again,
  * so the deleted line would come back, unreconciled, and be posted a second
- * time next to the entry it kept. The conditional delete makes a concurrent
- * reconciliation win.
+ * time next to the entry it kept. A HelloAsso line is refused even when
+ * unreconciled: its sync re-reads at least 12 months of payments, so an
+ * assignment rule could book again a donation the treasurer had typed by hand
+ * (one entry per payment, PCG art. 1031-2). The conditional delete makes a
+ * concurrent reconciliation win.
  */
 export function deleteTransactions(companyId: string, transactionIds: string[]): Promise<BulkOutcome> {
-  return forEachOwned(companyId, transactionIds, 'delete', async ({ id, reconciled }) => {
+  return forEachOwned(companyId, transactionIds, 'delete', async ({ id, reconciled, bankAccount }) => {
+    // First: undoing the reconciliation, as the next message asks, would delete its draft for nothing
+    if (bankAccount.bankConnection.provider === 'HELLOASSO') return HELLOASSO_DELETE_MESSAGE
     if (reconciled) return RECONCILED_DELETE_MESSAGE
-    const { count } = await prisma.bankTransaction.deleteMany({ where: { id, reconciled: false } })
+    const { count } = await prisma.bankTransaction.deleteMany({
+      where: { id, reconciled: false, bankAccount: { bankConnection: { provider: { not: 'HELLOASSO' } } } },
+    })
     if (count === 0) return RECONCILED_DELETE_MESSAGE
   })
 }

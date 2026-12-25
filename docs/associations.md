@@ -74,7 +74,7 @@ L'affectation du résultat n'est plus refusée : un excédent va aux réserves p
 
 ## Échéances
 
-Le moteur d'échéances (`lib/deadlines/engine.ts`) ne crée pour une association ni approbation des comptes, ni dépôt au greffe, ni acomptes et solde d'IS, ni liasse : l'association n'est pas dans l'ensemble des formes qui déposent leurs comptes (`ACCOUNTS_FILING_FORMS`) et n'a pas de régime d'IS. Un test le verrouille, assujettie ou non (`lib/deadlines/__tests__/engine.test.ts`, bloc `association`). Les autres échéances (CFE, par exemple) restent. Détail : [echeances.md](echeances.md).
+Le moteur d'échéances (`lib/deadlines/engine.ts`) ne crée pour une association ni approbation des comptes, ni dépôt au greffe, ni acomptes et solde d'IS, ni liasse : `approvalDeadlineFormOf` ne lui donne aucune forme de société qui dépose ses comptes et n'a pas de régime d'IS. Un test le verrouille, assujettie ou non (`lib/deadlines/__tests__/engine.test.ts`, bloc `association`). Les autres échéances (CFE, par exemple) restent. Le jour de dépôt de la CA3 est le 24, celui des redevables qui ne sont pas des sociétés (CIBS art. A161-29, `lib/deadlines/vat-filing-day.ts`). Détail : [echeances.md](echeances.md).
 
 ## Vocabulaire
 
@@ -173,6 +173,8 @@ Limites : une association créée avant ces règles n'en reçoit pas (pas de mig
 - Loi du 9 décembre 1905, art. 21 ; loi du 2 janvier 1907, art. 4 et 4-1 ; règlement ANC n° 2018-06, art. 434-1 (ajouté par le règlement ANC n° 2022-04), 531-1 et 531-2 : régime de culte.
 - Règlement ANC n° 2018-06 (Recueil des normes comptables, secteur non lucratif, version du 1er janvier 2026) : art. 111-2 (renvoi au PCG), 131-3 (résultat : excédent, déficit), 320-1 et 320-2 (plan de comptes, dont 75411 « Dons manuels »), 331-3 (fonds propres, réserves pour projet de l'entité), 410-2 (structure des états, subdivisions), 421-1 (bilan), 422-1 (compte de résultat).
 - Règlement ANC n° 2018-06, fonds dédiés et contributions volontaires en nature : art. 132-1 à 132-4 (report en fonds dédiés, ressources concernées, reprise, transferts), 211-1 à 211-4 (contributions volontaires en nature, comptes 86 et 87, deux totaux égaux), 422-1 (bloc du compte de résultat), 431-6 (tableau de variation des fonds dédiés), 431-10 (modalités de recensement, de quantification et de valorisation).
+- C. com. art. R123-237 : les mentions des papiers d'affaires obligent les personnes immatriculées au RCS, pas une association (`lib/legal-mentions/mentions.ts`).
+- CIBS art. A161-29 : jour de dépôt de la déclaration de TVA.
 - Loi du 1er juillet 1901, art. 1 : but non lucratif, pas de partage de bénéfices.
 - Règlement ANC n° 2014-03, art. 932-1 : plan de comptes du PCG, dont la surcouche s'écarte.
 

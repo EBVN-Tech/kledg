@@ -59,7 +59,9 @@ site, mots ou initiales de la forme (« société par actions simplifiées »,
 les mots de l'article), capital exigé et arrondi à l'euro inférieur
 permis, mot « RCS ». Une SELARL ou une SELAS suit les règles de son modèle
 commercial (SARL, SAS) avec son propre sigle, une SCI n'a pas de mention
-de forme exigée. `lib/legal-mentions/law-missing.ts` ne garde que les
+de forme exigée. Une association loi 1901 n'est pas immatriculée au RCS :
+Kledg ne lui demande ni RCS, ni capital, ni SIREN, et affiche
+« Association » et son SIREN quand elle en a un. `lib/legal-mentions/law-missing.ts` ne garde que les
 articles cités en plus (D123-235, 242 nonies A) : plus rien n'y est
 provisoire.
 

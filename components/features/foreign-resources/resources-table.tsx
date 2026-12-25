@@ -48,7 +48,7 @@ function RowActions({ resource, entryHref, actions }: RowProps) {
           <Button variant="ghost" size="icon-sm" aria-label={edit} title={edit} data-edit-resource={resource.id} onClick={(e) => actions.edit(resource, e.currentTarget)}>
             <Pencil aria-hidden />
           </Button>
-          <Button variant="ghost" size="icon-sm" aria-label={remove} title={remove} onClick={(e) => actions.remove(resource, e.currentTarget)}>
+          <Button variant="ghost" size="icon-sm" className="hover:text-destructive" aria-label={remove} title={remove} onClick={(e) => actions.remove(resource, e.currentTarget)}>
             <Trash2 aria-hidden />
           </Button>
         </>

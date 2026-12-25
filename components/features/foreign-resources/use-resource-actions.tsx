@@ -39,6 +39,7 @@ export function useResourceActions({ companyId, fiscalYear, entryLeftCents, relo
   /** What had opened the dialog or the confirmation, found again after a reload. */
   const opener = React.useRef<() => HTMLElement | null>(() => null)
   const savedId = React.useRef<string | null>(null)
+  const removed = React.useRef(false)
   const focusAfterRemoval = React.useRef<HTMLElement | null>(null)
 
   const returnFocus = React.useCallback(() => {
@@ -46,12 +47,20 @@ export function useResourceActions({ companyId, fiscalYear, entryLeftCents, relo
   }, [addButton])
 
   // Reloading after a save can take the focused button away (the row moved under another State, the empty
-  // state is gone) or disable it (nothing left on the entry): the saved row takes the focus then
+  // state is gone) or disable it (nothing left on the entry): the saved row takes the focus then.
+  // After a removal the add button takes it, once the reload has enabled it again.
   React.useEffect(() => {
     const id = savedId.current
-    if (id === null) return
+    const afterRemoval = removed.current
+    if (id === null && !afterRemoval) return
     savedId.current = null
+    removed.current = false
     const focused = document.activeElement
+    if (afterRemoval) {
+      // The confirmation may still be closing around the focus
+      if (focused === document.body || focused?.closest('[role="alertdialog"]')) addButton.current?.focus()
+      return
+    }
     if (focused !== document.body && !focused?.matches(':disabled')) return
     const row = document.querySelector<HTMLElement>(`[data-edit-resource="${id}"]`)
     if (focused !== document.body || addButton.current?.disabled) row?.focus()
@@ -98,6 +107,7 @@ export function useResourceActions({ companyId, fiscalYear, entryLeftCents, relo
       await sendJson(`/api/foreign-resources/${resource.id}`, 'DELETE', undefined, REMOVE_FALLBACK)
       toast.success("Ressource de l'étranger supprimée")
       closeRemoval(addButton.current)
+      removed.current = true
       reload()
     } catch (e) {
       setRemoveError(failureMessage(e, REMOVE_FALLBACK))

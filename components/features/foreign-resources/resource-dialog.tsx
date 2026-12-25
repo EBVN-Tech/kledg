@@ -92,6 +92,8 @@ export function ResourceDialog({ companyId, fiscalYear, request, open, onOpenCha
   const { record, entry, maxCents } = request
   const [start] = React.useState(() => initialValues(record, request.prefill))
   const [values, setValues] = React.useState<ResourceValues>(start)
+  /** « Non précisé » was picked: sent as no payment method, but shown as the choice. */
+  const [unspecified, setUnspecified] = React.useState(false)
   const [typed, setTyped] = React.useState<TypedErrors>({})
   const [submitted, setSubmitted] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
@@ -269,8 +271,11 @@ export function ResourceDialog({ companyId, fiscalYear, request, open, onOpenCha
                 <div data-field="paymentMethod">
                   <Field label="Mode de paiement" htmlFor="foreign-resource-payment" optional={equity} error={errors.paymentMethod}>
                     <Select
-                      value={values.paymentMethod ?? ''}
-                      onValueChange={(picked) => set({ paymentMethod: PAYMENT_METHODS.find((m) => m === picked) ?? null })}
+                      value={values.paymentMethod ?? (equity && unspecified ? UNSPECIFIED : '')}
+                      onValueChange={(picked) => {
+                        setUnspecified(picked === UNSPECIFIED)
+                        set({ paymentMethod: PAYMENT_METHODS.find((m) => m === picked) ?? null })
+                      }}
                       disabled={saving}
                     >
                       <SelectTrigger

@@ -31,6 +31,7 @@ type Handler = (request: Request) => Promise<Response>
 let prisma: Prisma
 let connectRoute: Handler
 let refreshCompany: typeof import('@/lib/tasks/refresh-company').refreshCompany
+let createEntry: typeof import('@/lib/accounting/services/entry-lifecycle.service').createEntry
 let validateEntries: typeof import('@/lib/accounting/services/entry-lifecycle.service').validateEntries
 let letterLines: typeof import('@/lib/lettering/lettering.service').letterLines
 let unletterCode: typeof import('@/lib/lettering/lettering.service').unletterCode
@@ -190,6 +191,72 @@ async function letteredThenRefundedAgain() {
   await validateDrafts()
 }
 
+/** The treasurer types the 2027 opening entry (à-nouveaux) of `euros` on 467100, validates it, and gets its 467100 line. */
+async function openingLine(euros: number) {
+  const companyId = association.company
+  const journal = await prisma.journal.upsert({
+    where: { companyId_code: { companyId, code: 'AN' } },
+    create: { companyId, code: 'AN', label: 'À-nouveaux' },
+    update: {},
+  })
+  const accounts = await prisma.account.findMany({ where: { fiscalYearId: association.years[2027], code: { in: ['467100', '512000'] } } })
+  const accountId = (code: string) => accounts.find((account) => account.code === code)!.id
+  const entry = await createEntry({
+    companyId,
+    journalId: journal.id,
+    date: '2027-01-01',
+    description: 'À-nouveaux',
+    lines: [
+      { accountId: accountId('467100'), debit: euros, credit: 0 },
+      { accountId: accountId('512000'), debit: 0, credit: euros },
+    ],
+  })
+  expect((await validateEntries(companyId, [entry.id])).errors).toEqual([])
+  return prisma.entryLine.findFirstOrThrow({ where: { accountingEntryId: entry.id, accountId: accountId('467100') } })
+}
+
+/** The treasurer letters by hand an opening entry of `euros` with the 467100 lines of these lines of the HelloAsso account. */
+async function letterWithOpening(euros: number, ...externalTransactionIds: string[]) {
+  const opening = await openingLine(euros)
+  const { lineIds } = await claimLinesOf(...externalTransactionIds)
+  await letterLines(association.company, { accountId: opening.accountId, lineIds: [opening.id, ...lineIds] })
+}
+
+/** The externalTransactionId of the transfer received on `day`. */
+const transferId = (day: string) => `${day}:${PAYOUT_LABEL}`
+
+/** It is 15 January 2027: both years are open. */
+async function inJanuary2027() {
+  vi.setSystemTime(new Date('2027-01-15T08:00:00Z'))
+  await addFiscalYear(prisma, association, 2027)
+}
+
+/** A donation of `euros` of 20 December 2026, paid out on 30 December. */
+const donationOf2026 = (id: number, euros: number, payoutId: number) =>
+  donation(id, euros, payoutId, '2026-12-30', { date: '2026-12-20T12:00:00+01:00' })
+
+/** A donation of `euros` of 2 January 2027, paid out on 5 January. */
+const donationOf2027 = (id: number, euros: number, payoutId: number) =>
+  donation(id, euros, payoutId, '2027-01-05', { date: '2027-01-02T12:00:00+01:00' })
+
+/** The 320 € payout of 30 December 2026, its transfer received in 2027, every entry validated. */
+async function paidIn2026ReceivedIn2027(...transferDays: string[]) {
+  await inJanuary2027()
+  exports = { 9001: [exportRow(801, 320)] }
+  for (const day of transferDays) await transfer(320, day)
+  await booked([donationOf2026(801, 320, 9001)])
+  await refresh()
+}
+
+/** The 320 € payout of 5 January 2027: 200 € of 2026, 120 € of 2027, received on 7 January, every entry validated. */
+async function paidOutOfBothYears() {
+  await inJanuary2027()
+  exports = { 9001: [exportRow(801, 200), exportRow(802, 120)] }
+  await transfer(320, '2027-01-07')
+  await booked([donation(801, 200, 9001, '2027-01-05', { date: '2026-12-20T12:00:00+01:00' }), donationOf2027(802, 120, 9001)])
+  await refresh()
+}
+
 /** A payout of 10 June as listed. */
 const payout = (status: string, expected: number, booked: number, received: number | null, externalId = '9001', paidOn = '2026-06-10') => ({
   externalId,
@@ -258,7 +325,7 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
     ;({ prisma } = await import('@/lib/prisma'))
     connectRoute = (await import('@/app/api/integrations/route')).POST as Handler
     ;({ refreshCompany } = await import('@/lib/tasks/refresh-company'))
-    ;({ validateEntries } = await import('@/lib/accounting/services/entry-lifecycle.service'))
+    ;({ createEntry, validateEntries } = await import('@/lib/accounting/services/entry-lifecycle.service'))
     ;({ letterLines, unletterCode } = await import('@/lib/lettering/lettering.service'))
     payoutsRoute = (await import('@/app/api/banking/helloasso/payouts/route')).GET as Handler
     reconcileRoute = (await import('@/app/api/transactions/[id]/reconcile/route')).POST
@@ -662,6 +729,30 @@ describe.skipIf(!available)('HelloAsso payout lettering', () => {
 
     expect((await listed()).map((listedPayout) => listedPayout.status)).toEqual(['to_check', 'to_check'])
     expect(await letteredGroups()).toEqual([])
+  })
+
+  it('returns as lettered a payout of 2026 whose 2027 transfer is lettered by hand with the opening entry', async () => {
+    await paidIn2026ReceivedIn2027('2027-01-05')
+    expect(await listed()).toEqual([payout('cross_year', 320, 320, 320, '9001', '2026-12-30')])
+    await letterWithOpening(320, transferId('2027-01-05'))
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320, '9001', '2026-12-30')])
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320, '9001', '2026-12-30')])
+    expect(await letteredGroups()).toEqual([[-320, 320]])
+  })
+
+  it('returns as lettered a payout of both years lettered by hand: opening entry, payment of 2027 and transfer', async () => {
+    await paidOutOfBothYears()
+    expect(await listed()).toEqual([payout('cross_year', 320, 320, 320, '9001', '2027-01-05')])
+    await letterWithOpening(200, '802:8020', transferId('2027-01-07'))
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320, '9001', '2027-01-05')])
+
+    await refresh()
+
+    expect(await listed()).toEqual([payout('lettered', 320, 320, 320, '9001', '2027-01-05')])
+    expect(await letteredGroups()).toEqual([[-320, 120, 200]])
   })
 
   it('lists the 100 most recent payouts at most', async () => {

@@ -1,9 +1,9 @@
 /**
  * Table foreign_resources (migration 20270129090000_foreign_resources): the
  * database holds the closed lists, a country of two letters, an amount above
- * 0, a fiscal year of the same company, and the records of an entry against
- * its lines, whatever writes to it. Its row level security is checked by
- * lib/rls/__tests__.
+ * 0 and a fiscal year of the same company, whatever writes to it, and refuses
+ * an edit of an entry that would leave its records behind. Its row level
+ * security is checked by lib/rls/__tests__.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'

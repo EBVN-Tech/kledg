@@ -142,6 +142,24 @@ describe('entry card', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /^Modifier/ })).toHaveFocus())
   })
 
+  it('moves the focus to « Ajouter » once removing the resource that used the whole entry enables it', async () => {
+    let answer = read(0, [GIFT])
+    serveList(() => answer)
+    serve((url, method) => {
+      if (method !== 'DELETE') return undefined
+      answer = read(50_000, [])
+      return new Response(null, { status: 204 })
+    })
+    card()
+    await title()
+    expect(addButton()).toBeDisabled()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /^Supprimer/ }))
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Supprimer' }))
+    await waitFor(() => expect(addButton()).toBeEnabled())
+    await waitFor(() => expect(addButton()).toHaveFocus())
+  })
+
   it('reads again when the entry is validated', async () => {
     let answer = read(30_000, [{ ...DRAFT_GIFT, entry: { id: 'e1', number: 'BR-7', status: 'draft' as const, reversed: false } }])
     serveList(() => answer)

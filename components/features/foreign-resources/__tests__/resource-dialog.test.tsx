@@ -123,6 +123,23 @@ describe('what the dialog starts with', () => {
   })
 })
 
+describe('payment method of own funds', () => {
+  it('keeps « Non précisé » shown in the closed list once chosen, and drops it when another method is picked', async () => {
+    const { user } = open(FROM_ENTRY)
+    await choose('Nature', 'Apport en fonds propres avec ou sans droit de reprise')
+    const list = () => within(dialog()).getByRole('combobox', { name: /^Mode de paiement/ })
+    const pick = async (option: string) => {
+      await user.click(list())
+      await user.click(await screen.findByRole('option', { name: option }))
+    }
+    expect(plain(list().textContent)).toBe('Choisir un mode de paiement')
+    await pick('Non précisé')
+    expect(plain(list().textContent)).toBe('Non précisé')
+    await pick('Chèque')
+    expect(plain(list().textContent)).toBe('Chèque')
+  })
+})
+
 describe('States offered', () => {
   const offered = async (kind: string | null) => {
     open(FROM_PAGE)

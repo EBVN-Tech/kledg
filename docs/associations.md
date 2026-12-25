@@ -27,7 +27,7 @@ Limite : un RNA déjà enregistré n'est pas effacé quand la forme quitte `ASSO
 
 Les deux régimes tiennent l'état séparé des avantages et ressources provenant de l'étranger (loi de 1905 art. 21, loi de 1907 art. 4 et 4-1, règlement ANC 2018-06 art. 434-1, ajouté par le règlement ANC 2022-04). Seul le régime de 1907 présente séparément les activités cultuelles (ANC 2018-06 art. 531-1 et 531-2).
 
-Les ressources reçues de l'étranger s'enregistrent par l'API ([ressources-etrangeres.md](ressources-etrangeres.md)). Limites : l'interface ne les saisit pas encore et l'annexe ne porte pas encore l'état séparé. Il ne présente pas séparément les activités cultuelles d'une association du régime de 1907 (la page Informations le dit). Le régime d'Alsace-Moselle (code civil local art. 79-V) n'est pas géré.
+Les ressources reçues de l'étranger s'enregistrent par l'API ([ressources-etrangeres.md](ressources-etrangeres.md)). Limites : l'interface ne les saisit pas encore et l'annexe ne porte pas encore l'état séparé. Kledg ne présente pas séparément les activités cultuelles d'une association du régime de 1907 (la page Informations le dit). Le régime d'Alsace-Moselle (code civil local art. 79-V) n'est pas géré.
 
 ## Assujettissement à la TVA
 

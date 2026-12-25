@@ -137,6 +137,7 @@ export const DEFINER_TRIGGER_FUNCTIONS: readonly string[] = [
   'kledg_rls_bank_account_moved',
   'kledg_rls_bank_connection_moved',
   'kledg_lock_closed_year_adjustments',
+  'kledg_check_foreign_resources',
 ]
 
 const TABLE_REFERENCE = /\b(?:FROM|JOIN|INTO|UPDATE)\s+((?:"public"\.)?"[^"]+"|[\w.]+|\()/gi

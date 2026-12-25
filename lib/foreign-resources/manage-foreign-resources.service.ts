@@ -4,9 +4,11 @@
  * can be completed after the entry is validated or the year closed: the table
  * is apart from the books and never changes them.
  *
- * Invariant owned here: the amounts recorded on one entry never exceed its
- * total debit. The entry row is locked before they are summed, so two writes
- * on one entry wait for each other and its lines cannot change meanwhile.
+ * The amounts recorded on one entry never exceed its total debit, and they are
+ * of its fiscal year. Here when a record is written: the entry row is locked
+ * before they are summed, so two writes on one entry wait for each other. When
+ * the entry itself is edited, by a trigger of the database (migration
+ * 20270129090000_foreign_resources), which locks the same row.
  */
 
 import { z } from 'zod'
@@ -132,13 +134,24 @@ export async function createForeignResource(companyId: string, userId: string, i
   }, TX_OPTIONS)
 }
 
+/**
+ * The record about to change, held until commit: a second change of it waits,
+ * then reads what the first wrote. An advisory lock and not the row, because
+ * deleting a draft locks the entry then its records, and a change locks the
+ * entry too: a row lock taken first here would deadlock with it.
+ */
+async function lockedRecord(tx: Prisma.TransactionClient, companyId: string, id: string): Promise<ForeignResource> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`kledg:foreign-resource:${id}`}))`
+  const row = await tx.foreignResource.findFirst({ where: { id, companyId } })
+  if (!row) throw new NotFoundError('Ressource introuvable')
+  return row
+}
+
 /** The fields not sent keep their value; the rules apply to the record as changed. */
 export async function updateForeignResource(companyId: string, id: string, patch: ForeignResourcePatch): Promise<ForeignResourceRecord> {
   return prisma.$transaction(async (tx) => {
     await assertSubject(tx, companyId)
-    const current = await tx.foreignResource.findFirst({ where: { id, companyId } })
-    if (!current) throw new NotFoundError('Ressource introuvable')
-    const stored = toRecord(current)
+    const stored = toRecord(await lockedRecord(tx, companyId, id))
     const columns = await checkedColumns(tx, companyId, { ...stored, amount: centsToDecimal(stored.amountCents), ...patch }, id)
     const row = await tx.foreignResource.update({ where: { id, companyId }, data: columns })
     await audit(tx, 'FOREIGN_RESOURCE_UPDATE', 'Foreign resource changed', row)
@@ -149,8 +162,7 @@ export async function updateForeignResource(companyId: string, id: string, patch
 export async function deleteForeignResource(companyId: string, id: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await assertSubject(tx, companyId)
-    const current = await tx.foreignResource.findFirst({ where: { id, companyId } })
-    if (!current) throw new NotFoundError('Ressource introuvable')
+    const current = await lockedRecord(tx, companyId, id)
     await tx.foreignResource.delete({ where: { id, companyId } })
     await audit(tx, 'FOREIGN_RESOURCE_DELETE', 'Foreign resource removed', current)
   }, TX_OPTIONS)

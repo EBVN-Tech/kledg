@@ -3596,7 +3596,7 @@ model ForeignResource {
   date            DateTime  @db.Date
   /// Advantage in kind granted over a period.
   periodEnd       DateTime? @db.Date
-  /// Above 0 (check constraint); the amounts of one entry never exceed its debit (the service, under the entry's lock).
+  /// Above 0 (check constraint); the amounts of one entry never exceed its debit (the service when a record is written, a trigger when the entry is edited).
   amount          Decimal   @db.Decimal(15, 2)
   createdById     String?
   createdAt       DateTime  @default(now())

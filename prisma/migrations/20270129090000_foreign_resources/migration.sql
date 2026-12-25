@@ -60,3 +60,55 @@ CREATE POLICY "kledg_rls_select" ON "foreign_resources" FOR SELECT USING (((SELE
 CREATE POLICY "kledg_rls_insert" ON "foreign_resources" FOR INSERT WITH CHECK (((SELECT kledg_rls_unrestricted()) OR "companyId" = ANY ((SELECT kledg_rls_company_ids())::text[])));
 CREATE POLICY "kledg_rls_update" ON "foreign_resources" FOR UPDATE USING (((SELECT kledg_rls_unrestricted()) OR "companyId" = ANY ((SELECT kledg_rls_company_ids())::text[]))) WITH CHECK (((SELECT kledg_rls_unrestricted()) OR "companyId" = ANY ((SELECT kledg_rls_company_ids())::text[])));
 CREATE POLICY "kledg_rls_delete" ON "foreign_resources" FOR DELETE USING (((SELECT kledg_rls_unrestricted()) OR "companyId" = ANY ((SELECT kledg_rls_company_ids())::text[])));
+
+-- The records of an entry stay true when the entry changes, whatever writes it
+-- (a draft edited by a route, an assistant or a rule): their amounts never
+-- exceed its total debit and they are of its fiscal year. Checked at commit,
+-- since an edit deletes the lines of a draft before writing the new ones; only
+-- deleting or lowering a line, or moving the entry, can break it. The entry row
+-- is locked first, like the service that records a resource, so neither misses
+-- what the other is writing.
+CREATE FUNCTION kledg_check_foreign_resources() RETURNS trigger
+SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  entry_id text;
+  entry_year text;
+  total_debit numeric;
+  recorded numeric;
+BEGIN
+  IF TG_TABLE_NAME = 'entry_lines' THEN
+    entry_id := OLD."accountingEntryId";
+  ELSE
+    entry_id := NEW."id";
+  END IF;
+
+  SELECT "fiscalYearId" INTO entry_year FROM "accounting_entries" WHERE "id" = entry_id FOR NO KEY UPDATE;
+  IF NOT FOUND THEN
+    RETURN NULL; -- deleted with its records
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM "foreign_resources" WHERE "entryId" = entry_id AND "fiscalYearId" <> entry_year) THEN
+    RAISE EXCEPTION 'KLEDG_INVALID_ENTRY: des ressources de l''étranger d''un autre exercice sont enregistrées sur cette écriture : supprimez-les avant de changer d''exercice'
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT COALESCE(SUM("amount"), 0) INTO recorded FROM "foreign_resources" WHERE "entryId" = entry_id;
+  SELECT COALESCE(SUM("debit"), 0) INTO total_debit FROM "entry_lines" WHERE "accountingEntryId" = entry_id;
+  IF recorded > total_debit THEN
+    RAISE EXCEPTION 'KLEDG_INVALID_ENTRY: des ressources de l''étranger sont enregistrées sur cette écriture pour % €, plus que son total au débit (% €) : modifiez-les ou supprimez-les d''abord',
+      replace(to_char(recorded, 'FM9999999999990.00'), '.', ','), replace(to_char(total_debit, 'FM9999999999990.00'), '.', ',')
+      USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER "entry_lines_foreign_resources_check"
+  AFTER DELETE OR UPDATE OF "debit", "accountingEntryId" ON "entry_lines"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION kledg_check_foreign_resources();
+
+CREATE CONSTRAINT TRIGGER "accounting_entries_foreign_resources_check"
+  AFTER UPDATE OF "fiscalYearId" ON "accounting_entries"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION kledg_check_foreign_resources();

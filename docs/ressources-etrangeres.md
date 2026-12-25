@@ -37,7 +37,9 @@ Les libellés français sont dans `lib/foreign-resources/kinds.ts`.
 - L'écriture est de la société et de l'exercice de la ressource.
 - Les montants enregistrés sur une écriture ne dépassent pas le total de son débit. La ligne de l'écriture est verrouillée avant la somme : deux enregistrements simultanés ne peuvent pas la dépasser ensemble.
 - L'enregistrement, la modification et la suppression restent possibles quand l'écriture est validée et quand l'exercice est clôturé : ils ne changent pas les comptes. Chacun écrit une ligne d'audit, avec les identifiants seulement.
-- Supprimer un brouillon supprime ses ressources. Un exercice qui porte une ressource ne se supprime pas.
+- Modifier un brouillon qui porte des ressources est refusé (400) quand son total au débit passerait sous leur montant, ou quand il changerait d'exercice : il faut d'abord modifier ou supprimer les ressources. La règle est tenue par le déclencheur `kledg_check_foreign_resources`, à la validation de la transaction, quel que soit le chemin de modification.
+- Deux modifications simultanées d'une ressource s'appliquent l'une après l'autre (verrou consultatif sur la ressource).
+- Supprimer un brouillon supprime ses ressources. Un exercice qui porte une ressource ne se supprime pas (409).
 
 ## État de l'année
 
@@ -54,7 +56,6 @@ Les libellés français sont dans `lib/foreign-resources/kinds.ts`.
 
 ## Limites
 
-- Une écriture en brouillon dont le montant diminue, ou qui change d'exercice, garde ses ressources : la règle est revérifiée à la prochaine modification de la ressource.
 - Retirer le régime de culte garde les ressources : elles se relisent et se modifient quand il est rétabli.
 - La déclaration en préfecture (loi de 1905 art. 19-3), la certification des comptes et les seuils ne sont pas gérés.
 - L'origine n'est jamais devinée depuis un libellé bancaire ou un IBAN.

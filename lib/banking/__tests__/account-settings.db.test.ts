@@ -185,7 +185,7 @@ describe.skipIf(!available)('Banque page settings', () => {
   })
 
   describe('HelloAsso account', () => {
-    const REFUSAL = 'Le compte comptable de HelloAsso ne se change pas : les paiements et les versements HelloAsso y sont comptabilisés.'
+    const REFUSAL = 'Le compte comptable de HelloAsso ne se change pas\u00a0: les paiements et les versements HelloAsso y sont comptabilisés.'
     let accountId: string
 
     beforeEach(async () => {

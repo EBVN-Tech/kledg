@@ -195,7 +195,7 @@ export async function createManualAccount(companyId: string, input: ManualAccoun
 }
 
 const HELLOASSO_LEDGER_MESSAGE =
-  'Le compte comptable de HelloAsso ne se change pas : les paiements et les versements HelloAsso y sont comptabilisés.'
+  'Le compte comptable de HelloAsso ne se change pas\u00a0: les paiements et les versements HelloAsso y sont comptabilisés.'
 
 /**
  * Refuses an update of a bank account before anything is written. The route and

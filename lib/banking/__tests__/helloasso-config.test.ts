@@ -12,7 +12,7 @@ describe('organizationSlugFrom', () => {
     // A slug has no capital: a phone capitalises the first letter typed
     ['Les-Amis-du-Parc', 'les-amis-du-parc'],
     ['https://www.helloasso.com/associations/Les-Amis-du-Parc', 'les-amis-du-parc'],
-    // Not an address of an association page: left as typed, for the schema to refuse
+    // Not an address of an association page: only lowercased, for the schema to refuse
     ['https://www.helloasso.com/e/reunion', 'https://www.helloasso.com/e/reunion'],
     ['https://example.com/associations/les-amis', 'https://example.com/associations/les-amis'],
   ])('reads %s', (typed, slug) => {

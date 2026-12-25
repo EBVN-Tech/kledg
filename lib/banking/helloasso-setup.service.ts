@@ -11,7 +11,9 @@
  *    types on the account the treasurer chose, and no rule for a type without
  *    one. On a reconnection, the account chosen replaces the one of the rule.
  *
- * Both steps are idempotent: running them again creates nothing new.
+ * Both steps are idempotent: running them again creates nothing new. Both run
+ * in the transaction that creates the connection (connectHelloAsso,
+ * lib/integrations/create-integration.service.ts): it succeeds or fails whole.
  */
 
 import type { Prisma } from '@prisma/client'
@@ -19,7 +21,7 @@ import { ConflictError, ValidationError } from '@/lib/accounting/errors'
 import { todayParis } from '@/lib/accounting/entry-date'
 import { ensureAccounts } from '@/lib/accounting/fiscal-year-closure/ledger'
 import { prisma } from '@/lib/prisma'
-import { createRule, listRules, updateRule, type RuleWithDetails } from '@/lib/transactions/manage-rules.service'
+import { createRule, listRules, updateRuleInTx, type RuleWithDetails } from '@/lib/transactions/manage-rules.service'
 import { formatIsoDateFr, toIsoDateUtc } from '@/lib/utils/date'
 import { CUTOVER_AFTER_TODAY_MESSAGE, cutoverDateIn } from '@/lib/banking/providers/helloasso/config'
 import type { HelloAssoConnectionConfig } from '@/lib/integrations/create-integration.service'
@@ -103,28 +105,28 @@ export async function assertHelloAssoConnectable(tx: Prisma.TransactionClient, c
 /**
  * Creates the HelloAsso account in every open fiscal year and returns its
  * code, the first of 467100 to 467199 that no open year holds under another
- * name (null without an open fiscal year, or without a free code).
+ * name (null without an open fiscal year, or without a free code). Runs in
+ * `tx`, or in a transaction of its own.
  */
-export async function ensureHelloAssoLedgerAccount(companyId: string): Promise<string | null> {
-  const years = await prisma.fiscalYear.findMany({ where: { companyId, isClosed: false }, select: { id: true } })
+export async function ensureHelloAssoLedgerAccount(companyId: string, tx?: Prisma.TransactionClient): Promise<string | null> {
+  if (!tx) return prisma.$transaction((own) => ensureHelloAssoLedgerAccount(companyId, own))
+  const years = await tx.fiscalYear.findMany({ where: { companyId, isClosed: false }, select: { id: true } })
   if (years.length === 0) return null
-  const existing = await prisma.account.findMany({
+  const existing = await tx.account.findMany({
     where: { companyId, fiscalYearId: { in: years.map((y) => y.id) }, code: { startsWith: '4671' } },
     select: { code: true, label: true },
   })
   const taken = new Set(existing.filter((a) => a.label.trim().toLowerCase() !== LEDGER_LABEL.toLowerCase()).map((a) => a.code))
   const code = Array.from({ length: 100 }, (_, n) => `467${100 + n}`).find((candidate) => !taken.has(candidate))
   if (!code) return null
-  await prisma.$transaction(async (tx) => {
-    for (const year of years) await ensureAccounts(tx, companyId, year.id, [{ code, label: LEDGER_LABEL }])
-  })
+  for (const year of years) await ensureAccounts(tx, companyId, year.id, [{ code, label: LEDGER_LABEL }])
   return code
 }
 
 /** Puts `accountCode` on the only entry line of a rule, the rest of the rule unchanged. */
-async function setRuleAccount(companyId: string, rule: RuleWithDetails, accountCode: string): Promise<void> {
+async function setRuleAccount(tx: Prisma.TransactionClient, companyId: string, rule: RuleWithDetails, accountCode: string): Promise<void> {
   const [line] = rule.entryLines
-  await updateRule(companyId, rule.id, {
+  await updateRuleInTx(tx, companyId, rule.id, {
     description: rule.description,
     defaultVatAccountCode: rule.defaultVatAccountCode,
     conditions: rule.conditions,
@@ -140,8 +142,8 @@ async function setRuleAccount(companyId: string, rule: RuleWithDetails, accountC
  * with Kledg's name once no rule is on the type. Donations have no choice, so
  * their rule is never changed.
  */
-async function installHelloAssoRules(companyId: string, accounts: HelloAssoConnectionConfig['accounts']) {
-  const existing = await listRules(companyId)
+async function installHelloAssoRules(tx: Prisma.TransactionClient, companyId: string, accounts: HelloAssoConnectionConfig['accounts']) {
+  const existing = await listRules(companyId, tx)
   const added: string[] = []
   const kept: string[] = []
   const codes: Partial<Record<PaymentKind, string>> = { ...accounts, donation: DONATION_ACCOUNT }
@@ -162,7 +164,7 @@ async function installHelloAssoRules(companyId: string, accounts: HelloAssoConne
           { conditionType: 'operationType', operator: 'equals', value: operationType },
         ],
         entryLines: [{ accountCode, lineType: 'auto', amountType: 'full' }],
-      })
+      }, tx)
       added.push(name)
       continue
     }
@@ -170,13 +172,13 @@ async function installHelloAssoRules(companyId: string, accounts: HelloAssoConne
     const rule = ofType.find((r) => r.name === name) ?? (ofType.length === 1 ? ofType[0] : undefined)
     if (!rule) kept.push(...(ofType.length > 0 ? ofType.map((r) => r.name) : [name]))
     else if (rule.entryLines.length !== 1) kept.push(rule.name)
-    else if (rule.entryLines[0].accountCode !== accountCode) await setRuleAccount(companyId, rule, accountCode)
+    else if (rule.entryLines[0].accountCode !== accountCode) await setRuleAccount(tx, companyId, rule, accountCode)
   }
   return { added, kept }
 }
 
-/** Both steps, run once the HelloAsso connection is saved. */
-export async function setUpHelloAssoBooks(companyId: string, accounts: HelloAssoConnectionConfig['accounts']) {
-  const ledgerAccountCode = await ensureHelloAssoLedgerAccount(companyId)
-  return { ledgerAccountCode, rules: await installHelloAssoRules(companyId, accounts) }
+/** Both steps, in the transaction that saves the HelloAsso connection. */
+export async function setUpHelloAssoBooks(tx: Prisma.TransactionClient, companyId: string, accounts: HelloAssoConnectionConfig['accounts']) {
+  const ledgerAccountCode = await ensureHelloAssoLedgerAccount(companyId, tx)
+  return { ledgerAccountCode, rules: await installHelloAssoRules(tx, companyId, accounts) }
 }

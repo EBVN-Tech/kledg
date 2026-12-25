@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ConfirmDialog, DateDisplay, EmptyState, StatusBadge, type StatusTone } from '@/components/shared'
 import { BANK_PROVIDER_LABELS, BankProviderLogo } from './bank-provider-logo'
+import { HelloAssoCredentialsDialog } from './helloasso-credentials-dialog'
 import { QontoConnectDialog } from './qonto-connect-dialog'
 import { StripeConnectDialog } from './stripe-connect-dialog'
 import type { BankConnectionRow } from './types'
@@ -32,12 +33,19 @@ export function connectionStatus(connection: BankConnectionRow): { tone: StatusT
   return { tone: 'success', label: 'Connectée' }
 }
 
-/** Bank connections of the company (one per provider), with refresh, Qonto API key update and disconnect. */
+/** Providers whose API key is replaced from this panel, with the name of that action. */
+const KEY_UPDATE_LABELS: Record<string, string> = {
+  QONTO: 'Mettre à jour la clé API',
+  STRIPE: 'Mettre à jour la clé',
+  HELLOASSO: 'Mettre à jour les identifiants',
+}
+
+/** Bank connections of the company (one per provider), with refresh, API key update and disconnect. */
 export function ConnectionsPanel({ companyId, connections, loading, canManage, canRefresh, onChanged }: ConnectionsPanelProps) {
   const [refreshing, setRefreshing] = useState<string | null>(null)
   const [disconnecting, setDisconnecting] = useState<BankConnectionRow | null>(null)
   const [busy, setBusy] = useState(false)
-  /** Integration whose Qonto API key is being replaced. */
+  /** Integration whose API key is being replaced. */
   const [editingKey, setEditingKey] = useState<{ integrationId: string; provider: string } | null>(null)
 
   const refresh = async (connection: BankConnectionRow) => {
@@ -94,6 +102,7 @@ export function ConnectionsPanel({ companyId, connections, loading, canManage, c
               const status = connectionStatus(connection)
               const active = connection.provider !== 'MANUAL' && connection.status !== 'inactive' && connection.integration
               const label = BANK_PROVIDER_LABELS[connection.provider] ?? connection.provider
+              const keyUpdateLabel = KEY_UPDATE_LABELS[connection.provider]
               return (
                 <li key={connection.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <div className="min-w-0 space-y-1">
@@ -113,7 +122,7 @@ export function ConnectionsPanel({ companyId, connections, loading, canManage, c
                       <p className="text-destructive max-w-prose text-xs break-words">{connection.lastSyncError}</p>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {connection.integration?.status === 'pending' && connection.provider === 'REVOLUT' && canManage ? (
                       <Button asChild size="sm" variant="outline">
                         <Link href={`/${companyId}/banking/connect/revolut`}>Terminer la connexion</Link>
@@ -131,14 +140,14 @@ export function ConnectionsPanel({ companyId, connections, loading, canManage, c
                         Actualiser
                       </Button>
                     ) : null}
-                    {active && canManage && (connection.provider === 'QONTO' || connection.provider === 'STRIPE') && connection.integration ? (
+                    {active && canManage && keyUpdateLabel && connection.integration ? (
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => connection.integration && setEditingKey({ integrationId: connection.integration.id, provider: connection.provider })}
                       >
                         <KeyRound aria-hidden />
-                        {connection.provider === 'STRIPE' ? 'Mettre à jour la clé' : 'Mettre à jour la clé API'}
+                        {keyUpdateLabel}
                       </Button>
                     ) : null}
                     {active && canManage ? (
@@ -168,6 +177,15 @@ export function ConnectionsPanel({ companyId, connections, loading, canManage, c
         open={editingKey?.provider === 'QONTO'}
         onOpenChange={(open) => !open && setEditingKey(null)}
         onConnected={() => {
+          setEditingKey(null)
+          onChanged()
+        }}
+      />
+      <HelloAssoCredentialsDialog
+        integrationId={editingKey?.provider === 'HELLOASSO' ? editingKey.integrationId : undefined}
+        open={editingKey?.provider === 'HELLOASSO'}
+        onOpenChange={(open) => !open && setEditingKey(null)}
+        onSaved={() => {
           setEditingKey(null)
           onChanged()
         }}

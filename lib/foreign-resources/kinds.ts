@@ -88,6 +88,59 @@ const OVERSEAS_DEPARTMENTS = new Set(['GP', 'MQ', 'GF', 'RE', 'YT'])
  */
 const OTHER_OVERSEAS_TERRITORIES = new Set(['PF', 'NC', 'WF', 'PM', 'BL', 'MF', 'TF'])
 
+const FRANCE_IS_NOT_FOREIGN = "La France n'est pas un État étranger\u00a0: indiquez l'État du contributeur."
+const DEPARTMENT_IS_FRANCE = "Ce territoire fait partie de la France\u00a0: indiquez l'État étranger du contributeur."
+const TERRITORY_OF_THE_REPUBLIC =
+  "Ce territoire relève de la République française\u00a0: une collectivité publique ou une personne morale qui y est établie n'est pas étrangère."
+
+/**
+ * Why `country` cannot be the State of this contributor, null when it can. The
+ * State is the foreign State, the seat or the tax residence of the contributor
+ * (décret art. 3). Without a contributor yet, only France and its departments
+ * are refused: the form lists the States from this rule.
+ */
+export function refusedCountryMessage(country: string, contributorKind: ContributorKind | null): string | null {
+  if (country === 'FR') return FRANCE_IS_NOT_FOREIGN
+  if (OVERSEAS_DEPARTMENTS.has(country)) return DEPARTMENT_IS_FRANCE
+  if (contributorKind === null || contributorKind === 'natural_person') return null
+  return OTHER_OVERSEAS_TERRITORIES.has(country) ? TERRITORY_OF_THE_REPUBLIC : null
+}
+
+export type MentionRuleField = 'country' | 'entryId' | 'paymentMethod' | 'periodEnd'
+
+export interface PartialMentions {
+  country?: string | null
+  contributorKind?: ContributorKind | null
+  nature?: Nature | null
+  entryId?: string | null
+  paymentMethod?: PaymentMethod | null
+  date?: string | null
+  periodEnd?: string | null
+}
+
+/**
+ * The rules between the mentions, by field. A rule whose mentions are missing
+ * says nothing, so the form can show a refusal before the rest is filled.
+ */
+export function mentionRefusals(resource: PartialMentions): Partial<Record<MentionRuleField, string>> {
+  const refusals: Partial<Record<MentionRuleField, string>> = {}
+  const { country, contributorKind, nature, entryId, paymentMethod, date, periodEnd } = resource
+  const refusedCountry = country ? refusedCountryMessage(country, contributorKind ?? null) : null
+  if (refusedCountry) refusals.country = refusedCountry
+  if (!nature) return refusals
+  if (isCashNature(nature)) {
+    if (!entryId) refusals.entryId = "Une ressource en numéraire se rattache à son écriture\u00a0: choisissez l'écriture."
+    if (!paymentMethod) refusals.paymentMethod = "Indiquez le mode de paiement d'une ressource en numéraire."
+  }
+  if (isKindNature(nature)) {
+    if (paymentMethod) refusals.paymentMethod = "Un avantage en nature n'a pas de mode de paiement."
+    if (periodEnd && date && periodEnd < date) refusals.periodEnd = 'La fin de la période ne peut pas précéder la date de la ressource.'
+  } else if (periodEnd) {
+    refusals.periodEnd = 'Seul un avantage en nature a une fin de période.'
+  }
+  return refusals
+}
+
 const INVALID_AMOUNT = 'Saisissez un montant supérieur à zéro, avec deux décimales au maximum.'
 const INVALID_DATE = 'Date invalide\u00a0: utilisez le format AAAA-MM-JJ.'
 
@@ -108,9 +161,10 @@ export const ForeignResourceFields = z.object({
   country: z
     .string({ error: "Indiquez l'État du contributeur." })
     .refine(isCountryCode, { error: 'Pays inconnu\u00a0: indiquez le code ISO à deux lettres.', abort: true })
-    // The State is the foreign State, the seat or the tax residence of the contributor (décret art. 3)
-    .refine((code) => code !== 'FR', "La France n'est pas un État étranger\u00a0: indiquez l'État du contributeur.")
-    .refine((code) => !OVERSEAS_DEPARTMENTS.has(code), "Ce territoire fait partie de la France\u00a0: indiquez l'État étranger du contributeur."),
+    .superRefine((code, ctx) => {
+      const message = refusedCountryMessage(code, null)
+      if (message) ctx.addIssue({ code: 'custom', message })
+    }),
   contributorKind: z.enum(CONTRIBUTOR_KINDS, { error: 'Personnalité juridique inconnue.' }),
   nature: z.enum(NATURES, { error: 'Nature de la ressource inconnue.' }),
   channel: z.enum(CHANNELS, { error: 'Indiquez si la ressource est directe ou indirecte.' }),
@@ -121,21 +175,7 @@ export const ForeignResourceFields = z.object({
 })
 
 export const ForeignResourceSchema = ForeignResourceFields.superRefine((resource, ctx) => {
-  const refuse = (field: 'country' | 'entryId' | 'paymentMethod' | 'periodEnd', message: string) =>
-    ctx.addIssue({ code: 'custom', path: [field], message })
-  if (resource.contributorKind !== 'natural_person' && OTHER_OVERSEAS_TERRITORIES.has(resource.country)) {
-    refuse('country', "Ce territoire relève de la République française\u00a0: une collectivité publique ou une personne morale qui y est établie n'est pas étrangère.")
-  }
-  if (isCashNature(resource.nature)) {
-    if (!resource.entryId) refuse('entryId', "Une ressource en numéraire se rattache à son écriture\u00a0: choisissez l'écriture.")
-    if (!resource.paymentMethod) refuse('paymentMethod', "Indiquez le mode de paiement d'une ressource en numéraire.")
-  }
-  if (isKindNature(resource.nature)) {
-    if (resource.paymentMethod) refuse('paymentMethod', "Un avantage en nature n'a pas de mode de paiement.")
-    if (resource.periodEnd && resource.periodEnd < resource.date) refuse('periodEnd', 'La fin de la période ne peut pas précéder la date de la ressource.')
-  } else if (resource.periodEnd) {
-    refuse('periodEnd', 'Seul un avantage en nature a une fin de période.')
-  }
+  for (const [field, message] of Object.entries(mentionRefusals(resource))) ctx.addIssue({ code: 'custom', path: [field], message })
 })
 
 export type ForeignResourceInput = z.infer<typeof ForeignResourceFields>

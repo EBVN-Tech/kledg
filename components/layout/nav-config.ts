@@ -30,12 +30,12 @@ import {
   Files,
   FolderSearch,
   Gauge,
+  Globe,
   GraduationCap,
   Banknote,
   Divide,
   Coins,
   Briefcase,
-  Globe,
   BadgeEuro,
   Building,
   ShieldCheck,
@@ -101,7 +101,8 @@ export interface NavItem {
    * training (an establishment is an organisme de formation), vatCoefficient
    * (VAT deducted by a coefficient), shareholders, corporateTax and liasse
    * (the company is not an association), vat (not an association exempt from
-   * VAT), payrollTax (Taxe sur les salaires), association (Fonds dédiés, Contributions en nature). The page stays reachable by URL.
+   * VAT), payrollTax (Taxe sur les salaires), association (Fonds dédiés, Contributions en nature),
+   * foreignResources (an association with a worship regime: Ressources étrangères). The page stays reachable by URL.
    */
   feature?: NavFeature
   /** A count shown next to the entry (simple mode, NavCounts of nav-main.tsx). */
@@ -192,6 +193,7 @@ export const navGroups: NavGroup[] = [
       { title: "Résultat analytique", url: "/analytique", icon: ChartBarStacked },
       { title: "Fonds dédiés", url: "/fonds-dedies", icon: HandHeart, feature: "association" },
       { title: "Contributions en nature", url: "/contributions-en-nature", icon: Handshake, feature: "association" },
+      { title: "Ressources étrangères", url: "/ressources-etrangeres", icon: Globe, feature: "foreignResources" },
       { title: "Balance", url: "/reports/trial-balance", icon: Table },
       { title: "Grand livre", url: "/reports/grand-livre", icon: BookOpen },
       { title: "Balance auxiliaire", url: "/reports/auxiliary-balance", icon: Contact },

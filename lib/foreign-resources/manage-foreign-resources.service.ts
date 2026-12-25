@@ -29,6 +29,9 @@ const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 }
 export const NOT_SUBJECT_MESSAGE =
   "Les ressources de l'étranger ne concernent que les associations qui exercent un culte\u00a0: indiquez le régime de culte dans les informations de l'association (loi du 9 décembre 1905 art. 21, loi du 2 janvier 1907 art. 4-1)."
 
+export const ENTRY_NOT_FOUND_MESSAGE = 'Écriture introuvable pour cette société.'
+export const ENTRY_OF_ANOTHER_YEAR_MESSAGE = "L'écriture n'appartient pas à l'exercice choisi."
+
 export const CreateForeignResourceBody = ForeignResourceFields.extend({ companyId: z.string().min(1).max(64) })
 export const UpdateForeignResourceBody = ForeignResourceFields.partial()
 export type ForeignResourcePatch = z.infer<typeof UpdateForeignResourceBody>
@@ -62,6 +65,16 @@ async function assertSubject(tx: Prisma.TransactionClient, companyId: string): P
   if (!keepsForeignResources(company)) throw new ConflictError(NOT_SUBJECT_MESSAGE)
 }
 
+/** What the entry can still take beside its records (other than `excludedId`): its total debit less their amounts. */
+export async function leftOnEntryCents(db: Prisma.TransactionClient, entryId: string, excludedId?: string): Promise<number> {
+  const lines = await db.entryLine.aggregate({ where: { accountingEntryId: entryId }, _sum: { debit: true } })
+  const recorded = await db.foreignResource.aggregate({
+    where: { entryId, ...(excludedId ? { id: { not: excludedId } } : {}) },
+    _sum: { amount: true },
+  })
+  return Math.max(0, (parseCents(lines._sum.debit) ?? 0) - (parseCents(recorded._sum.amount) ?? 0))
+}
+
 /** 404 or 400 unless the entry can take `amountCents` more (beside the records other than `excludedId`). */
 async function assertFitsEntry(
   tx: Prisma.TransactionClient,
@@ -73,14 +86,9 @@ async function assertFitsEntry(
 ): Promise<void> {
   const [entry] = await tx.$queryRaw<Array<{ fiscalYearId: string }>>`
     SELECT "fiscalYearId" FROM "accounting_entries" WHERE "id" = ${entryId} AND "companyId" = ${companyId} FOR UPDATE`
-  if (!entry) throw new NotFoundError('Écriture introuvable pour cette société.')
-  if (entry.fiscalYearId !== fiscalYearId) throw new ValidationError("L'écriture n'appartient pas à l'exercice choisi.")
-  const lines = await tx.entryLine.aggregate({ where: { accountingEntryId: entryId }, _sum: { debit: true } })
-  const recorded = await tx.foreignResource.aggregate({
-    where: { entryId, ...(excludedId ? { id: { not: excludedId } } : {}) },
-    _sum: { amount: true },
-  })
-  const leftCents = Math.max(0, (parseCents(lines._sum.debit) ?? 0) - (parseCents(recorded._sum.amount) ?? 0))
+  if (!entry) throw new NotFoundError(ENTRY_NOT_FOUND_MESSAGE)
+  if (entry.fiscalYearId !== fiscalYearId) throw new ValidationError(ENTRY_OF_ANOTHER_YEAR_MESSAGE)
+  const leftCents = await leftOnEntryCents(tx, entryId, excludedId)
   if (amountCents > leftCents) {
     throw new ValidationError(
       `Le montant dépasse le total au débit de l'écriture\u00a0: il reste ${formatCentsFr(leftCents)} à enregistrer sur cette écriture.`,

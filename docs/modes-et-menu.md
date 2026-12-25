@@ -47,7 +47,9 @@ fiscale, ni Frais généraux (`liasse`), et,
 si elle n'est pas assujettie à la TVA, ni Déclarations de TVA (`vat`) ni
 Coefficient de déduction de TVA (`vatCoefficient`) ; Taxe sur les salaires
 (`payrollTax`) reste listée. À l'inverse, Fonds dédiés et Contributions en nature (`association`) ne sont
-listées que pour une association. Le menu d'une société ne change pas. Les pages
+listées que pour une association ; Ressources étrangères (`foreignResources`)
+ne l'est que pour une association qui a un régime de culte
+([ressources-etrangeres.md](ressources-etrangeres.md)). Le menu d'une société ne change pas. Les pages
 masquées de cette façon restent accessibles par leur adresse, gardent leur
 titre dans le fil d'Ariane, ne portent pas « Page masquée du menu » et
 n'ont pas de case dans « Personnaliser le menu ».

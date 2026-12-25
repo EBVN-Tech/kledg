@@ -221,6 +221,14 @@ describe('AnnexePage, resources received from abroad', () => {
     vi.unstubAllGlobals()
   })
 
+  it('ends the hint with the way to the page that records them', async () => {
+    stubApi(worshipView())
+    render(<AnnexePage companyId="acme" />)
+    const group = await screen.findByRole('group', { name: GROUP })
+    expect(within(group).getByRole('checkbox', { name: BOX })).toHaveAccessibleDescription(`${HINT} Pour en enregistrer une, ouvrez la page Ressources étrangères.`)
+    expect(within(group).getByRole('link', { name: 'Ressources étrangères' })).toHaveAttribute('href', '/acme/ressources-etrangeres')
+  })
+
   it.each(['small', 'micro'] as const)('asks "Néant" without counted record (%s), with the item missing and the exports disabled', async (category) => {
     stubApi(worshipView([], {}, { size: { category, confirmed: true } }))
     render(<AnnexePage companyId="acme" />)
@@ -294,12 +302,14 @@ describe('AnnexePage, resources received from abroad', () => {
     const user = userEvent.setup()
     render(<AnnexePage companyId="acme" />)
     const box = await screen.findByRole('checkbox', { name: BOX })
-    expect(box).toHaveAccessibleDescription(HINT)
+    expect(box).toHaveAccessibleDescription(`${HINT} Pour en enregistrer une, ouvrez la page Ressources étrangères.`)
     screen.getByRole('button', { name: "Aide\u00a0: Ressource de l'étranger" }).focus()
     await user.tab()
     expect(box).toHaveFocus()
     await user.keyboard(' ')
     expect(box).toBeChecked()
+    await user.tab()
+    expect(screen.getByRole('link', { name: 'Ressources étrangères' })).toHaveFocus()
     await user.tab()
     expect(save()).toHaveFocus()
     await user.click(screen.getByText(/n'a rien reçu de l'étranger pendant cet exercice/))

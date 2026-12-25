@@ -15,6 +15,7 @@ import { ProposeWithAiButton } from '@/components/features/ai-assist/propose-wit
 import { Amount, DateDisplay, EmptyState, PageHeader, StatusBadge, formatDisplayDate } from '@/components/shared'
 import { ReverseEntryDialog } from '@/components/features/accounting/reverse-entry-dialog'
 import { EntryAnalyticsCard } from '@/components/features/analytics/entry-analytics-card'
+import { EntryForeignResourcesCard } from '@/components/features/foreign-resources/entry-resources-card'
 import { logger } from '@/lib/logger'
 import { cn } from '@/lib/utils'
 import { parseCents, sumCents } from '@/lib/utils/money'
@@ -366,6 +367,12 @@ export default function EntryDetailPage() {
       </Card>
 
       <EntryAnalyticsCard key={entry.id} companyId={companyId} entryId={entry.id} />
+
+      <EntryForeignResourcesCard
+        key={`foreign-${entry.id}`}
+        companyId={companyId}
+        entry={{ id: entry.id, number: entry.entryNumber, status: isValidated ? 'validated' : 'draft', date: entry.date.slice(0, 10) }}
+      />
 
       {isValidated && (
         <ReverseEntryDialog

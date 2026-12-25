@@ -4,7 +4,7 @@ import { NO_CACHE_HEADERS } from '@/lib/api/cache-headers'
 import { CreateForeignResourceBody, createForeignResource } from '@/lib/foreign-resources/manage-foreign-resources.service'
 import { ForeignResourcesQuerySchema, listForeignResources } from '@/lib/foreign-resources/list-foreign-resources.service'
 
-/** GET /api/foreign-resources?companyId=&fiscalYearId=: the resources received from abroad in the year, grouped by country with their totals, or the reason a company has none. */
+/** GET /api/foreign-resources?companyId=&fiscalYearId=&entryId=: the resources received from abroad in the year, grouped by country with their totals, or the reason a company has none. With entryId, those of the entry and the amount left on it. */
 export const GET = companyRoute(
   { company: fromQuery(), permission: { entries: ['read'] }, query: ForeignResourcesQuerySchema },
   async ({ companyId, query }) => NextResponse.json(await listForeignResources(companyId, query), { headers: NO_CACHE_HEADERS }),
